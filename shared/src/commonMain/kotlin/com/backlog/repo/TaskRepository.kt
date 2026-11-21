@@ -1,0 +1,417 @@
+package com.backlog.repo
+
+import com.backlog.db.Seeds
+import com.backlog.db.minutesToLocalTimeOrNull
+import com.backlog.db.parseLocalDateOrNull
+import com.backlog.db.toMinutes
+import com.backlog.model.Priority
+import com.backlog.model.RepeatFrom
+import com.backlog.sync.FieldEdit
+import com.backlog.sync.FieldValue
+import kotlinx.datetime.IllegalTimeZoneException
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import kotlin.time.ExperimentalTime
+import com.backlog.db.sql.Task as TaskRow
+
+/**
+ * Writes to tasks and sub-tasks. Each write is one transaction, enforces the
+ * integrity rules (spec, Data model) and returns its inverse (D15):
+ * - Tasks nest two levels deep at most, and a sub-task is always in its
+ *   parent's list.
+ * - Sub-tasks have no notes, repeat rule or sub-tasks of their own.
+ * - Deleting a task tombstones its sub-tasks; moving it to another list takes
+ *   them along, in the same batch.
+ *
+ * Reads and Flows come in 1.5; completing a recurring task is wired up in 1.6.
+ */
+class TaskRepository internal constructor(private val store: Store) {
+    /** Creates a top-level task at the end of the list. */
+    @Throws(Exception::class)
+    suspend fun create(listId: String, draft: TaskDraft): Created = store.write {
+        liveList(listId)
+        val id = store.newId()
+        val schedule = Schedule(null, null, null, null, null)
+        schedule.setDue(draft.dueDate, draft.dueTime, zone)
+        if (draft.reminder != null) schedule.setReminder(draft.reminder, zone)
+        val rrule = cleanRule(draft.rrule)
+        val notes = cleanNotes(draft.notesMd)
+        val edits = mutableListOf(
+            text(id, "list_id", listId),
+            text(id, "parent_id", null),
+            text(id, "title", cleanTitle(draft.title)),
+            text(id, "sort_key", Ordering.atEnd(topLevel(listId), id).getValue(id)),
+        )
+        if (draft.priority != Priority.NONE) edits += integer(id, "priority", draft.priority.level.toLong())
+        edits += schedule.edits(id).filter { it.value != FieldValue.Null }
+        if (notes != null) edits += text(id, "notes_md", notes)
+        if (rrule != null) {
+            edits += text(id, "rrule", rrule)
+            edits += text(id, "series_id", id)
+        }
+        if (draft.repeatFrom != RepeatFrom.DUE) edits += text(id, "repeat_from", draft.repeatFrom.token)
+        Created(id, commit(edits))
+    }
+
+    /**
+     * Adds a sub-task at the end of [parentId]'s checklist, in the parent's list.
+     *
+     * @throws IllegalArgumentException if the parent is itself a sub-task.
+     */
+    @Throws(Exception::class)
+    suspend fun createSubtask(parentId: String, title: String): Created = store.write {
+        val parent = liveTask(parentId)
+        require(parent.parent_id == null) { "$parentId is a sub-task; tasks nest two levels deep" }
+        val id = store.newId()
+        val edits = listOf(
+            text(id, "list_id", parent.list_id),
+            text(id, "parent_id", parentId),
+            text(id, "title", cleanTitle(title)),
+            text(id, "sort_key", Ordering.atEnd(children(parentId), id).getValue(id)),
+        )
+        Created(id, commit(edits))
+    }
+
+    @Throws(Exception::class)
+    suspend fun setTitle(taskId: String, title: String): UndoSet = store.write {
+        liveTask(taskId)
+        commit(listOf(text(taskId, "title", cleanTitle(title))))
+    }
+
+    @Throws(Exception::class)
+    suspend fun setPriority(taskId: String, priority: Priority): UndoSet = store.write {
+        liveTask(taskId)
+        commit(listOf(integer(taskId, "priority", priority.level.toLong())))
+    }
+
+    /**
+     * Sets or clears the due date and time. A reminder set as an offset
+     * follows the new due time; one set as an absolute time stays put (D7).
+     * Clearing the date clears an offset reminder, which has nothing left to
+     * be relative to.
+     *
+     * @throws IllegalArgumentException for a time without a date.
+     */
+    @Throws(Exception::class)
+    suspend fun setDue(taskId: String, date: LocalDate?, time: LocalTime?): UndoSet = store.write {
+        val task = liveTask(taskId)
+        val schedule = Schedule.of(task)
+        schedule.setDue(date, time, zone)
+        commit(schedule.edits(taskId))
+    }
+
+    /**
+     * Sets or clears the task's one reminder (D7). The device's current zone
+     * is stored with it (D6).
+     *
+     * @throws IllegalArgumentException for [ReminderSpec.BeforeDue] on a task
+     *   with no due date, or a negative offset.
+     */
+    @Throws(Exception::class)
+    suspend fun setReminder(taskId: String, reminder: ReminderSpec?): UndoSet = store.write {
+        val task = liveTask(taskId)
+        val schedule = Schedule.of(task)
+        if (reminder == null) schedule.clearReminder(zone) else schedule.setReminder(reminder, zone)
+        commit(schedule.edits(taskId))
+    }
+
+    /**
+     * Sets or clears the repeat rule. A task that starts repeating becomes the
+     * first instance of its series (D21).
+     *
+     * @throws IllegalStateException on a sub-task.
+     */
+    @Throws(Exception::class)
+    suspend fun setRepeat(taskId: String, rrule: String?, repeatFrom: RepeatFrom = RepeatFrom.DUE): UndoSet = store.write {
+        val task = liveTask(taskId)
+        val rule = cleanRule(rrule)
+        check(rule == null || task.parent_id == null) { "sub-tasks can't repeat" }
+        val edits = mutableListOf(text(taskId, "rrule", rule), text(taskId, "repeat_from", repeatFrom.token))
+        if (rule != null && task.series_id == null) edits += text(taskId, "series_id", taskId)
+        commit(edits)
+    }
+
+    /**
+     * Sets the notes' markdown source; empty clears them.
+     *
+     * @throws IllegalStateException for notes on a sub-task.
+     */
+    @Throws(Exception::class)
+    suspend fun setNotes(taskId: String, notesMd: String?): UndoSet = store.write {
+        val task = liveTask(taskId)
+        val notes = cleanNotes(notesMd)
+        check(notes.isNullOrBlank() || task.parent_id == null) { "sub-tasks can't have notes" }
+        commit(listOf(text(taskId, "notes_md", notes)))
+    }
+
+    /**
+     * Marks the task done. Its sub-tasks stay as they are unless
+     * [includeSubtasks] is set; the result lists the ones still open, so the
+     * UI can offer to complete them. Completing a task that's already done
+     * keeps its original completion time.
+     */
+    @Throws(Exception::class)
+    suspend fun complete(taskId: String, includeSubtasks: Boolean = false): Completion = store.write {
+        val task = liveTask(taskId)
+        val edits = mutableListOf<FieldEdit>()
+        if (task.completed_at == null) edits += integer(taskId, "completed_at", now)
+        val open = q.liveChildren(taskId).executeAsList().filter { it.completed_at == null }.map { it.id }
+        if (includeSubtasks) open.forEach { edits += integer(it, "completed_at", now) }
+        Completion(commit(edits), if (includeSubtasks) emptyList() else open)
+    }
+
+    /** Marks the task open again. Its sub-tasks are left alone. */
+    @Throws(Exception::class)
+    suspend fun uncomplete(taskId: String): UndoSet = store.write {
+        liveTask(taskId)
+        commit(listOf(integer(taskId, "completed_at", null)))
+    }
+
+    /** Tombstones the task and its live sub-tasks, all with the same `deleted_at`. */
+    @Throws(Exception::class)
+    suspend fun delete(taskId: String): UndoSet = store.write {
+        liveTask(taskId)
+        val rows = listOf(taskId) + q.liveChildren(taskId).executeAsList().map { it.id }
+        commit(rows.map { integer(it, "deleted_at", now) })
+    }
+
+    /**
+     * Brings a tombstoned task back, with the sub-tasks that were deleted
+     * along with it (those sharing its `deleted_at`). A task whose list has
+     * since been deleted comes back in the Inbox, as D14 would move it.
+     * Restoring a live task does nothing.
+     *
+     * @throws IllegalStateException for a sub-task whose parent is deleted:
+     *   restore the parent instead.
+     */
+    @Throws(Exception::class)
+    suspend fun restore(taskId: String): UndoSet = store.write {
+        val task = existingTask(taskId)
+        val deletedAt = task.deleted_at ?: return@write UndoSet.EMPTY
+        val listId = if (task.parent_id != null) {
+            val parent = q.taskById(task.parent_id).executeAsOneOrNull()
+            check(parent != null && parent.deleted_at == null) { "restore $taskId's parent instead" }
+            parent.list_id
+        } else {
+            task.list_id.takeIf { isLiveList(it) } ?: Seeds.INBOX_ID
+        }
+        val edits = mutableListOf(integer(taskId, "deleted_at", null), text(taskId, "list_id", listId))
+        for (child in q.childrenDeletedWith(taskId, deletedAt).executeAsList()) {
+            edits += integer(child.id, "deleted_at", null)
+            edits += text(child.id, "list_id", listId)
+        }
+        commit(edits)
+    }
+
+    /**
+     * Moves a top-level task to the end of another list, with its sub-tasks,
+     * in one batch.
+     *
+     * @throws IllegalArgumentException for a sub-task, which only moves with
+     *   its parent.
+     */
+    @Throws(Exception::class)
+    suspend fun move(taskId: String, listId: String): UndoSet = store.write {
+        val task = liveTask(taskId)
+        require(task.parent_id == null) { "$taskId is a sub-task; move its parent" }
+        liveList(listId)
+        if (task.list_id == listId) return@write UndoSet.EMPTY
+        val edits = mutableListOf(
+            text(taskId, "list_id", listId),
+            text(taskId, "sort_key", Ordering.atEnd(topLevel(listId), taskId).getValue(taskId)),
+        )
+        for (child in q.liveChildren(taskId).executeAsList()) edits += text(child.id, "list_id", listId)
+        commit(edits)
+    }
+
+    /**
+     * Moves the task to just after [afterTaskId] among its siblings: the
+     * top-level tasks of its list, or its parent's sub-tasks. Null moves it
+     * first. Siblings include completed tasks, so a list's open tasks keep
+     * their order whatever is completed between them.
+     */
+    @Throws(Exception::class)
+    suspend fun reorder(taskId: String, afterTaskId: String?): UndoSet = store.write {
+        val task = liveTask(taskId)
+        val siblings = if (task.parent_id == null) topLevel(task.list_id) else children(task.parent_id)
+        commit(Ordering.after(siblings, taskId, afterTaskId).map { (id, key) -> text(id, "sort_key", key) })
+    }
+
+    /**
+     * Makes the task the last sub-task of the task above it: the previous
+     * live top-level task in its list that is in the same group, open or
+     * completed, as the list view shows them (1.5).
+     */
+    @Throws(Exception::class)
+    suspend fun indent(taskId: String): IndentResult = store.write {
+        val task = liveTask(taskId)
+        if (task.parent_id != null) return@write IndentResult.Refused(IndentRefusal.IS_SUBTASK)
+        val done = task.completed_at != null
+        val group = q.liveTopLevel(task.list_id).executeAsList().filter { (it.completed_at != null) == done }
+        val above = group.getOrNull(group.indexOfFirst { it.id == taskId } - 1)
+            ?: return@write IndentResult.Refused(IndentRefusal.NOTHING_ABOVE)
+        val reason = when {
+            q.liveChildren(taskId).executeAsList().isNotEmpty() -> IndentRefusal.HAS_SUBTASKS
+            !task.notes_md.isNullOrBlank() -> IndentRefusal.HAS_NOTES
+            !task.rrule.isNullOrBlank() -> IndentRefusal.HAS_REPEAT
+            else -> null
+        }
+        if (reason != null) return@write IndentResult.Refused(reason)
+        val edits = listOf(
+            text(taskId, "parent_id", above.id),
+            text(taskId, "sort_key", Ordering.atEnd(children(above.id), taskId).getValue(taskId)),
+        )
+        IndentResult.Indented(above.id, commit(edits))
+    }
+
+    /**
+     * Makes a sub-task a top-level task, just below its former parent.
+     * Outdenting a top-level task does nothing.
+     */
+    @Throws(Exception::class)
+    suspend fun outdent(taskId: String): UndoSet = store.write {
+        val task = liveTask(taskId)
+        val parentId = task.parent_id ?: return@write UndoSet.EMPTY
+        val listId = q.taskById(parentId).executeAsOneOrNull()?.list_id ?: task.list_id
+        val siblings = topLevel(listId)
+        val keys = if (siblings.any { it.id == parentId }) {
+            Ordering.after(siblings, taskId, parentId)
+        } else {
+            Ordering.atEnd(siblings, taskId)
+        }
+        val edits = mutableListOf(text(taskId, "parent_id", null), text(taskId, "list_id", listId))
+        keys.forEach { (id, key) -> edits += text(id, "sort_key", key) }
+        commit(edits)
+    }
+
+    // Reads and checks, inside a write ------------------------------------------
+
+    private fun WriteScope.existingTask(id: String): TaskRow =
+        requireNotNull(q.taskById(id).executeAsOneOrNull()) { "no task $id" }
+
+    private fun WriteScope.liveTask(id: String): TaskRow =
+        existingTask(id).also { require(it.deleted_at == null) { "task $id is deleted" } }
+
+    private fun WriteScope.isLiveList(id: String): Boolean =
+        q.listById(id).executeAsOneOrNull()?.let { it.deleted_at == null } == true
+
+    private fun WriteScope.liveList(id: String) {
+        val row = requireNotNull(q.listById(id).executeAsOneOrNull()) { "no list $id" }
+        require(row.deleted_at == null) { "list $id is deleted" }
+    }
+
+    private fun WriteScope.topLevel(listId: String): List<Sibling> =
+        q.liveTopLevel(listId).executeAsList().map { Sibling(it.id, it.sort_key) }
+
+    private fun WriteScope.children(parentId: String): List<Sibling> =
+        q.liveChildren(parentId).executeAsList().map { Sibling(it.id, it.sort_key) }
+
+    private fun cleanTitle(title: String): String = title.trim().also { require(it.isNotEmpty()) { "a task needs a title" } }
+
+    private fun cleanNotes(notes: String?): String? = notes?.takeIf { it.isNotEmpty() }
+
+    private fun cleanRule(rrule: String?): String? = rrule?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+private fun text(id: String, field: String, value: String?) = FieldEdit.text("task", id, field, value)
+
+private fun integer(id: String, field: String, value: Long?) = FieldEdit.integer("task", id, field, value)
+
+/**
+ * A task's due date, due time, reminder and zone, which change together (D6,
+ * D7). The invariants:
+ * - An offset reminder ([offset] set) is [offset] minutes before the due
+ *   time, or before 09:00 on an all-day task, so it needs a date.
+ * - [zone] is set whenever there's a due time or a reminder, and cleared
+ *   when there's neither. Once set it stays, unless the reminder itself is
+ *   set again: an absolute reminder's wall time is read in [zone] (D6), so
+ *   changing the zone under it would move it.
+ */
+private class Schedule(
+    var date: LocalDate?,
+    var time: LocalTime?,
+    var reminderAt: Long?,
+    var offset: Long?,
+    var zone: String?,
+) {
+    fun setDue(newDate: LocalDate?, newTime: LocalTime?, current: TimeZone) {
+        require(newTime == null || newDate != null) { "a due time needs a due date" }
+        date = newDate
+        time = newTime
+        val minutes = offset
+        if (minutes != null) {
+            if (newDate == null) {
+                reminderAt = null
+                offset = null
+            } else {
+                val z = storedZone() ?: current
+                reminderAt = offsetReminder(newDate, newTime, minutes, z)
+                zone = z.id
+            }
+        }
+        settleZone(current)
+    }
+
+    fun setReminder(spec: ReminderSpec, current: TimeZone) {
+        when (spec) {
+            is ReminderSpec.At -> {
+                reminderAt = spec.atMillis
+                offset = null
+            }
+            is ReminderSpec.BeforeDue -> {
+                require(spec.minutes >= 0) { "a reminder offset can't be negative: ${spec.minutes}" }
+                val d = requireNotNull(date) { "a reminder before the due time needs a due date" }
+                reminderAt = offsetReminder(d, time, spec.minutes.toLong(), current)
+                offset = spec.minutes.toLong()
+            }
+        }
+        zone = current.id
+    }
+
+    fun clearReminder(current: TimeZone) {
+        reminderAt = null
+        offset = null
+        settleZone(current)
+    }
+
+    fun edits(id: String): List<FieldEdit> = listOf(
+        text(id, "due_date", date?.toString()),
+        integer(id, "due_time", time?.toMinutes()),
+        text(id, "time_zone", zone),
+        integer(id, "reminder_at", reminderAt),
+        integer(id, "reminder_offset_min", offset),
+    )
+
+    private fun settleZone(current: TimeZone) {
+        zone = if (time != null || reminderAt != null) zone ?: current.id else null
+    }
+
+    private fun storedZone(): TimeZone? = zone?.let {
+        try {
+            TimeZone.of(it)
+        } catch (_: IllegalTimeZoneException) {
+            null
+        }
+    }
+
+    companion object {
+        /** The reminder time for an all-day task (spec, Quick-add rules). */
+        val ALL_DAY_REMINDER = LocalTime(9, 0)
+
+        fun of(task: TaskRow) = Schedule(
+            date = task.due_date?.let(::parseLocalDateOrNull),
+            time = task.due_time?.let(::minutesToLocalTimeOrNull),
+            reminderAt = task.reminder_at,
+            offset = task.reminder_offset_min?.takeIf { task.reminder_at != null },
+            zone = task.time_zone,
+        )
+
+        /** A time in a DST gap resolves forward, kotlinx-datetime's default (D6). */
+        @OptIn(ExperimentalTime::class)
+        fun offsetReminder(date: LocalDate, time: LocalTime?, minutes: Long, zone: TimeZone): Long =
+            LocalDateTime(date, time ?: ALL_DAY_REMINDER).toInstant(zone).toEpochMilliseconds() - minutes * 60_000
+    }
+}

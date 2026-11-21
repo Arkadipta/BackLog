@@ -1,0 +1,87 @@
+package com.backlog.repo
+
+import com.backlog.db.Seeds
+import com.backlog.model.ListColor
+import com.backlog.sync.FieldEdit
+import com.backlog.db.sql.List as ListRow
+
+/**
+ * Writes to lists. Each write is one transaction and returns its inverse
+ * (D15). Reads and Flows come in 1.5.
+ */
+class ListRepository internal constructor(private val store: Store) {
+    /** Creates a list after every other list. */
+    @Throws(Exception::class)
+    suspend fun create(name: String, color: ListColor = ListColor.SKY, icon: String? = null): Created = store.write {
+        val id = store.newId()
+        val key = Ordering.atEnd(liveLists(), id).getValue(id)
+        val undo = commit(
+            listOf(
+                text(id, "name", cleanName(name)),
+                text(id, "color", color.token),
+                text(id, "icon", icon?.takeIf { it.isNotBlank() }),
+                text(id, "sort_key", key),
+                FieldEdit.integer("list", id, "is_inbox", 0),
+            ),
+        )
+        Created(id, undo)
+    }
+
+    @Throws(Exception::class)
+    suspend fun rename(listId: String, name: String): UndoSet = store.write {
+        liveList(listId)
+        commit(listOf(text(listId, "name", cleanName(name))))
+    }
+
+    @Throws(Exception::class)
+    suspend fun setColor(listId: String, color: ListColor): UndoSet = store.write {
+        liveList(listId)
+        commit(listOf(text(listId, "color", color.token)))
+    }
+
+    /** An SF Symbol or Material icon name; null or blank clears it. */
+    @Throws(Exception::class)
+    suspend fun setIcon(listId: String, icon: String?): UndoSet = store.write {
+        liveList(listId)
+        commit(listOf(text(listId, "icon", icon?.takeIf { it.isNotBlank() })))
+    }
+
+    /** Moves the list to just after [afterListId], or to the top when it's null. */
+    @Throws(Exception::class)
+    suspend fun reorder(listId: String, afterListId: String?): UndoSet = store.write {
+        liveList(listId)
+        val keys = Ordering.after(liveLists(), listId, afterListId)
+        commit(keys.map { (id, key) -> text(id, "sort_key", key) })
+    }
+
+    /**
+     * Tombstones the list and every live task in it, sub-tasks included, all
+     * with the same `deleted_at`. Undo restores exactly those rows.
+     *
+     * @throws IllegalArgumentException for the Inbox, which can't be deleted.
+     */
+    @Throws(Exception::class)
+    suspend fun delete(listId: String): UndoSet = store.write {
+        val list = liveList(listId)
+        require(list.is_inbox == 0L && list.id != Seeds.INBOX_ID) { "the Inbox can't be deleted" }
+        val tasks = q.liveTasksOfList(listId).executeAsList()
+        commit(
+            listOf(FieldEdit.integer("list", listId, "deleted_at", now)) +
+                tasks.map { FieldEdit.integer("task", it, "deleted_at", now) },
+        )
+    }
+
+    private fun WriteScope.liveList(id: String): ListRow {
+        val row = q.listById(id).executeAsOneOrNull()
+        requireNotNull(row) { "no list $id" }
+        require(row.deleted_at == null) { "list $id is deleted" }
+        return row
+    }
+
+    private fun WriteScope.liveLists(): List<Sibling> =
+        q.liveListOrder().executeAsList().map { Sibling(it.id, it.sort_key) }
+
+    private fun cleanName(name: String): String = name.trim().also { require(it.isNotEmpty()) { "a list needs a name" } }
+
+    private fun text(id: String, field: String, value: String?) = FieldEdit.text("list", id, field, value)
+}
