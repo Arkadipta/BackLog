@@ -40,6 +40,8 @@ kotlin {
             api(libs.kotlinx.datetime)
             implementation(libs.sqldelight.runtime)
             implementation(libs.sqldelight.coroutines)
+            // JSON values in change_log and on the wire (1.3). No compiler plugin yet: only JsonElement is used.
+            implementation(libs.kotlinx.serialization.json)
             implementation(libs.cryptography.core)
             // JDK on jvm/Android; CryptoKit + CommonCrypto on macOS.
             implementation(libs.cryptography.provider.optimal)

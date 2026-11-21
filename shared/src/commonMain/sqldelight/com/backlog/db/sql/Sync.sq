@@ -1,0 +1,43 @@
+-- The change engine's bookkeeping (1.3). Field values themselves are read and
+-- written by ChangeEngine with SQL built from FieldRegistry, because the
+-- column varies.
+
+clockOf:
+SELECT hlc FROM field_clock WHERE tbl = :tbl AND row_id = :row_id AND field = :field;
+
+clocksOfTable:
+SELECT row_id, field, hlc FROM field_clock WHERE tbl = ?;
+
+setClock:
+INSERT INTO field_clock(tbl, row_id, field, hlc) VALUES (:tbl, :row_id, :field, :hlc)
+ON CONFLICT(tbl, row_id, field) DO UPDATE SET hlc = excluded.hlc;
+
+-- The HLC clock restarts from here at launch (field_clock_by_hlc).
+maxClock:
+SELECT max(hlc) AS hlc FROM field_clock;
+
+appendChange:
+INSERT INTO change_log(tbl, row_id, field, value, hlc, device_id, base_hlc) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+changesAfter:
+SELECT seq, tbl, row_id, field, value, hlc, base_hlc FROM change_log WHERE seq > ? ORDER BY seq;
+
+-- What the D14 repairs need to know about every task, without loading notes.
+-- `arrived`: both structural fields have a clock. A row that a remote batch
+-- has only partly delivered so far is left out of the repairs, so its default
+-- list_id or parent_id isn't taken for a real value. Every create writes both.
+repairTasks:
+SELECT
+    id,
+    EXISTS (SELECT 1 FROM field_clock c WHERE c.tbl = 'task' AND c.row_id = task.id AND c.field = 'list_id')
+        AND EXISTS (SELECT 1 FROM field_clock c WHERE c.tbl = 'task' AND c.row_id = task.id AND c.field = 'parent_id') AS arrived,
+    list_id,
+    parent_id,
+    notes_md IS NOT NULL AND trim(notes_md, ' ' || char(9) || char(10) || char(13)) <> '' AS has_notes,
+    rrule IS NOT NULL AND rrule <> '' AS has_repeat,
+    deleted_at
+FROM task
+ORDER BY id;
+
+repairLists:
+SELECT id, deleted_at FROM list;

@@ -55,10 +55,13 @@ Tasks without a date never appear in either view.
 
 **D12. The change log is the outbox.** One append-only `change_log` table with a local autoincrement `seq` does the job of the spec's `outbox`. `sync_state` keeps two things per transport: the last local `seq` pushed and that transport's pull cursor. Syncthing and CalDAV can then join later without a second outbox. A push sends only the latest change per (table, row, field) since the cursor, and it keeps the earliest `base_hlc` of that run of edits (see D13). A row is pruned once every configured transport has pushed past it.
 
+*Refined in 1.3:* the base restarts at any edit in the run whose `base_hlc` isn't the HLC of the edit just before it. That happens when a remote value landed between two local edits, for example a D13 merge, whose base is the winner it merged. With the earliest base, the other device would see a conflict with text it already has and copy it into the note a second time.
+
 **D13. Detecting notes conflicts.** The spec's rule ("if two devices edited `notes_md` since their last sync") needs a precise test, because the server keeps only the winning value.
 - Every `notes_md` change carries `base_hlc`: the field's HLC just before the edit.
 - A device may apply an incoming `notes_md` change that wins (it has the higher HLC) while its current value is its own edit and the incoming `base_hlc` differs from its current HLC. In that case the other device edited without seeing this device's text.
 - Only that losing device acts. It writes the winning text, then the line `--- conflicting edit from <its device name>, <its edit time> ---`, then its own text. It saves this as a new local edit, with a new HLC and `base_hlc` set to the winner's HLC. The losing device is the only one sure to hold both texts.
+- *Refined in 1.3:* after the line comes only the part of its own text that the winning text lacks: the lines not matched in a line-level longest common subsequence, with `…` between separate runs. Both texts usually share a base, and a second round of conflicts would otherwise copy that base, and the first conflict block inside it, into the note again. No line is lost: each one is in the winning text or in the new block. If nothing is missing (the loser only deleted lines, or cleared the notes), no block is written. The edit time is `YYYY-MM-DD HH:mm` in the device's zone. The device name comes from `local_meta.device_name`, and "another device" stands in until 3.5/4.5 set one.
 - The winning device does nothing special; its edit stands.
 
 **D14. Repair after merge.** Each device enforces the integrity rules locally, but concurrent edits can still break them once merged. After applying a remote batch, the change engine runs the repairs below and writes them as ordinary local changes. The repairs are deterministic, so two devices that make the same repair converge.
@@ -67,6 +70,12 @@ Tasks without a date never appear in either view.
 - A sub-task whose `list_id` differs from its parent's takes the parent's.
 - A live task in a deleted list moves to the Inbox, so deleting a list on one device while adding a task to it on the other doesn't lose the task.
 - A live sub-task under a deleted parent is deleted with it.
+
+*Refined in 1.3:*
+- A parent cycle made by concurrent indents (A under B on one device, B under A on the other) is broken first: its member with the lowest id moves to the top level.
+- The promotion runs before the deletion rule, so a sub-task with notes survives its parent's deletion. A cascaded delete uses the parent's `deleted_at`. A sub-task of a live parent follows the parent's list rather than going to the Inbox.
+- The rules repeat until nothing changes, and only fields whose value differs are written. A rule never fires on a parent or list that hasn't arrived. A task counts as arrived once its `list_id` and `parent_id` clocks exist, so every create must write both.
+- A transport that pulls several pages in one cycle (D17) applies them with `repair = false` and runs the repairs once at the end.
 
 **D15. Undo writes inverse changes.** Every repository write returns the inverse change set, meaning the previous value of every field it touched. Undo applies that set as new local changes with new HLCs. History is never rewritten, so an undo syncs like any other edit. The Mac feeds these sets into `UndoManager`, and the Android snackbar uses the same call. Undoing the completion of a recurring task also deletes the next instance it created.
 

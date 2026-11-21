@@ -160,7 +160,47 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
 - A notes conflict, with the changes arriving in either order and across two rounds of edits, loses no text and writes no duplicate conflict block.
 - Every repair in D14 converges when both devices perform it.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.** Everything is `internal`, in `com.backlog.sync` unless noted.
+
+  | Item | Location |
+  | --- | --- |
+  | `Change`, `FieldEdit`, `ApplyResult`, `Outgoing` | `Change.kt` |
+  | `FieldValue` (`Null`, `Text`, `Integer`) and its JSON encoding | `FieldValue.kt` |
+  | `FieldRegistry`, `TableSpec`, `FieldSpec` | `FieldRegistry.kt` |
+  | `ChangeEngine`: `write`, `applyRemote`, `repair`, `pending`, `dump` | `ChangeEngine.kt` |
+  | D13 text merge (`NotesMerge`) and D14 planner (`Repairs`, pure) | `NotesMerge.kt`, `Repairs.kt` |
+  | Bookkeeping queries (`field_clock`, `change_log`, repair inputs) | `db/sql/Sync.sq` |
+  | Two-device test kit: `Relay` (a Worker-like winner-per-field store), `Device`, `settle`, `assertConverged`, `assertIntegrity` | `commonTest/…/sync/SyncTestKit.kt`. 3.4 can start from it |
+
+- **`Change(tbl, rowId, field, value, hlc, baseHlc?)`.** `value` is the JSON text and `hlc`/`baseHlc` are decoded `Hlc`s. `deviceId` is derived from `hlc.deviceId` (D11 puts it there), so the two can't disagree. Transports decode wire HLCs with `Hlc.decodeOrNull` and drop malformed ones.
+- **JSON encoding.** TEXT is a JSON string, INTEGER a JSON integer, and a cleared field `null`. Booleans such as `is_inbox` are 0/1. Decoding accepts only that canonical form: no `1e3`, `01`, `1.0` or `true`. Remote values decode leniently through `FieldSpec.coerce`. Anything the column can't hold, including `null` in a NOT NULL column, becomes the registry default, and the field's clock still advances, so every device ends with the same value. `kotlinx-serialization-json` is now a `commonMain` dependency, without the compiler plugin; 1.9's export may add the plugin.
+- **Field registry.** It lists 6 list fields and 16 task fields, in schema order. `FieldRegistryTest` checks names, types, nullability and defaults against `pragma_table_info` and a bare `INSERT … (id)`. So a new synced column means: add `N.sqm`, add one registry line, and the test tells you if they disagree. Only `notes_md` has `mergesText`, which marks D13 and makes its changes carry `base_hlc`. `Seeds.LIST_FIELDS` now comes from the registry.
+- **Unknown tables and fields are skipped** and counted in `ApplyResult.unknown`, with no clock written. When a later version adds a synced field, its migration should reset each transport's `pull_cursor` to NULL. The next pull then bootstraps and fetches values that older builds skipped. Re-applying is idempotent.
+- **Write path.** `write(edits)` validates every edit first and throws `IllegalArgumentException` before writing anything. It then runs one transaction: each edit gets its own `tick()`, then `INSERT OR IGNORE` creates the row, `UPDATE` sets the column and `updated_at = now`, `field_clock` is upserted, and `change_log` is appended. Creating a row is just writing its fields. **1.4: every task create must write `list_id` and `parent_id`** (D14's "arrived" test), and should write all the fields it sets. The engine doesn't skip a write whose value is unchanged; repositories can if they want.
+- **Remote apply.**
+  - The clock receives every stamp in the batch before anything is written, so merges and repairs stamp above the whole batch.
+  - A change is applied when its HLC is strictly above the field's clock (missing = `Hlc.ZERO`). A device's own changes echoed back by a pull are equal, so they're ignored.
+  - Remote changes never go to `change_log`.
+  - Notes conflicts are collected during the batch and merged after it, against the batch's final winning text. That way, two notes changes from the same peer in one batch can't produce two blocks.
+- **Notifications.** Writes use the raw driver, so the engine calls `driver.notifyListeners(<tables touched>)` in `afterCommit`. SQLDelight `Flow`s over `task`/`list` re-run after each commit, and a test checks that listeners see the committed row.
+- **Engine lifetime.** Use one `ChangeEngine` per database. It owns the `HlcClock`, which restarts from `max(field_clock.hlc)`. 1.4's repositories and 3.2's sync engine should share one instance.
+- **`pending(afterSeq)` (D12 refined).** It returns the latest change per field after the cursor, ordered by that change's seq, with the run's base as described in decisions.md D12, plus `throughSeq`. It has no limit. **3.2: batching into 500s needs care.** If a cursor lands inside a field's run, the next batch computes that run's base only from the rows after the cursor. Either cut batches at whole runs, or collapse once and send the collapsed list in chunks before advancing `pushed_seq`.
+- **D13 refined**, see decisions.md. The merge keeps the winning text and adds a block with only the lines it lacks. The losing device writes the merge as a local edit, with `base_hlc` = the winner's HLC. Measured on the two-round test: after both rounds the note has exactly 2 conflict lines, and every line from every edit appears once.
+- **D14 refined**, see decisions.md. The rules, in order, are: cycles, promotion, deleted parent, three levels, deleted list, and parent's list. They run on an in-memory copy until nothing changes, and only the net diff is written. A partly delivered task (missing a `list_id` or `parent_id` clock) is ignored. Before that guard existed, a shuffled replay of a batch in chunks made a spurious repair, which the test caught. `applyRemote(changes, repair = false)` plus `repair()` let 3.2 repair once per pull cycle.
+- **`dump(withClocks = false)`** gives one line per row (tombstones included), ordered by table then id, with `field=<json>`, optionally followed by `@<hlc>`. Leave clocks off for 1.4's "write + inverse leaves dump() unchanged" check, and turn them on for convergence.
+- **Evidence, 21 Nov 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :androidApp:assembleDebug :shared:verifySqlDelightMigration`: BUILD SUCCESSFUL. 100 tests on each of jvm, macosArm64 and the Android host, with 0 failures. The 47 new ones are `ChangeEngineTest` 11, `MergeTest` 7, `NotesConflictTest` 9, `RepairsTest` 14 and `FieldRegistryTest` 6.
+  - The Done-when items map to these tests:
+    - rename vs. complete: `MergeTest.renameOnOneDeviceAndCompleteOnTheOtherKeepsBoth`;
+    - sticky delete and newer restore: `aDeleteIsStickyAndOnlyANewerRestoreBringsTheRowBack`;
+    - device-id tie-break: `equalWallTimesAreDecidedByDeviceId`;
+    - replay and reverse or shuffled order: `replayingABatchTwiceEqualsApplyingItOnce`, `batchesInReverseOrShuffledOrderConverge`, plus a 3-device random soak;
+    - notes conflicts in either order and both sync orders: `NotesConflictTest.aConflictKeepsBothTextsWhicheverDeviceWins`;
+    - two rounds: `twoRoundsOfConflictsLoseNoTextAndRepeatNoBlock`;
+    - replay: `replayingTheConflictingBatchWritesNoSecondBlock`;
+    - each D14 repair, with both devices repairing (asserted) and then converging with identical clocks and integrity: the six `RepairsTest` two-device tests, plus cycles.
+  - `xcodegen generate && xcodebuild -scheme BackLog build`: BUILD SUCCEEDED with the serialization dependency in the framework.
 
 ---
 

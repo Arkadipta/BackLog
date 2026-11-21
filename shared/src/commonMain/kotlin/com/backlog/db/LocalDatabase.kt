@@ -8,6 +8,7 @@ import com.backlog.id.UuidV7Generator
 import com.backlog.id.uuidV5
 import com.backlog.model.ListColor
 import com.backlog.order.FractionalIndex
+import com.backlog.sync.FieldRegistry
 import com.backlog.sync.Hlc
 import com.backlog.time.Clock
 import com.backlog.time.SystemClock
@@ -42,6 +43,9 @@ internal class LocalDatabase private constructor(
 
 internal object MetaKeys {
     const val DEVICE_ID = "device_id"
+
+    /** Shown in D13 conflict lines. Optional; set by the sync setup (3.5, 4.5). */
+    const val DEVICE_NAME = "device_name"
 }
 
 /**
@@ -56,9 +60,9 @@ internal object Seeds {
 
     /**
      * The list's synced fields, seeded at [Hlc.ZERO]. A missing clock also
-     * reads as zero, so 1.3's field registry may add fields without a new seed.
+     * reads as zero, so a field added to the registry later needs no new seed.
      */
-    val LIST_FIELDS: List<String> = listOf("name", "color", "icon", "sort_key", "is_inbox", "deleted_at")
+    val LIST_FIELDS: List<String> get() = FieldRegistry.list.fields.map { it.name }
 
     fun apply(queries: BackLogDatabase) {
         queries.seedQueries.insertListIfAbsent(
