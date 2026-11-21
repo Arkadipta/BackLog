@@ -228,7 +228,69 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
 - Cascading delete followed by undo restoring exactly the rows that the delete touched.
 - For every write, applying it and then its inverse leaves `dump()` unchanged.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.** Package `com.backlog.repo`.
+
+  | Item | Visibility | File |
+  | --- | --- | --- |
+  | `TaskRepository`, `ListRepository`, `UndoRepository` | public, `internal constructor(Store)` | `TaskRepository.kt`, `ListRepository.kt`, `UndoSet.kt` |
+  | `UndoSet` (opaque; `isEmpty`, `then(earlier)`, `EMPTY`) | public | `UndoSet.kt` |
+  | `Created`, `Completion`, `TaskDraft`, `ReminderSpec`, `IndentResult`, `IndentRefusal` | public | `Results.kt` |
+  | `Store` (db + engine + clock + zone + write lock) and `WriteScope.commit` | internal | `Store.kt` |
+  | `Ordering` (placing a row among siblings) | internal | `Ordering.kt` |
+  | Reads done inside writes | generated `RepoQueries` | `db/sql/Repo.sq` |
+  | Test fixture: `RepoFixture` with `assertUndoable` | test | `commonTest/…/repo/RepoFixture.kt` |
+
+  The apps can't construct the repositories yet. 2.1 and 4.1 add the public factory that opens the platform driver and builds one `Store`, so one `ChangeEngine`, shared by all three repositories and by 3.2's sync engine.
+- **API.** Every write is `@Throws(Exception::class) suspend`, so Swift sees `async throws` (checked in the SKIE output). Default arguments don't reach Swift, so it passes `includeSubtasks`, `repeatFrom`, `color` and `icon` explicitly. Misuse throws:
+  - `IllegalArgumentException`: an unknown or tombstoned id, a blank title or name, deleting the Inbox, moving a sub-task, a sub-task under a sub-task, a due time without a date, `BeforeDue` without a due date or with a negative offset, or `reorder` after a row that isn't a sibling.
+  - `IllegalStateException`: notes or a repeat on a sub-task, or restoring a sub-task whose parent is deleted.
+
+  Only indent returns a typed refusal (`IndentResult.Refused(IndentRefusal)`): `IS_SUBTASK`, `NOTHING_ABOVE`, `HAS_SUBTASKS`, `HAS_NOTES` and `HAS_REPEAT`, checked in that order. Whitespace-only notes don't count, which matches D14's test. Deleted sub-tasks don't count either.
+- **Writes.** `Store.write` runs the block on `Dispatchers.IO`, under a `Mutex`, in one transaction. The engine's own transaction nests inside it. `WriteScope.commit(edits)`:
+  - collapses several edits to one field to the last one;
+  - on an existing row, drops edits that wouldn't change the value, so they don't sync and don't appear in the inverse;
+  - writes every edit of a new row.
+
+  The inverse is the previous value of each written field. **3.2: take `Store.writeLock` around `applyRemote`**, so a remote batch can't land between a write's checks and its commit.
+- **Undo (D15 refined, see decisions.md).**
+  - A synced row is never removed, so the inverse of a create is `deleted_at = <create time>`. Creates are therefore checked as "the new rows are tombstones and every other row is unchanged", not with an equal `dump()`.
+  - `undo(set)` returns the redo set, which is the inverse of the undo.
+  - It skips rows that no longer exist, and then runs `engine.repair()`. A remote edit since the original write can make an old value break a rule. The test case is an outdent, then notes arriving from the phone, then undoing the outdent: the task is promoted again.
+  - `later.then(earlier)` combines sets for one UI action, such as complete followed by "complete the sub-tasks too".
+  - Undoing a create a second time is a no-op.
+- **Integrity rules as built.**
+  - A sub-task is created at the end of its parent's checklist, with the parent's `list_id`. Its parent must be top level.
+  - `move` works on top-level tasks only. It writes the task's `list_id` and an end-of-list `sort_key`, plus each live sub-task's `list_id`, in one batch. Tombstoned sub-tasks are left; `restore` fixes their list when they come back.
+  - `delete` (task or list) stamps every row it tombstones with the same `deleted_at`. It skips rows that are already tombstones, so an undo restores exactly the rows the delete touched.
+  - `restore` brings back the sub-tasks whose `deleted_at` equals the task's. A task whose list is gone comes back in the Inbox, as D14's rule would move it.
+  - `complete` keeps the first completion time when called again. With `includeSubtasks` it also stamps the open sub-tasks; without it, it returns their ids in order. `uncomplete` leaves sub-tasks alone. 1.6 adds recurrence to `complete`.
+  - `indent` puts the task last under the previous live top-level task of the same group, open or completed, as 1.5's list view groups them. `outdent` puts it just below its old parent.
+  - `setRepeat` sets `series_id = id` the first time a rule is set (D21), and keeps it when the rule is cleared. 1.6 validates the RRULE text; until then, any non-blank string is stored.
+- **Ordering.** New lists and tasks go at the end of their siblings. Siblings include completed tasks, so open tasks keep their order whatever is completed between them. `reorder(id, afterId)` places a row after `afterId`, or first when it's null.
+  - Ties (D8): when the row before the gap shares its key with the rows after it, those tied rows get new keys after the moved row.
+  - A malformed sibling key (`''` from a partly delivered row) makes every sibling get a new key.
+  - A row that's already in place writes nothing.
+- **Due dates, reminders and zones (D6/D7 refined, see decisions.md).**
+  - An offset reminder is recomputed on every `setDue`, at `(due time or 09:00) − offset`. A time in a DST gap resolves forward: London 29 Mar 01:30 gives 02:30 BST.
+  - Clearing the due date clears an offset reminder. An absolute reminder stays put.
+  - `time_zone` is set while there's a due time or a reminder, and cleared when there's neither. Once set, it changes only when the reminder itself is set again. Changing it under an absolute reminder would move that reminder's D6 wall time.
+  - Offset recomputation uses the stored zone, or the device's zone if the stored one doesn't parse.
+- **Change engine.** `rowExists(table, id)` and `readField(spec, id)` are now `internal`, for the inverse computation.
+- **Swift.** `KotlinSendable.swift` declares the three repositories, `UndoSet`, `Created`, `Completion` and `TaskDraft` as `@unchecked Sendable`.
+- **Evidence, 21 Nov 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :androidApp:assembleDebug :shared:verifySqlDelightMigration`: BUILD SUCCESSFUL. 139 tests on each of jvm, macosArm64 and the Android host, with 0 failures. The 39 new ones are `TaskRepositoryTest` 21, `UndoTest` 7, `ListRepositoryTest` 6 and `OrderingTest` 5.
+  - The Done-when items map to these tests:
+    - Integrity rules:
+      - `aSubTaskTakesItsParentsListAndGoesLast` and `tasksNestTwoLevelsDeepAtMost`;
+      - `subTasksCantHaveNotesOrRepeatRules`;
+      - `completingAParentLeavesItsSubTasksAndReportsTheOpenOnes`;
+      - `movingATaskTakesItsSubTasksInOneBatch`;
+      - `theInboxCantBeDeleted`.
+    - Every indent refusal: `indentRefusesWithATypedReasonAndWritesNothing`, with `dump()` and `change_log` unchanged.
+    - Cascading delete and undo: `deleteCascadesAndUndoRestoresExactlyTheRowsItTouched` and `deletingAListTombstonesItsTasksAndSubTasksAndUndoRestoresExactlyThose`. Both include a sub-task or task that was deleted earlier and stays deleted.
+    - Write plus inverse: `UndoTest.everyWriteIsUndoneByItsInverseAndRedoneByTheUndosInverse`. It runs 29 writes, covering every list and task write and their variants, each on a fresh seeded database. It checks `dump()` after the undo and again after the redo. Creates are covered by `undoingACreateTombstonesTheNewRowsAndChangesNothingElse`.
+  - `xcodegen generate && xcodebuild -scheme BackLog build`: BUILD SUCCEEDED. The SKIE output shows the writes as `async throws`, for example `func indent(taskId:) async throws -> IndentResult`.
 
 ---
 

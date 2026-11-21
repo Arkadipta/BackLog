@@ -34,6 +34,10 @@ The [spec](../../Personal_Todo_App_Spec_v1.md) is still the main reference. This
 - When it's null, `reminder_at` is absolute and stays put when the task is rescheduled.
 - Either way, when a recurring task's next instance is created, its reminder moves by the same number of days as the due date and keeps its wall time.
 
+*Refined in 1.4:*
+- Clearing the due date clears an offset reminder, since there's nothing left for it to follow. An absolute reminder stays.
+- `time_zone` is set while there's a due time or a reminder, and cleared when there's neither. Once set, it changes only when the reminder itself is set again, which takes the device's current zone. Otherwise, rescheduling on a trip would change the zone under an absolute reminder and move its D6 wall time.
+
 **D8. Sort-key ties.** Two devices inserting at the same spot can generate equal fractional keys. Order by (`sort_key`, `id`) everywhere so every device still shows the same order.
 
 **D9. Search index.** Android's built-in SQLite isn't guaranteed to include FTS5. In 1.2, check for FTS5 on an API 31 emulator and on macOS. If either lacks it, use FTS4, which both have. Record the outcome here.
@@ -78,6 +82,12 @@ Tasks without a date never appear in either view.
 - A transport that pulls several pages in one cycle (D17) applies them with `repair = false` and runs the repairs once at the end.
 
 **D15. Undo writes inverse changes.** Every repository write returns the inverse change set, meaning the previous value of every field it touched. Undo applies that set as new local changes with new HLCs. History is never rewritten, so an undo syncs like any other edit. The Mac feeds these sets into `UndoManager`, and the Android snackbar uses the same call. Undoing the completion of a recurring task also deletes the next instance it created.
+
+*Refined in 1.4:*
+- A synced row is never removed, so the inverse of a create tombstones the new rows.
+- Applying an undo returns the redo set.
+- Applying an undo skips rows that no longer exist, then runs the D14 repairs. A remote edit made since the original write can make an old value break a rule, for example undoing an outdent after the task gained notes on the other device.
+- Writes that change nothing return an empty set and log nothing.
 
 **D16. Worker additions.** On top of the spec's `state` table, the Worker gets:
 - A nullable `state.base_hlc` column, so pulls carry D13's base.

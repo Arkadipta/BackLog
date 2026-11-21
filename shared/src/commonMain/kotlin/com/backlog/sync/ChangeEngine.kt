@@ -231,7 +231,14 @@ internal class ChangeEngine(
         }
     }
 
-    private fun readField(spec: FieldSpec, rowId: String): FieldValue? =
+    /** True if the table has a row with this id, live or tombstoned. */
+    internal fun rowExists(table: TableSpec, rowId: String): Boolean =
+        driver.executeQuery(null, "SELECT 1 FROM ${table.name} WHERE id = ?", { cursor ->
+            QueryResult.Value(cursor.next().value)
+        }, 1) { bindString(0, rowId) }.value
+
+    /** One field's stored value, or null when the row doesn't exist. */
+    internal fun readField(spec: FieldSpec, rowId: String): FieldValue? =
         driver.executeQuery(null, "SELECT ${spec.name} FROM ${spec.table} WHERE id = ?", { cursor ->
             QueryResult.Value(if (cursor.next().value) cursor.read(0, spec.type) else null)
         }, 1) { bindString(0, rowId) }.value

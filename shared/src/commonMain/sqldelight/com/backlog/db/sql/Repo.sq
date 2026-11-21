@@ -1,0 +1,39 @@
+-- Reads the repositories (1.4) make inside a write transaction, to check the
+-- integrity rules and place rows. Writes go through ChangeEngine. Every
+-- ordering is (sort_key, id) (D8).
+
+listById:
+SELECT * FROM list WHERE id = ?;
+
+liveListOrder:
+SELECT id, sort_key FROM list WHERE deleted_at IS NULL ORDER BY sort_key, id;
+
+taskById:
+SELECT * FROM task WHERE id = ?;
+
+-- A list's live top-level tasks, open and completed, in order.
+liveTopLevel:
+SELECT id, sort_key, completed_at FROM task
+WHERE list_id = ? AND parent_id IS NULL AND deleted_at IS NULL
+ORDER BY sort_key, id;
+
+-- A task's live sub-tasks, in order.
+liveChildren:
+SELECT id, sort_key, completed_at FROM task
+WHERE parent_id = ? AND deleted_at IS NULL
+ORDER BY sort_key, id;
+
+-- The sub-tasks a cascading delete tombstoned along with their parent: they
+-- carry the parent's deleted_at.
+childrenDeletedWith:
+SELECT id, list_id FROM task
+WHERE parent_id = :parent_id AND deleted_at = :deleted_at
+ORDER BY id;
+
+-- What deleting a list tombstones: its live tasks, plus live sub-tasks of
+-- its tasks whose own list_id disagrees (a merge not yet repaired).
+liveTasksOfList:
+SELECT id FROM task
+WHERE deleted_at IS NULL
+  AND (list_id = :list_id OR parent_id IN (SELECT id FROM task WHERE list_id = :list_id))
+ORDER BY id;
