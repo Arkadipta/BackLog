@@ -37,3 +37,7 @@ extension TextSpan: @retroactive @unchecked Sendable {}
 // Repeat rules (1.6): immutable, so the inspector can hold one across actors.
 extension RepeatRule: @retroactive @unchecked Sendable {}
 extension WeekdayRule: @retroactive @unchecked Sendable {}
+
+// Quick-add (1.8): `TaskRepository.createFromQuickAdd` is async and takes a
+// ParseResult, an immutable data class.
+extension ParseResult: @retroactive @unchecked Sendable {}

@@ -512,7 +512,48 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
 - The combined 1.7 + 1.8 table has at least 100 cases, all green (the phase 1 parser gate).
 - The fuzz and title properties from 1.7 still hold.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.** Package `com.backlog.parse` unless noted.
+
+  | Item | Visibility | File |
+  | --- | --- | --- |
+  | `QuickAddReminder` (`BeforeDue`, `At`), `QuickAddWarning`, tokens `Repeat`, `Reminder`, `Warning`; `TokenKind` gains `REPEAT`, `REMINDER`, `WARNING`; `ParseResult` gains `repeat`, `repeatFrom`, `reminder` | public | `QuickAdd.kt` |
+  | `RepeatPiece`, `ReminderPiece`, `repeatAt`, `reminderAt`; `timeCore` now works on keys, and `clockAt` is the bare-hour form shared by `at` and `^` | internal | `Phrases.kt` |
+  | `firstOccurrence`, `finalRule`, and the reminder and warning resolution | internal | `Parse.kt` |
+  | `TaskRepository.createFromQuickAdd(result, fallbackListId)` | public | `repo/TaskRepository.kt` |
+  | `liveListNames` | generated `RepoQueries` | `db/sql/Repo.sq` |
+
+  In Swift: `createFromQuickAdd(result:fallbackListId:)` is `async throws`. Default arguments don't reach Swift, so pass `fallbackListId: nil` for the Inbox. `KotlinSendable.swift` declares `ParseResult` as `@unchecked Sendable`.
+- **Repeat phrases as built.** Each is one `REPEAT` token. A trailing `after done` is part of it, so Backspace on the chip turns the whole phrase back into text.
+  - `daily`, `everyday`, `weekly`, `monthly`, `yearly`, `annually`; `every day|week|month|year`; `every N days|weeks|months|years` with N from 1 to 999; `every other …` (interval 2).
+  - `every weekday` (MO–FR) and `every weekend` (SA, SU).
+  - Weekday lists: `every mon wed`, `every mon, wed and fri`, `every tue & thu`, and plurals (`mondays`). A comma may end any weekday but the last. `every mon, wed,` matches nothing, because the 1.7 rule holds that punctuation stuck to a word stops it matching.
+  - `every last fri`, `every 2nd tue`, `every second tuesday`, `every 5th mon`: monthly with an ordinal.
+  - After a weekly frequency, `on <weekdays>` (`every 2 weeks on mon thu`, `weekly on tuesdays`). After a monthly one, `on [the] <day>` (`15`, `15th`), `on [the] last day`, or `on [the] <ordinal> <weekday>`. One day of the month only. If the `on …` doesn't parse, the frequency still matches and `on …` stays in the title (`Pay every month on time`).
+  - **Not supported:** `COUNT`/`UNTIL` phrases (`5 times`, `until dec 31`), `every morning`, and `every N <weekday>`. The UI's builder covers the first.
+- **Rules for repeats.**
+  - **The implicit day.** When the phrase names no days (`weekly`, `monthly`, `every 2 weeks`, `every 6 months`) and repeats from the due date, the rule takes the due date's weekday (`BYDAY`) or day of the month (`BYMONTHDAY`), as 1.6 asked. So `weekly`/`monthly` show as presets. `daily` and `yearly` stay plain. With `after done` they stay plain too: the interval then counts from the completion day, and a `BYDAY` would change that meaning (1.6, from completion).
+  - **First occurrence.** A repeat with no date gets one, counting today. It counts from tomorrow instead when the text gives a time that has already passed today. A phrase with no days starts on that day. One with days starts on the first date from there that the rule picks: `every wed` on a Wednesday is today, unlike a bare `wed` (a week out), and `every month on 25 9am` at 10:30 on the 25th is next month's 25th.
+  - **An explicit date wins and is kept as typed,** even when the rule wouldn't pick it (`every mon dec 5`). RFC 5545 counts a non-matching `DTSTART` as the first instance, and 1.6's `next` already handles it.
+  - The last repeat wins, as for every other kind (`every day every week` → weekly, title keeps `every day`). Escaped or quoted `every` is text.
+- **Reminders as built.** `^` must be attached to the value.
+  - **Offsets:** `^30m`, `^1h`, `^1h30m`, `^90min`, `^2d`, `^30 min`, `^1 day`, and `^0m` (at the due time). Units run from days down to minutes, each used at most once, with up to 3 digits each. Spellings: `m`/`min`/`mins`/`minute(s)`, `h`/`hr`/`hrs`/`hour(s)`, `d`/`day`/`days`.
+  - **Times:** anything `at` accepts (`^9am`, `^9 pm`, `^17:30`, `^18.45`, `^noon`), plus a bare 24-hour hour (`^9` is 09:00).
+  - The last reminder wins. `^`, `^30`, `^abc`, `^25:00`, `^1m1h` and `^1000m` are text, and so is `x^2`, which doesn't start with `^`.
+- **The decision the task asked for: reminders on a task with no due date.**
+  - `^9am` acts like a time with no date and sets only the reminder: `QuickAddReminder.At(today if 09:00 is still ahead, else tomorrow, 09:00)`. `dueDate` stays null. The repository stores it as an absolute `reminder_at` with `time_zone`, which D7 already allows without a due date.
+  - `^30m` can't be anchored, so its text **stays in the title** and a `QuickAddToken.Warning(range, REMINDER_NEEDS_DUE_DATE)` covers it. That's the warning chip. Backspace on it, which marks the range literal, keeps the text and drops the warning. A due date from any source anchors the offset: a date word, a time alone, or a repeat's first occurrence (`Call bank daily ^15m`).
+  - A warning is the only token whose text is also title text. The fuzz property now counts only non-warning tokens. It also checks that a repeat and an offset never appear without a date, and that `repeat` matches the presence of a `REPEAT` token.
+- **`createFromQuickAdd`.** One `commit`, so one `UndoSet` covers the task and its sub-tasks. Undo tombstones them all (D15 create rule) and redo brings them back.
+  - **List:** the first live list, in sidebar order, whose name is exactly the `Found` name, else the same name ignoring case. Otherwise `fallbackListId` (which must be live, or it throws), else the Inbox. So an `Unknown` list goes to the Inbox, and so does a list deleted since the parse. The widget flags an unknown list from `result.list` itself; the Mac panel's "Create list" creates the list, then calls with the new list as `fallbackListId`, or parses again.
+  - **Fields:** these go through the same `newTask` edits as `create`, which now shares them: only fields that differ from their defaults, plus `list_id` and `parent_id`. `At` is read in the write's zone (the device's, D6), so a time in a DST gap resolves forward. `BeforeDue` becomes `ReminderSpec.BeforeDue`, so an all-day `^1h` rings at 08:00 and follows the task when it's rescheduled.
+  - **Sub-tasks:** created in order with `keysBetween(null, null, n)` keys.
+  - **Empty title:** a title of only tokens (`tomorrow 5pm`, `// notes`) throws `IllegalArgumentException` and writes nothing. The UIs should disable Save while `result.title` is empty.
+- **Evidence, 25 Nov 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :androidApp:assembleDebug :shared:verifySqlDelightMigration`: BUILD SUCCESSFUL. 221 tests on each of jvm, macosArm64 and the Android host, with 0 failures. The 11 new ones are `QuickAddRepeatTest` 5 and `QuickAddCreateTest` 6.
+  - The combined table has **295 cases**: 166 in `PART_A_CASES` and 129 in `PART_B_CASES`. Every row now also checks `repeat`, `repeatFrom` and `reminder`, so the 1.7 rows prove that no stray repeat or reminder appears. `theCombinedTableIsGreen` asserts at least 100 cases. `theSpecsExamples` runs the spec's five examples verbatim through the parser, and `QuickAddCreateTest.theSpecsExamplesBecomeTasks` runs them through the repository.
+  - Fuzz: `neverThrowsAndKeepsTheTitleWhenThereIsTitleText` still runs 10,000 strings, now with repeat and reminder fragments, and the properties above hold. It runs in about 0.6 s.
+  - `xcodegen generate && xcodebuild -scheme BackLog build`: BUILD SUCCEEDED. The header shows `createFromQuickAdd(result:fallbackListId:completionHandler:)` and `ParseResult.init(…repeat:repeatFrom:reminder:tokens:)`.
 
 ---
 

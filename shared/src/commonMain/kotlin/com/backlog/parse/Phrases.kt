@@ -1,6 +1,9 @@
 package com.backlog.parse
 
 import com.backlog.model.Priority
+import com.backlog.recur.Frequency
+import com.backlog.recur.RepeatRule
+import com.backlog.recur.WeekdayRule
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
@@ -49,6 +52,21 @@ internal class TimePiece(val time: LocalTime) : Piece {
     override val kind get() = TokenKind.TIME
 }
 
+/**
+ * A repeat phrase. [rule] holds the days the phrase named. When [implicitDay]
+ * is set (`weekly`, `every 2 months`), it named none, and a rule repeating
+ * from the due date takes the due date's weekday or day of the month once the
+ * date is known.
+ */
+internal class RepeatPiece(val rule: RepeatRule, val implicitDay: Boolean, val fromCompletion: Boolean) : Piece {
+    override val kind get() = TokenKind.REPEAT
+}
+
+/** `^30m` ([minutes]) or `^9am` ([time]); exactly one is set. */
+internal class ReminderPiece(val minutes: Int?, val time: LocalTime?) : Piece {
+    override val kind get() = TokenKind.REMINDER
+}
+
 /** The units a phrase can use: those before the notes, by match key. */
 internal class Words(private val units: List<TextUnit>, private val end: Int) {
     fun key(i: Int): String? = if (i in 0 until end) units[i].key else null
@@ -60,7 +78,7 @@ internal class Phrase(val length: Int, val piece: Piece)
 
 internal typealias Matcher = (Words, Int, Env) -> Phrase?
 
-internal val matchers: List<Matcher> = listOf(::listAt, ::priorityAt, ::dateAt, ::timeAt)
+internal val matchers: List<Matcher> = listOf(::listAt, ::priorityAt, ::dateAt, ::timeAt, ::repeatAt, ::reminderAt)
 
 // Lists
 
@@ -235,30 +253,204 @@ private fun twentyFour(hour: String, minute: String): LocalTime? {
 
 private fun timeAt(w: Words, i: Int, env: Env): Phrase? {
     if (w.key(i) == "at") {
-        timeCore(w, i + 1)?.let { return Phrase(it.length + 1, it.piece) }
         // After `at`, a bare hour or 17.30 is a 24-hour time: `at 9` is 09:00.
-        clock.matchEntire(w.key(i + 1) ?: return null)?.let { m ->
-            return twentyFour(m.groupValues[1], m.groupValues[2])?.let { Phrase(2, TimePiece(it)) }
-        }
-        return null
+        return clockAt(w.key(i + 1) ?: return null, w.key(i + 2))?.let { (n, t) -> Phrase(n + 1, TimePiece(t)) }
     }
-    return timeCore(w, i)
+    return timeCore(w.key(i) ?: return null, w.key(i + 1))?.let { (n, t) -> Phrase(n, TimePiece(t)) }
 }
 
-private fun timeCore(w: Words, i: Int): Phrase? {
-    val a = w.key(i) ?: return null
+/** [timeCore], or else a bare hour or `17.30` read as a 24-hour time, as after `at` and `^`. */
+private fun clockAt(a: String, b: String?): Pair<Int, LocalTime>? {
+    timeCore(a, b)?.let { return it }
+    val m = clock.matchEntire(a) ?: return null
+    return twentyFour(m.groupValues[1], m.groupValues[2])?.let { 1 to it }
+}
+
+/** A time starting with the key [a], [b] being the next key: how many units it takes, and the time. */
+private fun timeCore(a: String, b: String?): Pair<Int, LocalTime>? {
     twelveHour.matchEntire(a)?.let { m ->
         val (h, min, mer) = m.destructured
-        return twelve(h, min, meridiem(mer) ?: return null)?.let { Phrase(1, TimePiece(it)) }
+        return twelve(h, min, meridiem(mer) ?: return null)?.let { 1 to it }
     }
-    val pm = meridiem(w.key(i + 1))
+    val pm = meridiem(b)
     if (pm != null) {
         clock.matchEntire(a)?.let { m ->
-            twelve(m.groupValues[1], m.groupValues[2], pm)?.let { return Phrase(2, TimePiece(it)) }
+            twelve(m.groupValues[1], m.groupValues[2], pm)?.let { return 2 to it }
         }
     }
     twentyFourHour.matchEntire(a)?.let { m ->
-        return twentyFour(m.groupValues[1], m.groupValues[2])?.let { Phrase(1, TimePiece(it)) }
+        return twentyFour(m.groupValues[1], m.groupValues[2])?.let { 1 to it }
     }
-    return namedTimes[a]?.let { Phrase(1, TimePiece(it)) }
+    return namedTimes[a]?.let { 1 to it }
+}
+
+// Repeats
+
+private val repeatWeekdays = weekdays + mapOf(
+    "mondays" to DayOfWeek.MONDAY, "tuesdays" to DayOfWeek.TUESDAY, "wednesdays" to DayOfWeek.WEDNESDAY,
+    "thursdays" to DayOfWeek.THURSDAY, "fridays" to DayOfWeek.FRIDAY, "saturdays" to DayOfWeek.SATURDAY,
+    "sundays" to DayOfWeek.SUNDAY,
+)
+
+private val WORK_DAYS = listOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY)
+private val WEEKEND = listOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
+
+private val frequencyUnits = mapOf(
+    "day" to Frequency.DAILY, "days" to Frequency.DAILY,
+    "week" to Frequency.WEEKLY, "weeks" to Frequency.WEEKLY,
+    "month" to Frequency.MONTHLY, "months" to Frequency.MONTHLY,
+    "year" to Frequency.YEARLY, "years" to Frequency.YEARLY,
+)
+
+private val adverbs = mapOf(
+    "daily" to Frequency.DAILY, "everyday" to Frequency.DAILY,
+    "weekly" to Frequency.WEEKLY,
+    "monthly" to Frequency.MONTHLY,
+    "yearly" to Frequency.YEARLY, "annually" to Frequency.YEARLY,
+)
+
+private val ordinals = mapOf(
+    "first" to 1, "1st" to 1, "second" to 2, "2nd" to 2, "third" to 3, "3rd" to 3,
+    "fourth" to 4, "4th" to 4, "fifth" to 5, "5th" to 5, "last" to -1,
+)
+
+/** A repeat's days, and how many units they took. */
+private class Days(val length: Int, val byDay: List<WeekdayRule> = emptyList(), val byMonthDay: List<Int> = emptyList())
+
+/**
+ * Repeat phrases, optionally followed by `after done`:
+ * - `daily`, `weekly`, `monthly`, `yearly` (and `everyday`, `annually`);
+ * - `every day|week|month|year`, `every other week`, `every 3 days`;
+ * - `every weekday`, `every weekend`, `every mon wed`, `every mon, wed and fri`;
+ * - `every last fri`, `every 2nd tue` (monthly);
+ * - after a weekly frequency, `on` and weekdays: `every 2 weeks on mon`;
+ * - after a monthly one, `on` and a day: `every month on 15`, `on the 15th`,
+ *   `on last day`, `on the last fri`.
+ */
+private fun repeatAt(w: Words, i: Int, env: Env): Phrase? {
+    val (length, piece) = repeatHead(w, i) ?: return null
+    val done = w.key(i + length) == "after" && w.key(i + length + 1) == "done"
+    if (!done) return Phrase(length, piece)
+    return Phrase(length + 2, RepeatPiece(piece.rule, piece.implicitDay, fromCompletion = true))
+}
+
+private fun repeatHead(w: Words, i: Int): Pair<Int, RepeatPiece>? {
+    val a = w.key(i) ?: return null
+    adverbs[a]?.let { return withDays(w, i + 1, 1, it, 1) }
+    if (a != "every") return null
+    val b = w.key(i + 1) ?: return null
+    frequencyUnits[b]?.let { return withDays(w, i + 2, 2, it, 1) }
+    if (b == "other") frequencyUnits[w.key(i + 2)]?.let { return withDays(w, i + 3, 3, it, 2) }
+    countOf(b)?.takeIf { b != "a" && b != "an" }?.let { n ->
+        val f = frequencyUnits[w.key(i + 2)] ?: return null
+        return withDays(w, i + 3, 3, f, n)
+    }
+    when (b) {
+        "weekday", "weekdays" -> return 2 to explicit(Frequency.WEEKLY, 1, WORK_DAYS.map { WeekdayRule(it, null) })
+        "weekend", "weekends" -> return 2 to explicit(Frequency.WEEKLY, 1, WEEKEND.map { WeekdayRule(it, null) })
+    }
+    weekdayList(w, i + 1)?.let { return it.length + 1 to explicit(Frequency.WEEKLY, 1, it.byDay) }
+    nthWeekday(w, i + 1)?.let { return it.length + 1 to explicit(Frequency.MONTHLY, 1, it.byDay) }
+    return null
+}
+
+/** [frequency] every [interval], then an optional `on …` naming its days, starting at [at]. */
+private fun withDays(w: Words, at: Int, length: Int, frequency: Frequency, interval: Int): Pair<Int, RepeatPiece>? {
+    val days = if (w.key(at) == "on") {
+        when (frequency) {
+            Frequency.WEEKLY -> weekdayList(w, at + 1)
+            Frequency.MONTHLY -> monthDays(w, at + 1)
+            else -> null
+        }
+    } else {
+        null
+    }
+    if (days == null) return length to piece(frequency, interval, emptyList(), emptyList(), implicit = frequency != Frequency.DAILY && frequency != Frequency.YEARLY)
+    return length + 1 + days.length to piece(frequency, interval, days.byDay, days.byMonthDay, implicit = false)
+}
+
+/**
+ * `mon wed`, `mon, wed and fri`, `mondays`: one or more weekdays. A comma
+ * may end any weekday but the last, and `and` or `&` may come before the
+ * last.
+ */
+private fun weekdayList(w: Words, at: Int): Days? {
+    val days = ArrayList<DayOfWeek>()
+    var kept = 0
+    var end = at
+    var i = at
+    while (true) {
+        val key = w.key(i) ?: break
+        days += repeatWeekdays[key.removeSuffix(",")] ?: break
+        i++
+        if (key.endsWith(",")) continue
+        kept = days.size
+        end = i
+        if ((w.key(i) == "and" || w.key(i) == "&") && repeatWeekdays[w.key(i + 1)?.removeSuffix(",")] != null) i++
+    }
+    if (kept == 0) return null
+    return Days(end - at, days.take(kept).map { WeekdayRule(it, null) })
+}
+
+/** `last fri`, `2nd tue`, `the first mon`. */
+private fun nthWeekday(w: Words, at: Int): Days? {
+    val skip = if (w.key(at) == "the") 1 else 0
+    val n = ordinals[w.key(at + skip)] ?: return null
+    val day = repeatWeekdays[w.key(at + skip + 1)] ?: return null
+    return Days(skip + 2, listOf(WeekdayRule(day, n)))
+}
+
+/** `15`, `15th`, `the 15th`, `last day`, `the last day`, or [nthWeekday]. */
+private fun monthDays(w: Words, at: Int): Days? {
+    nthWeekday(w, at)?.let { return it }
+    val skip = if (w.key(at) == "the") 1 else 0
+    val key = w.key(at + skip) ?: return null
+    if (key == "last" && w.key(at + skip + 1) == "day") return Days(skip + 2, byMonthDay = listOf(-1))
+    val day = dayOf(key) ?: return null
+    return Days(skip + 1, byMonthDay = listOf(day))
+}
+
+private fun explicit(frequency: Frequency, interval: Int, byDay: List<WeekdayRule>): RepeatPiece =
+    piece(frequency, interval, byDay, emptyList(), implicit = false)
+
+private fun piece(frequency: Frequency, interval: Int, byDay: List<WeekdayRule>, byMonthDay: List<Int>, implicit: Boolean) =
+    RepeatPiece(RepeatRule(frequency, interval, byDay, byMonthDay, null, null), implicit, fromCompletion = false)
+
+// Reminders
+
+private val offsetPart = Regex("""(\d{1,3})([a-z]+)""")
+
+private val offsetUnits = mapOf(
+    "d" to 1440, "day" to 1440, "days" to 1440,
+    "h" to 60, "hr" to 60, "hrs" to 60, "hour" to 60, "hours" to 60,
+    "m" to 1, "min" to 1, "mins" to 1, "minute" to 1, "minutes" to 1,
+)
+
+/** `^30m`, `^1h30m`, `^2 days`, or `^` with a time: `^9am`, `^9 am`, `^17:30`, `^9` (09:00), `^noon`. */
+private fun reminderAt(w: Words, i: Int, env: Env): Phrase? {
+    val a = w.key(i) ?: return null
+    if (a.length < 2 || a[0] != '^') return null
+    val rest = a.substring(1)
+    offsetOf(rest)?.let { return Phrase(1, ReminderPiece(it, null)) }
+    val next = w.key(i + 1)
+    if (next != null && count.matches(rest)) {
+        offsetUnits[next]?.let { return Phrase(2, ReminderPiece(rest.toInt() * it, null)) }
+    }
+    return clockAt(rest, next)?.let { (n, t) -> Phrase(n, ReminderPiece(null, t)) }
+}
+
+/** Minutes for `30m`, `1h`, `1h30m`, `2d`: units from days down to minutes, each at most once. */
+private fun offsetOf(text: String): Int? {
+    var minutes = 0
+    var pos = 0
+    var lastScale = Int.MAX_VALUE
+    for (m in offsetPart.findAll(text)) {
+        if (m.range.first != pos) return null
+        val scale = offsetUnits[m.groupValues[2]] ?: return null
+        if (scale >= lastScale) return null
+        lastScale = scale
+        minutes += m.groupValues[1].toInt() * scale
+        pos = m.range.last + 1
+    }
+    return if (pos == text.length && pos > 0) minutes else null
 }

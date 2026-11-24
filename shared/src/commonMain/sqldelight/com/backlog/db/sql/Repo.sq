@@ -8,6 +8,10 @@ SELECT * FROM list WHERE id = ?;
 liveListOrder:
 SELECT id, sort_key FROM list WHERE deleted_at IS NULL ORDER BY sort_key, id;
 
+-- Live lists' names in sidebar order, for resolving a quick-add's @list.
+liveListNames:
+SELECT id, name FROM list WHERE deleted_at IS NULL ORDER BY sort_key, id;
+
 taskById:
 SELECT * FROM task WHERE id = ?;
 

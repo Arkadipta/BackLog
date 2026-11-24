@@ -10,7 +10,8 @@ import kotlin.test.fail
 /**
  * Properties over random input: the parser never throws, its tokens are
  * well-formed, and the title is empty only when everything that isn't
- * whitespace is inside a token.
+ * whitespace is inside a token. A warning's text stays in the title, so it
+ * doesn't count as inside one.
  */
 class QuickAddFuzzTest {
     /** Pieces that are, or nearly are, tokens, so random strings reach the parser's edges. */
@@ -21,6 +22,9 @@ class QuickAddFuzzTest {
         "@", "@work", "@h", "@\"Home admin\"", "@\"", "@“x”", "!", "!!", "!!!", "!!!!", "!high", "!low",
         "//", "// note", "https://x.y", "\\", "\\@home", "\\fri", "\"", "“", "”", "\"quoted text\"",
         "\n", "\r\n", "\r", "\n- ", "\n * ", "\n• ", "- ", "[ ]", "[x]", "\t", "\u00A0", " ", "  ",
+        "every", "daily", "weekly", "monthly", "yearly", "other", "weekday", "weekend", "last", "2nd", "first",
+        "day", "the", "and", "mon,", "&", "after", "done", "15th", "^", "^30m", "^1h30m", "^2d", "^9am", "^9",
+        "^17:00", "^noon", "^1000m", "^abc", "min", "hours",
         "🎉", "👍🏽", "\uD83D", "\uDE00", "é", "ß", "İ", "Lunch", "with", "Buy", "apples", "x",
     )
 
@@ -69,7 +73,8 @@ class QuickAddFuzzTest {
                 )
                 last = t.range.end
             }
-            val outside = text.indices.filter { i -> r.tokens.none { i >= it.range.start && i < it.range.end } }
+            val used = r.tokens.filter { it.kind != TokenKind.WARNING }
+            val outside = text.indices.filter { i -> used.none { i >= it.range.start && i < it.range.end } }
             val hasTitleText = outside.any { !text[it].isWhitespace() }
             assertTrue(
                 hasTitleText == r.title.isNotEmpty(),
@@ -77,6 +82,9 @@ class QuickAddFuzzTest {
             )
             assertTrue(r.title == r.title.trim(), "case $n: untrimmed title '${r.title}'")
             assertTrue(r.dueTime == null || r.dueDate != null, "case $n: a time without a date")
+            assertTrue(r.repeat == null || r.dueDate != null, "case $n: a repeat without a date")
+            assertTrue(r.reminder !is QuickAddReminder.BeforeDue || r.dueDate != null, "case $n: an offset without a date")
+            assertTrue((r.repeat == null) == r.tokens.none { it.kind == TokenKind.REPEAT }, "case $n: repeat and its token disagree")
         }
     }
 
