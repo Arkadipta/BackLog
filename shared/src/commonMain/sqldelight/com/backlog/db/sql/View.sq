@@ -1,0 +1,106 @@
+-- What the apps read (1.5). Each query here backs a Flow in repo/: SQLDelight
+-- re-runs it whenever a write or a remote batch touches a table it reads
+-- (ChangeEngine notifies `task` and `list`). Tombstoned rows never appear.
+-- Every ordering is (sort_key, id) (D8); search ranks in Kotlin (SearchRanking).
+
+-- The sidebar: live lists in order, each with its open top-level tasks.
+listsWithOpenCounts:
+SELECT
+    list.id,
+    list.name,
+    list.color,
+    list.icon,
+    list.sort_key,
+    list.is_inbox,
+    (SELECT count(*) FROM task
+        WHERE task.list_id = list.id AND task.parent_id IS NULL
+          AND task.deleted_at IS NULL AND task.completed_at IS NULL) AS open_count
+FROM list
+WHERE list.deleted_at IS NULL
+ORDER BY list.sort_key, list.id;
+
+liveListById:
+SELECT * FROM list WHERE id = ? AND deleted_at IS NULL;
+
+-- A list's live top-level tasks, open and completed. The view splits them
+-- into the two groups; each keeps the list's (sort_key, id) order, which is
+-- also what indent means by "the task above" (1.4).
+topLevelOfList:
+SELECT * FROM task
+WHERE list_id = ? AND parent_id IS NULL AND deleted_at IS NULL
+ORDER BY sort_key, id;
+
+-- done/total for every top-level task of a list that has live sub-tasks.
+progressOfList:
+SELECT
+    child.parent_id AS parent_id,
+    count(*) AS total,
+    count(child.completed_at) AS done
+FROM task child
+WHERE child.deleted_at IS NULL
+  AND child.parent_id IN (
+      SELECT id FROM task WHERE list_id = ? AND parent_id IS NULL AND deleted_at IS NULL
+  )
+GROUP BY child.parent_id;
+
+-- done/total for the tasks openDatedThrough returns with the same :last_day.
+-- A subquery rather than `IN ?`, which would bind one variable per task, and
+-- Android's SQLite may allow as few as 999.
+progressOfDatedThrough:
+SELECT
+    child.parent_id AS parent_id,
+    count(*) AS total,
+    count(child.completed_at) AS done
+FROM task child
+WHERE child.deleted_at IS NULL
+  AND child.parent_id IN (
+      SELECT id FROM task
+      WHERE due_date <= :last_day
+        AND completed_at IS NULL AND deleted_at IS NULL AND parent_id IS NULL
+  )
+GROUP BY child.parent_id;
+
+-- A task's live sub-tasks, in checklist order.
+childrenOf:
+SELECT * FROM task
+WHERE parent_id = ? AND deleted_at IS NULL
+ORDER BY sort_key, id;
+
+liveTaskById:
+SELECT * FROM task WHERE id = ? AND deleted_at IS NULL;
+
+-- Open, dated, live top-level tasks due on or before :last_day, for Today
+-- (last_day = today) and Planned (no bound: '9'). due_date is YYYY-MM-DD, so
+-- text order is date order. The comparison also leaves out NULL dates, and
+-- implies `due_date IS NOT NULL` for the partial index task_by_due; writing
+-- that test out would make SQLDelight generate a separate row type. Rows whose date doesn't parse are dropped in
+-- Kotlin (D10: undated tasks never appear). All-day tasks come first on a
+-- day (NULL due_time sorts first), then timed ones by time; ties follow the
+-- sidebar's list order, then each list's own order.
+openDatedThrough:
+SELECT * FROM task
+WHERE due_date <= :last_day
+  AND completed_at IS NULL
+  AND deleted_at IS NULL
+  AND parent_id IS NULL
+ORDER BY
+    due_date,
+    due_time,
+    (SELECT list.sort_key FROM list WHERE list.id = task.list_id),
+    list_id,
+    sort_key,
+    id;
+
+-- Full-text matches on live tasks and sub-tasks. :query is FTS4 MATCH syntax,
+-- built by SearchQuery. `hits` is offsets(): four integers per matched term
+-- (column, term, byte offset, byte size), offsets in the column's UTF-8 text.
+-- `notes_snippet` marks matches with U+0002 and U+0003, which can't occur
+-- in typed text, so markdown brackets in the notes stay unambiguous.
+searchMatches:
+SELECT
+    task.*,
+    offsets(task_fts) AS hits,
+    snippet(task_fts, char(2), char(3), '…', 1, 12) AS notes_snippet
+FROM task_fts
+JOIN task ON task.local_id = task_fts.docid
+WHERE task_fts MATCH :query AND task.deleted_at IS NULL;

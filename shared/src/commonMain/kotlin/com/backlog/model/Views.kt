@@ -1,0 +1,100 @@
+package com.backlog.model
+
+/*
+ * What the read Flows emit (1.5). Each value is an immutable snapshot; a Flow
+ * emits a new one after any write or sync that changes it, and never emits
+ * the same snapshot twice in a row. Tombstoned rows never appear. Orders
+ * follow (sort_key, id) (D8).
+ */
+
+/** A sidebar row: a list and how many open top-level tasks it holds. */
+data class ListSummary(
+    val list: TaskList,
+    /** Open top-level tasks. Sub-tasks and completed tasks don't count. */
+    val openCount: Int,
+)
+
+/** A task's checklist progress, shown on its row as `done/total`. */
+data class SubtaskProgress(val done: Int, val total: Int)
+
+/** A task row: the task and, if it has live sub-tasks, their progress. */
+data class TaskSummary(
+    val task: TaskItem,
+    /** Null when the task has no live sub-tasks. */
+    val progress: SubtaskProgress?,
+)
+
+/** A list's screen. */
+data class ListContents(
+    val list: TaskList,
+    /** Open top-level tasks, in the list's order. */
+    val open: List<TaskSummary>,
+    /** The "Completed" group: completed top-level tasks, in the list's order. */
+    val completed: List<TaskSummary>,
+)
+
+/** A task's live sub-tasks in checklist order. */
+data class Checklist(val items: List<TaskItem>) {
+    val done: Int get() = items.count { it.isCompleted }
+    val total: Int get() = items.size
+
+    /** Null when there are no sub-tasks, as on [TaskSummary]. */
+    val progress: SubtaskProgress? get() = if (items.isEmpty()) null else SubtaskProgress(done, total)
+}
+
+/** Everything the inspector or detail screen shows for one task. */
+data class TaskDetail(
+    val task: TaskItem,
+    /** The task's list; null only while a synced task's list hasn't arrived. */
+    val list: TaskList?,
+    /** The parent of a sub-task; null for a top-level task. */
+    val parent: TaskItem?,
+    /** The task's sub-tasks; always empty for a sub-task. */
+    val checklist: Checklist,
+)
+
+/** The groups of the Today and Planned views (D10). */
+enum class DueGroup {
+    /** Due before today. */
+    OVERDUE,
+    TODAY,
+    TOMORROW,
+
+    /** After tomorrow, up to and including the last day of the current week (system locale). */
+    THIS_WEEK,
+    LATER,
+}
+
+/**
+ * One group of Today or Planned. Tasks are open, top-level and dated, ordered
+ * by date, then all-day before timed, then time, then the sidebar's list
+ * order, then each list's own order.
+ */
+data class DueSection(val group: DueGroup, val tasks: List<TaskSummary>)
+
+/**
+ * A run of text in a string, as UTF-16 offsets ([start] inclusive, [end]
+ * exclusive). Kotlin, Compose and `NSString`/`String.utf16` all count UTF-16
+ * units.
+ */
+data class TextSpan(val start: Int, val end: Int)
+
+/** An excerpt of a task's notes around the matches, with the matches marked. */
+data class Snippet(
+    /** Plain text; `…` marks where the excerpt cuts the notes. */
+    val text: String,
+    val highlights: List<TextSpan>,
+)
+
+/**
+ * A search result. Every word of the query matched, as a prefix, in the
+ * title or the notes.
+ */
+data class SearchHit(
+    /** A task or a sub-task ([TaskItem.parentId] says which). */
+    val task: TaskItem,
+    /** Matched words in [TaskItem.title]; empty when only the notes matched. */
+    val titleHighlights: List<TextSpan>,
+    /** Null when nothing matched in the notes. */
+    val notesSnippet: Snippet?,
+)

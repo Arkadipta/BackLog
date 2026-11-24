@@ -5,7 +5,10 @@ import com.backlog.db.column
 import com.backlog.db.testDriver
 import com.backlog.sync.ChangeEngine
 import com.backlog.time.TestClock
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -13,15 +16,24 @@ import kotlin.test.assertNotEquals
 import com.backlog.db.sql.List as ListRow
 import com.backlog.db.sql.Task as TaskRow
 
-/** One device's repositories over a fresh in-memory database, on a test clock and a settable zone. */
+/**
+ * One device's repositories over a fresh in-memory database, on a test clock,
+ * a settable zone and a settable first day of the week.
+ */
 internal class RepoFixture(var zone: TimeZone = TimeZone.of("Europe/London")) {
+    var firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY
     val clock = TestClock(1_763_700_000_000)
     val db = LocalDatabase.open(testDriver(), clock)
     val engine = ChangeEngine(db, clock, TimeZone.UTC)
-    val store = Store(db, engine, clock, { zone }, EmptyCoroutineContext)
+    val store = Store(db, engine, clock, { zone }, EmptyCoroutineContext, { firstDayOfWeek })
     val lists = ListRepository(store)
     val tasks = TaskRepository(store)
     val history = UndoRepository(store)
+    val dates = DateViewRepository(store)
+
+    /** Sets the clock to [local] wall time in the current zone. */
+    @OptIn(kotlin.time.ExperimentalTime::class)
+    fun setLocal(local: LocalDateTime) = clock.set(local.toInstant(zone).toEpochMilliseconds())
 
     fun task(id: String): TaskRow = db.queries.repoQueries.taskById(id).executeAsOne()
 

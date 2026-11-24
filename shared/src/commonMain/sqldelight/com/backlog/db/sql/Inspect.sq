@@ -7,8 +7,9 @@ SELECT * FROM list WHERE deleted_at IS NULL ORDER BY sort_key, id;
 fieldClocks:
 SELECT field, hlc FROM field_clock WHERE tbl = ? AND row_id = ? ORDER BY field;
 
--- Full-text hits on live tasks, open ones first. `query` is FTS4 MATCH
--- syntax. FTS4 has no bm25(); 1.5 owns the real ranking.
+-- Full-text hits on live tasks, open ones first, for FullTextTest's checks of
+-- the index. `query` is FTS4 MATCH syntax. The apps search through
+-- TaskRepository.search (View.sq's searchMatches), which ranks the results.
 searchLive:
 SELECT task.id, snippet(task_fts, '[', ']', '…', -1, 8) AS snippet
 FROM task_fts JOIN task ON task.local_id = task_fts.docid
