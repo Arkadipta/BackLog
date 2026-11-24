@@ -44,6 +44,14 @@ The [spec](../../Personal_Todo_App_Spec_v1.md) is still the main reference. This
 
 **Outcome (1.2, 21 Nov 2026): FTS4.** Android 12 (API 31) ships SQLite 3.32.2 without FTS5: creating the FTS5 schema failed with `no such module: fts5`. macOS 27.2's system SQLite (3.54.0) and sqlite-jdbc (3.53.4) have both modules. `task_fts` is therefore an external-content FTS4 table over `task.title` + `task.notes_md`, using the `unicode61` tokenizer with `remove_diacritics=2` and prefix indexes for 2 and 3 characters. FTS4 has no `bm25()`, so 1.5 has to rank results itself, for example with `matchinfo()` or open-first ordering. If minSdk ever rises to a release whose SQLite has FTS5, a migration can switch.
 
+*Ranking, as built in 1.5:* every typed word must match a word in the title or the notes as a prefix. Results are ordered:
+1. open before completed;
+2. title matches before notes-only matches;
+3. more matched tokens first, counted from `offsets()`;
+4. newest first, by id (UUIDv7), so every device shows the same order.
+
+At most 100 hits are returned. Title highlights come from `offsets()`. The notes excerpt comes from `snippet()`, with U+0002/U+0003 as its markers, so markdown brackets in the notes stay unambiguous.
+
 **D10. Today and Planned.** "Today" is the device's current local date. It's re-evaluated at midnight and on a time-zone change. Planned has five groups:
 - Overdue: before today.
 - Today.
@@ -52,6 +60,17 @@ The [spec](../../Personal_Todo_App_Spec_v1.md) is still the main reference. This
 - Later.
 
 Tasks without a date never appear in either view.
+
+*Refined in 1.5:*
+- Both views show open, live, top-level tasks only. Sub-tasks are a checklist and never appear, even if one has a due date. The repository still accepts a due date on a sub-task, so the inspector (2.3) and the detail screen (4.3) shouldn't offer one.
+- Overdue goes by date only. A task due today at 08:00 is still in Today at 18:00.
+- Within a group, the order is:
+  1. due date;
+  2. all-day tasks before timed ones, then by time;
+  3. the sidebar's list order;
+  4. the list's own (`sort_key`, `id`) order.
+- A `due_date` that doesn't parse as a date counts as no date, so the task appears in neither view.
+- "Today" means the date in the device's current zone, read by one shared ticker. It emits at local midnight and when the platform calls `timeChanged()`. It also re-checks every 5 minutes, which catches a missed signal or a laptop that slept through midnight.
 
 ## Sync and merge
 

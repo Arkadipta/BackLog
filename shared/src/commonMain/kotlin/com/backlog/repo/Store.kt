@@ -7,12 +7,15 @@ import com.backlog.sync.FieldEdit
 import com.backlog.sync.FieldRegistry
 import com.backlog.sync.FieldValue
 import com.backlog.time.Clock
+import com.backlog.time.DayTicker
 import com.backlog.time.SystemClock
+import com.backlog.time.systemFirstDayOfWeek
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.TimeZone
 import kotlin.coroutines.CoroutineContext
 
@@ -28,10 +31,15 @@ internal class Store(
     val clock: Clock = SystemClock,
     /** The device's current zone, read on every write (D6). */
     val timeZone: () -> TimeZone = { TimeZone.currentSystemDefault() },
-    /** Where writes run. Tests pass an empty context to stay on the test thread. */
-    private val context: CoroutineContext = Dispatchers.IO,
+    /** Where writes and the read Flows' queries run. Tests pass an empty context to stay on the test thread. */
+    val context: CoroutineContext = Dispatchers.IO,
+    /** Where Planned's "This week" ends (D10). */
+    firstDayOfWeek: () -> DayOfWeek = ::systemFirstDayOfWeek,
 ) {
     val writeLock = Mutex()
+
+    /** The one date source every date-based view shares (D10). */
+    val days = DayTicker(clock, timeZone, firstDayOfWeek)
     val queries get() = db.queries.repoQueries
     private val ids = UuidV7Generator(clock)
 

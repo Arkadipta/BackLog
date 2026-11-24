@@ -2,14 +2,34 @@ package com.backlog.repo
 
 import com.backlog.db.Seeds
 import com.backlog.model.ListColor
+import com.backlog.model.ListSummary
+import com.backlog.model.TaskList
 import com.backlog.sync.FieldEdit
+import kotlinx.coroutines.flow.Flow
 import com.backlog.db.sql.List as ListRow
 
 /**
- * Writes to lists. Each write is one transaction and returns its inverse
- * (D15). Reads and Flows come in 1.5.
+ * Lists: a Flow of the sidebar, and writes. Each write is one transaction and
+ * returns its inverse (D15).
  */
 class ListRepository internal constructor(private val store: Store) {
+    /** Live lists in sidebar order, the Inbox included, each with its open count. */
+    fun lists(): Flow<List<ListSummary>> = store.observe(Tables.LIST, Tables.TASK) {
+        store.db.queries.viewQueries.listsWithOpenCounts().executeAsList().map {
+            ListSummary(
+                TaskList(
+                    id = it.id,
+                    name = it.name,
+                    color = ListColor.fromToken(it.color),
+                    icon = it.icon,
+                    sortKey = it.sort_key,
+                    isInbox = it.is_inbox != 0L,
+                ),
+                it.open_count.toInt(),
+            )
+        }
+    }
+
     /** Creates a list after every other list. */
     @Throws(Exception::class)
     suspend fun create(name: String, color: ListColor = ListColor.SKY, icon: String? = null): Created = store.write {

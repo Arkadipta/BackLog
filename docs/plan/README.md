@@ -58,7 +58,7 @@ Gate: the spike proves that the SQLDelight → `Flow` → SKIE → SwiftUI chain
 | 1.2 | Schema, migrations and drivers | 1.1 | done |
 | 1.3 | Change engine: local writes and field merge | 1.2 | done |
 | 1.4 | Repositories: writes, integrity rules, undo | 1.3 | done |
-| 1.5 | View queries and search | 1.4 | todo |
+| 1.5 | View queries and search | 1.4 | done |
 | 1.6 | Recurrence engine | 1.4 | todo |
 | 1.7 | Quick-add parser A: lists, priority, dates, times, notes, sub-tasks | 1.2 | todo |
 | 1.8 | Quick-add parser B: repeats and reminders | 1.6, 1.7 | todo |

@@ -17,3 +17,19 @@ extension UndoSet: @retroactive @unchecked Sendable {}
 extension Created: @retroactive @unchecked Sendable {}
 extension Completion: @retroactive @unchecked Sendable {}
 extension TaskDraft: @retroactive @unchecked Sendable {}
+
+// Read Flows (1.5). The date views have no mutable state of their own, and
+// every snapshot a Flow emits is an immutable data class.
+extension DateViewRepository: @retroactive @unchecked Sendable {}
+extension TaskList: @retroactive @unchecked Sendable {}
+extension TaskItem: @retroactive @unchecked Sendable {}
+extension ListSummary: @retroactive @unchecked Sendable {}
+extension ListContents: @retroactive @unchecked Sendable {}
+extension TaskSummary: @retroactive @unchecked Sendable {}
+extension SubtaskProgress: @retroactive @unchecked Sendable {}
+extension Checklist: @retroactive @unchecked Sendable {}
+extension TaskDetail: @retroactive @unchecked Sendable {}
+extension DueSection: @retroactive @unchecked Sendable {}
+extension SearchHit: @retroactive @unchecked Sendable {}
+extension Snippet: @retroactive @unchecked Sendable {}
+extension TextSpan: @retroactive @unchecked Sendable {}

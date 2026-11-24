@@ -1,13 +1,20 @@
 package com.backlog.repo
 
 import com.backlog.db.Seeds
+import com.backlog.db.toModel
 import com.backlog.db.minutesToLocalTimeOrNull
 import com.backlog.db.parseLocalDateOrNull
 import com.backlog.db.toMinutes
+import com.backlog.model.Checklist
+import com.backlog.model.ListContents
 import com.backlog.model.Priority
 import com.backlog.model.RepeatFrom
+import com.backlog.model.SearchHit
+import com.backlog.model.TaskDetail
 import com.backlog.sync.FieldEdit
 import com.backlog.sync.FieldValue
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.datetime.IllegalTimeZoneException
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -26,9 +33,73 @@ import com.backlog.db.sql.Task as TaskRow
  * - Deleting a task tombstones its sub-tasks; moving it to another list takes
  *   them along, in the same batch.
  *
- * Reads and Flows come in 1.5; completing a recurring task is wired up in 1.6.
+ * The Flows emit after every write or sync that changes what they show
+ * (1.5). Completing a recurring task is wired up in 1.6.
  */
 class TaskRepository internal constructor(private val store: Store) {
+    private val views get() = store.db.queries.viewQueries
+
+    /**
+     * A list's open tasks, then its Completed group, each with sub-task
+     * progress. Emits null while the list doesn't exist or is deleted.
+     */
+    fun listContents(listId: String): Flow<ListContents?> = store.observe(Tables.LIST, Tables.TASK) {
+        val list = views.liveListById(listId).executeAsOneOrNull()?.toModel() ?: return@observe null
+        val progress = progressMap(
+            views.progressOfList(listId).executeAsList().map { Triple(it.parent_id, it.total, it.done) },
+        )
+        val (completed, open) = views.topLevelOfList(listId).executeAsList()
+            .summaries(progress)
+            .partition { it.task.isCompleted }
+        ListContents(list, open, completed)
+    }
+
+    /** A task's live sub-tasks in order, with done/total. */
+    fun checklist(parentId: String): Flow<Checklist> = store.observe(Tables.TASK) {
+        Checklist(views.childrenOf(parentId).executeAsList().map { it.toModel() })
+    }
+
+    /** One task with its list, parent and sub-tasks. Emits null while it doesn't exist or is deleted. */
+    fun detail(taskId: String): Flow<TaskDetail?> = store.observe(Tables.LIST, Tables.TASK) {
+        val task = views.liveTaskById(taskId).executeAsOneOrNull()?.toModel() ?: return@observe null
+        TaskDetail(
+            task = task,
+            list = views.liveListById(task.listId).executeAsOneOrNull()?.toModel(),
+            parent = task.parentId?.let { views.liveTaskById(it).executeAsOneOrNull()?.toModel() },
+            checklist = Checklist(
+                if (task.isSubtask) emptyList() else views.childrenOf(taskId).executeAsList().map { it.toModel() },
+            ),
+        )
+    }
+
+    /**
+     * Searches every live task and sub-task, in all lists. Each word of
+     * [text] must match a word in the title or the notes as a prefix
+     * (`gro` finds "groceries"), ignoring case and diacritics. Open tasks come
+     * first, then title matches, then tasks with more matches, then newer
+     * ones. At most 100 hits. Blank text emits an empty list.
+     */
+    fun search(text: String): Flow<List<SearchHit>> {
+        val match = SearchQuery.matchExpression(text) ?: return flowOf(emptyList())
+        return store.observe(Tables.TASK) {
+            rank(
+                views.searchMatches(match) { local_id, id, list_id, parent_id, title, notes_md, priority, due_date,
+                    due_time, time_zone, reminder_at, reminder_offset_min, rrule, repeat_from, series_id,
+                    completed_at, sort_key, updated_at, deleted_at, hits, notes_snippet ->
+                    SearchMatch(
+                        TaskRow(
+                            local_id, id, list_id, parent_id, title, notes_md, priority, due_date, due_time,
+                            time_zone, reminder_at, reminder_offset_min, rrule, repeat_from, series_id,
+                            completed_at, sort_key, updated_at, deleted_at,
+                        ),
+                        hits,
+                        notes_snippet,
+                    )
+                }.executeAsList(),
+            )
+        }
+    }
+
     /** Creates a top-level task at the end of the list. */
     @Throws(Exception::class)
     suspend fun create(listId: String, draft: TaskDraft): Created = store.write {
