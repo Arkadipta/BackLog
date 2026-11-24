@@ -392,7 +392,45 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
 - The reminder moving across DST changes in Europe/London and America/New_York, with Asia/Kolkata as a no-DST control.
 - Two databases completing the same instance offline, then merging through 1.3, ending up with one next instance and one checklist, in both repeat modes.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.** Package `com.backlog.recur` unless noted.
+
+  | Item | Visibility | File |
+  | --- | --- | --- |
+  | `RepeatRule` (`parse`, `parseOrNull`, `every`, `toRRule`, `describe`), `Frequency`, `WeekdayRule`, `RepeatRuleException` | public | `RepeatRule.kt` |
+  | `RepeatPreset` (`toRule`, `of(rule)`, `suggestions(date)`) and the English `Descriptions` | public / internal | `Presets.kt` |
+  | `Recurrence.next(rule, from, mode)` and `occurrences(rule, start, first, last, mode)` | internal | `Recurrence.kt` |
+  | `SeriesIds` (D21 ids), `WriteScope.nextInstance(task)` | internal | `repo/Recurring.kt` |
+  | `Schedule.moveTo` (the D7 shift); `Schedule` is now `internal` | internal | `repo/TaskRepository.kt` |
+  | `Completion.nextInstanceId` | public | `repo/Results.kt` |
+  | `subtasksToCopy` | generated `RepoQueries` | `db/sql/Repo.sq` |
+
+  5.1 will need a public way to read ghosts; wrap `occurrences` in a `DateViewRepository` Flow then, rather than making `Recurrence` public.
+- **The rule model.** `RepeatRule` is a plain class, not a data class: it sorts and de-duplicates `byDay` (Monday first, then bare, 1..5, -5..-1) and `byMonthDay` (1..31, then -31..-1) in its constructor, and `equals` compares `toRRule()`. So equal rules always store the same `task.rrule` text. Its constructor runs the same checks as `parse`, so a custom builder in 2.3/4.3 can't make an invalid rule. Default arguments don't reach Swift, so Swift passes all six (`RepeatRule.every(frequency:interval:)` covers the simple case). In Swift, `parse(text:)` is `throws`.
+- **The subset as built** (D22/D23 refined, see decisions.md). `parse` accepts the `RRULE:` prefix, any case and part order, `+2MO`, spaces after commas and empty `;;` parts. It rejects, with a message naming the part: unknown parts (`BYMONTH`, `BYSETPOS`, `WKST`, …), `FREQ` other than the four, a repeated part, `INTERVAL`/`COUNT` below 1, `COUNT` with `UNTIL`, BYDAY ordinals outside 1..5/-5..-1 or with a frequency other than `MONTHLY`, BYMONTHDAY outside ±1..31 or with `WEEKLY`/`YEARLY`, `BYDAY` with `YEARLY`, and an `UNTIL` that isn't a real `YYYYMMDD[THHMMSS[Z]]`.
+- **How dates are computed.** The current instance's date stands in for `DTSTART`. Periods (day, Monday-start week, month, year) count from the one holding that date, every `INTERVAL`, and each period expands to the dates the rule picks; dates that don't exist are skipped. Each step needs only the instance before it, which is what makes D22's lowered `COUNT` work. `next` gives up after 5,000 periods (a rule that can never match, such as the 30th every 12 months from February) or past year 9999, and returns null. A property test checks `next` against a day-by-day reference matcher on 400 random rules, 6 steps each.
+- **Repeat modes.**
+  - From due date: the first date after the due date. A task that's far overdue gets a next instance that may still be overdue; nothing skips ahead to today (MS To Do behaves the same). A recurring task with no due date counts from today.
+  - From completion: from the completion day in the device's zone. A plain rule adds `INTERVAL` units, and a month or year without the day gives its last day (31 Jan + 1 month = 28 Feb), unlike from-due's RFC skip. A rule with `BYDAY`/`BYMONTHDAY` gives its first date after the completion day, with periods counted from that day's ("every weekday after done" from a Tuesday is the Wednesday).
+- **Completing a recurring task.** `complete` adds the next instance's edits to the same `commit`, so one `UndoSet` holds both, and undoing tombstones the instance and its sub-task copies (the D15 create rule). Only the open → done transition creates one; completing a done task does nothing.
+  - The instance goes just after the completed one in the list (`Ordering.after`), so the open tasks keep their places. Sub-task copies keep their source's `sort_key`, title and priority, and are unchecked. Tombstoned sub-tasks aren't copied.
+  - A new row writes only fields that differ from the registry default, plus `list_id` and `parent_id` (D14). A device that completes offline therefore can't clear a delete or edit that the other device made to the shared next instance in the meantime.
+  - If the next instance already exists and is live (completed, reopened, completed again), it's left alone and its id is returned. If it's a tombstone (the completion was undone), all its fields are written again, with `completed_at` and `deleted_at` cleared, and the copies come back the same way.
+  - A rule this version can't parse (synced from a newer one, or CalDAV later) completes the task with no successor. A sub-task never gets one.
+- **Reminders (D7).** An offset reminder is recomputed from the new due time in the task's stored zone. An absolute one is shifted by (new due date − old due date) days, keeping its wall time in the task's `time_zone`, not the device's. A wall time in a DST gap resolves forward and stays there for later instances: an absolute 01:30 London reminder becomes 02:30 on 29 March and stays 02:30. That's rare enough to accept.
+- **Presets and descriptions.** `RepeatPreset.of(rule)` matches only `INTERVAL=1` rules with no end, in the exact form `toRule()` makes. Anything else, including a plain `FREQ=WEEKLY` or `FREQ=MONTHLY`, is custom, so **1.8 should make `weekly`/`monthly` produce `BYDAY`/`BYMONTHDAY` from the due date** if it wants a preset highlighted. `suggestions(date)` is the menu for a due date: Daily, Weekdays, Weekly on its weekday, Monthly on its day, its nth weekday (1st–4th), the last such weekday (in the month's last 7 days), the last day (on the month's last day), Yearly. `describe()` gives "Every 2 weeks on Mon, Wed", "Monthly on the last Fri", "Daily, 5 times", "Weekly on Tue, until 31 Dec 2026" and so on, in English only.
+- **Test kit.** `RepoFixture.sync(relay)` runs one D17 cycle against 1.3's `Relay`, so repository-level two-device tests don't need `Device`.
+- **Swift.** `KotlinSendable.swift` declares `RepeatRule` and `WeekdayRule` as `@unchecked Sendable`.
+- **Evidence, 25 Nov 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :androidApp:assembleDebug :shared:verifySqlDelightMigration`: BUILD SUCCESSFUL. 204 tests on each of jvm, macosArm64 and the Android host, with 0 failures. The 35 new ones are `RecurrenceTest` 16, `RepeatRuleTest` 5 and `RecurringTaskTest` 14.
+  - The Done-when items map to these tests:
+    - month ends: `theThirtyFirstSkipsMonthsWithoutOne`, `theThirtiethSkipsOnlyFebruary`, `the29thOfFebruaryYearlySkipsCommonYears` (including 2100), `theLastDayOfTheMonthIsMinusOne`, `theLastFridayOfEachMonth`, `aFifthMondaySkipsMonthsWithFour`, `weeklyOnSeveralDaysEveryOtherWeek`; the expected dates were checked with Python's `calendar`;
+    - `COUNT` and `UNTIL`: `countRunsOutAfterItsInstances`, `untilIsInclusive`, and in the repository `countRunsOutAndUntilIsInclusive`;
+    - from completion: `fromCompletionAddsTheIntervalToTheCompletionDate`, `fromCompletionWithDaysTakesTheNextMatchingDate`, `fromCompletionCountsFromTheDayItWasDone` (which also checks the device's zone decides the day);
+    - DST: `remindersKeepTheirWallTimeAcrossDstChanges` (both changes in London and New York, with absolute and offset reminders, asserting 23 h and 25 h gaps, and 24 h in Kolkata), `aReminderMovesInTheTasksZoneNotTheDevicesAndByTheDueDatesShift`, `aReminderThatLandsInADstGapMovesForward`;
+    - two devices: `twoDevicesCompletingTheSameInstanceOfflineMakeOneNextInstance`, both modes, on different days, converging with identical clocks, one next instance and one 2-item checklist; from completion, the later device's due date wins along with its matching reminder;
+    - undo: `undoingTheCompletionRemovesTheNextInstanceAndRedoBringsItBack`.
+  - `xcodegen generate && xcodebuild -scheme BackLog build`: BUILD SUCCEEDED. The header shows `parse(text:)` throwing and `Completion.init(undo:openSubtaskIds:nextInstanceId:)`.
 
 ---
 
