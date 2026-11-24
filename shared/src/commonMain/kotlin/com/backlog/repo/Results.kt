@@ -37,7 +37,7 @@ data class TaskDraft(
     /** Needs [dueDate]. Null is all-day. */
     val dueTime: LocalTime? = null,
     val reminder: ReminderSpec? = null,
-    /** An RRULE in the supported subset; 1.6 validates it. */
+    /** An RRULE in the supported subset ([com.backlog.recur.RepeatRule]); anything else throws. */
     val rrule: String? = null,
     val repeatFrom: RepeatFrom = RepeatFrom.DUE,
     val notesMd: String? = null,
@@ -47,8 +47,12 @@ data class TaskDraft(
  * The result of completing a task. Completing a parent leaves its sub-tasks
  * alone (spec, Integrity rules), so [openSubtaskIds] lists those still open,
  * in order, and the UI can offer to complete them too.
+ *
+ * [nextInstanceId] is the recurring task's next instance, created by this
+ * completion or already there from an earlier one. It's null for a task that
+ * doesn't repeat, whose series has ended, or that was already done.
  */
-data class Completion(val undo: UndoSet, val openSubtaskIds: List<String>)
+data class Completion(val undo: UndoSet, val openSubtaskIds: List<String>, val nextInstanceId: String?)
 
 /** Why a task can't be indented under the task above it. */
 enum class IndentRefusal {

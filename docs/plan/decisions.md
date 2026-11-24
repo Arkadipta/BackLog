@@ -142,7 +142,14 @@ Later, the same QR code shares the key for Syncthing, with or without a URL.
 
 **D21. Ids of next instances (spec delta).** The spec's id, `UUIDv5(series_id + occurrence date)`, breaks for "repeat from completion". Two devices that complete the same instance offline on different days compute different dates, so the next instance is created twice. Use `UUIDv5(NS_BACKLOG, "next:" + id of the completed instance)` for both repeat modes. Copied sub-tasks need fixed ids too, `UUIDv5(NS_BACKLOG, "sub:" + next instance id + ":" + source sub-task id)`, or the checklist is duplicated. `series_id` is the id of the first instance.
 
+*Refined in 1.6:*
+- A new next instance writes only the fields that differ from their defaults, plus `list_id` and `parent_id`. So a second device that completes the same instance offline can't clear a delete or an edit made to the shared row in the meantime. From completion, the two devices' due dates differ, and the later edit wins field by field.
+- If the next instance already exists and is live, completing again leaves it alone. If it's a tombstone (the completion was undone), it's written again in full and comes back open.
+- From completion counts from the completion day in the device's zone. A plain rule adds the interval, and a month or year without the day gives its last day: 31 Jan + 1 month is 28 Feb. A rule with `BYDAY` or `BYMONTHDAY` takes its first date after the completion day. From due date counts from the due date, or from today if there's none, and never skips ahead past today.
+
 **D22. COUNT.** Each new instance stores its rule with `COUNT` lowered by one, and an instance with `COUNT=1` has no successor. This needs no extra column. Ghost occurrences are computed from the current instance's rule.
+
+*Refined in 1.6:* `COUNT` and `UNTIL` together are rejected, as RFC 5545 requires. `UNTIL` is kept as a date and is inclusive. A `DATE-TIME` value parses to its date and serializes back as a `DATE`, so 7.1 must write the value type that matches `DUE` (a floating date-time for timed tasks).
 
 **D23. Month ends.** Follow RFC 5545:
 - `BYMONTHDAY=31` skips months without a 31st.
@@ -151,11 +158,18 @@ Later, the same QR code shares the key for Syncthing, with or without a URL.
 
 Add `BYMONTHDAY=-1` (the last day of the month) to the supported subset, with a "Monthly on the last day" preset and the quick-add phrase `every month on last day`. Following the RFC keeps CalDAV exports exact in phase 7.
 
+*Refined in 1.6:*
+- A plain `FREQ=MONTHLY` or `FREQ=YEARLY` repeats on the due date's day and skips the same way: monthly from 31 Jan is 31 Mar. Only from-completion clamps to the month's end (D21).
+- Weeks start on Monday, RFC 5545's default `WKST`. `WKST` itself isn't supported.
+- Ordinals work only with `MONTHLY`. `BYMONTHDAY` works with `DAILY` and `MONTHLY`, and `YEARLY` takes neither part, because there's no `BYMONTH`. `BYDAY` with `BYMONTHDAY` picks the dates both match (Friday the 13th).
+
 **D24. Snooze.** Snooze sets an absolute `reminder_at` of now plus the snooze time and clears `reminder_offset_min`. It syncs like any edit, so both devices ring again at the new time.
 
 **D25. Notification cap on the Mac.** Apple limits how many local notifications an app can have pending (64 on iOS). Assume macOS has the same limit: schedule no more than the earliest 60 reminders in the 14-day window, and re-plan on every change, launch, wake and time-zone change.
 
 **D26. Ghost occurrences.** Ghosts are display-only. In v1 they can't be dragged or completed, and they never ring. Only the real instance carries a reminder, as in MS To Do.
+
+*Refined in 1.6:* ghosts are the instances that completing each one on its due date would create, so a from-completion series shows the dates it would have if kept up on time.
 
 ## Later phases
 
