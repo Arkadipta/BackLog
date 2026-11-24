@@ -226,7 +226,7 @@ class QuickAddRepeatTest {
         val card = QuickAddParser.parse("Pay credit card every month on 5 ^9am", ctx)
         assertEquals("Pay credit card", card.title)
         assertEquals(RepeatPreset.MonthlyOnDay(5), RepeatPreset.of(card.repeat!!))
-        assertEquals("Monthly on day 5", card.repeat?.describe())
+        assertEquals("Monthly on day 5", card.repeat.describe())
         assertEquals(RepeatFrom.DUE, card.repeatFrom)
         assertEquals(LocalDate(2026, 12, 5), card.dueDate)
         assertNull(card.dueTime)
