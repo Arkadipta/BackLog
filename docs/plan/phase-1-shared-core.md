@@ -457,7 +457,41 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
 - The parser never throws on 10,000 random strings.
 - The title is never empty when the input contains text that isn't a token.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.** Package `com.backlog.parse`.
+
+  | Item | Visibility | File |
+  | --- | --- | --- |
+  | `QuickAddParser.parse`, `QuickAddContext`, `DateOrder`, `ParseResult`, `ListMatch`, `QuickAddToken` (`ListName`, `PriorityLevel`, `DueDate`, `DueTime`, `Notes`, `Subtask`), `TokenKind` | public | `QuickAdd.kt` |
+  | `Parse`, the pipeline: lines, notes, phrase matching, resolution | internal | `Parse.kt` |
+  | `Env`, the `Piece` types and `matchers`, one function per token kind | internal | `Phrases.kt` |
+  | `linesOf`, `unitsOf`, `TextUnit` | internal | `Units.kt` |
+
+  In Swift: `QuickAddParser.shared.parse(text:ctx:)` and `QuickAddContext(timeZone:dateOrder:listNames:literalRanges:)`. The context's `Clock` sits on an internal constructor, so Swift never sees it and the apps get `SystemClock`. Tests use `context(…)` in `QuickAddParserTest.kt`, which drives a `TestClock`. Ranges are `TextSpan` (UTF-16, as in search).
+- **How a parse runs.**
+  1. The first non-blank line is the title line.
+  2. On it, the first unquoted, unescaped unit starting with `//` starts the notes. A `//` with nothing after it is still a `NOTES` token, but `notes` stays null. A `//` inside a word, like `https://` or `a//b`, is title text.
+  3. Before the notes, phrases are matched over units (whitespace-separated words; a quoted run is one unit), taking the longest phrase at each position. A token never starts or ends inside a word, so `bob@example.com`, `Wow!` and `tomorrow's` stay text. Punctuation stuck to a word stops it matching (`fri,`), which is deliberate.
+  4. **When a kind appears twice, the last one wins** and the earlier ones go back into the title (`fri tomorrow` → tomorrow, title keeps `fri`). That applies to lists, priority, date and time alike.
+  5. Later lines starting with `-`, `*` or `•` plus a space are sub-tasks. A leading `[ ]`/`[x]` is dropped, and nothing in a sub-task line is parsed. Every other later line (including a lone `-`) is notes, joined after any `//` notes with `\n`. Blank lines inside the notes are kept and blank lines at either end are dropped. Each non-blank notes line is its own `NOTES` token.
+  6. `ParseResult.title` is the remaining title-line units joined by single spaces. `tokens` lists only the tokens that took effect, sorted by start.
+- **Choices the spec left open** (all in the table):
+  - `next <weekday>` is that day in the next Monday-to-Sunday week. On Wed 25 Nov, `next mon` is 30 Nov (the same as `mon`) and `next fri` is 4 Dec. Weeks start Monday, as in D23; the locale's first day isn't used.
+  - `on` may come before a weekday or a calendar date (`on fri`, `on dec 5`), and `at` before any time. After `at`, a bare hour or `18.45` is a 24-hour time: `at 9` is 09:00 and `at 5` is 05:00. A bare number is never a time.
+  - A date with no year (`dec 5`, `5/12`) is its next occurrence, counting today. `29 feb` finds the next leap year, and an impossible date (`31/4`, `feb 30`) stays text. Four-digit years count only in 2000–2199, so `May 5 1000 times` keeps `1000`. A two-digit year means 20xx.
+  - `in N day(s)|week(s)|month(s)|year(s)` takes N from 1 to 999, or `a`/`an`. Months clamp (31 Jan + 1 month = 28 Feb).
+  - Extra words beyond the spec: `tmrw`, `tues`, `weds`, `thur(s)`, `!medium`, `midday`, `5.30pm`, `5 p.m.`.
+  - Quotes stay in the title: `Watch "Friday Night Lights"` keeps its quotes, because they usually mean something. Smart quotes `“”` work too, so the Mac's text substitution doesn't break escaping. A backslash escape is dropped from the title (`\@home` → `@home`). A backslash in the middle of a word stays (`C:\tmp`).
+  - A list prefix matching several lists takes an exact match first, then the first in `listNames` order (`@h` → Home admin before Health). `@"…"` names are prefix-matched too. A bare `@`, `@""` or an unclosed `@"Home` is text.
+  - A time alone is today if it's strictly after now (to the second) in `ctx.timeZone`, else tomorrow, so `10:30` at 10:30:00 is tomorrow. An explicit `today 8am` keeps today even after 08:00.
+  - `sat`, `sun`, `wed`, `may` (next to a number), `morning` and `evening` match even where they're ordinary words (`sun cream`). Undoing that is what the chip's Backspace is for.
+  - A literal range turns every unit it overlaps into text, and a sub-task line it overlaps into a notes line. A notes chip's range covers the `//` and all its text, so after Backspace every word in it is text and nothing inside is parsed.
+- **For 1.8.** Add `REPEAT` and `REMINDER` to `TokenKind`, `Piece` types for them, and matcher functions to `matchers`. Longest-match means `every mon wed` (3 units) beats `mon` (1), as long as the repeat matcher is in the list. Today `every fri` gives title `every` and a Friday date, and `^9am` and `on 5` are title text. `every month on 5` doesn't clash with dates, because `on 5` isn't one: a bare number never is. Today `Pay credit card every month on 5 ^9am` parses to the whole text as its title. The resolution step in `Parse.run` is where "a repeat with no date gets its first occurrence" goes.
+- **Evidence, 25 Nov 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest`: BUILD SUCCESSFUL. 210 tests on each of jvm, macosArm64 and the Android host, with 0 failures. The 6 new ones are `QuickAddParserTest` 5 and `QuickAddFuzzTest` 1.
+  - The table (`PART_A_CASES`, checked by `theTableIsGreen`) has **166 cases**. Each checks every field, so a stray token fails its row. They include the traps the task lists: `Lunch with May`, `Buy 5 apples`, a bare `@`, `!!!!`, emoji (with UTF-16 ranges checked), trailing and inner spaces, tabs, a non-breaking space, and `5/12` under both orders. The other parser tests check token ranges and values, the Backspace round trip and the zone-dependent "time alone" rule.
+  - Fuzz: `neverThrowsAndKeepsTheTitleWhenThereIsTitleText` runs 10,000 random strings built from token fragments and random characters (lone surrogates included), with random literal ranges, zones, date orders and clocks. It asserts no throw, in-bounds, sorted, non-overlapping token ranges, a trimmed title, and `title.isNotEmpty()` exactly when some non-space character sits outside every token. It runs in about 0.35 s.
+  - `xcodegen generate && xcodebuild -scheme BackLog build`: BUILD SUCCEEDED. No `KotlinSendable.swift` lines are needed, because `parse` isn't `async`.
 
 ---
 
