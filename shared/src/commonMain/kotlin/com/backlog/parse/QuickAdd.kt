@@ -1,0 +1,130 @@
+package com.backlog.parse
+
+import com.backlog.model.Priority
+import com.backlog.model.TextSpan
+import com.backlog.time.Clock
+import com.backlog.time.SystemClock
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+
+/*
+ * The quick-add parser's public face (spec, Quick-add syntax). One line of
+ * text, plus optional sub-task and notes lines, becomes the fields of a new
+ * task; the tokens it recognised come back with their text ranges so each UI
+ * can draw them as chips.
+ */
+
+/** How a numeric date such as `5/12` is read. */
+enum class DateOrder {
+    /** `5/12` is 5 December (the default: Indian and European order). */
+    DAY_MONTH,
+
+    /** `5/12` is 12 May. */
+    MONTH_DAY,
+}
+
+/**
+ * What a parse depends on besides the text.
+ *
+ * - [timeZone] gives "today" and "now": a time with no date means today if
+ *   it's still ahead in this zone, else tomorrow.
+ * - [listNames] are the lists `@name` can match, in sidebar order. A prefix
+ *   that matches several picks an exact match first, then the first in order.
+ * - [literalRanges] are ranges of the text the user turned back into plain
+ *   title text (Backspace on a chip). Any unit of text that overlaps one is
+ *   never read as a token. Ranges are UTF-16 offsets into the text being
+ *   parsed; the UI shifts them as the text is edited. Out-of-range or empty
+ *   ranges are ignored.
+ */
+class QuickAddContext internal constructor(
+    internal val clock: Clock,
+    val timeZone: TimeZone,
+    val dateOrder: DateOrder,
+    val listNames: List<String>,
+    val literalRanges: List<TextSpan>,
+) {
+    constructor(
+        timeZone: TimeZone,
+        dateOrder: DateOrder = DateOrder.DAY_MONTH,
+        listNames: List<String> = emptyList(),
+        literalRanges: List<TextSpan> = emptyList(),
+    ) : this(SystemClock, timeZone, dateOrder, listNames, literalRanges)
+}
+
+/** What `@name` matched. */
+sealed interface ListMatch {
+    /** A known list; [name] is spelled as in [QuickAddContext.listNames]. */
+    data class Found(val name: String) : ListMatch
+
+    /**
+     * No list starts with [name]. The Mac panel offers to create it; the
+     * widget files the task in the Inbox and flags it (spec).
+     */
+    data class Unknown(val name: String) : ListMatch
+}
+
+/** What a chip stands for, for styling. */
+enum class TokenKind { LIST, PRIORITY, DATE, TIME, NOTES, SUBTASK }
+
+/**
+ * A recognised piece of the text. [range] covers it in the input, quotes,
+ * `@`, `//` and the sub-task marker included, so a UI can draw it as a chip
+ * and, on Backspace, pass the same range back in
+ * [QuickAddContext.literalRanges].
+ */
+sealed interface QuickAddToken {
+    val range: TextSpan
+    val kind: TokenKind
+
+    data class ListName(override val range: TextSpan, val match: ListMatch) : QuickAddToken {
+        override val kind: TokenKind get() = TokenKind.LIST
+    }
+
+    data class PriorityLevel(override val range: TextSpan, val priority: Priority) : QuickAddToken {
+        override val kind: TokenKind get() = TokenKind.PRIORITY
+    }
+
+    /** [date] is already resolved: `fri` is the date of that Friday. */
+    data class DueDate(override val range: TextSpan, val date: LocalDate) : QuickAddToken {
+        override val kind: TokenKind get() = TokenKind.DATE
+    }
+
+    data class DueTime(override val range: TextSpan, val time: LocalTime) : QuickAddToken {
+        override val kind: TokenKind get() = TokenKind.TIME
+    }
+
+    /** `// …` on the first line, or a later line that isn't a sub-task. */
+    data class Notes(override val range: TextSpan, val text: String) : QuickAddToken {
+        override val kind: TokenKind get() = TokenKind.NOTES
+    }
+
+    /** A later line starting with `- `, `* ` or `• `. */
+    data class Subtask(override val range: TextSpan, val title: String) : QuickAddToken {
+        override val kind: TokenKind get() = TokenKind.SUBTASK
+    }
+}
+
+/**
+ * A parsed quick-add. [title] is what's left of the first line once its
+ * tokens are lifted out, with single spaces between words. It's empty only
+ * when that line held nothing but tokens.
+ */
+data class ParseResult(
+    val title: String,
+    /** Null when the text names no list: the task goes to the Inbox. */
+    val list: ListMatch?,
+    val priority: Priority,
+    /** Set whenever [dueTime] is: a time alone means today or tomorrow. */
+    val dueDate: LocalDate?,
+    val dueTime: LocalTime?,
+    val notes: String?,
+    val subtasks: List<String>,
+    /** The tokens that took effect, in text order. */
+    val tokens: List<QuickAddToken>,
+)
+
+object QuickAddParser {
+    /** Never throws; text it doesn't recognise stays in the title. */
+    fun parse(text: String, ctx: QuickAddContext): ParseResult = Parse(text, ctx).run()
+}
