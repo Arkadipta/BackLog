@@ -1,11 +1,17 @@
 package com.backlog.parse
 
 import com.backlog.model.Priority
+import com.backlog.model.RepeatFrom
 import com.backlog.model.TextSpan
+import com.backlog.recur.Frequency
+import com.backlog.recur.Recurrence
+import com.backlog.recur.RepeatRule
+import com.backlog.recur.WeekdayRule
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.ExperimentalTime
@@ -20,8 +26,11 @@ import kotlin.time.Instant
  * 3. Before that, phrases are matched left to right, the longest at each
  *    position. When a kind appears more than once, the last one wins and the
  *    earlier ones stay title text.
- * 4. Dates are resolved once the time is known, and a time with no date
- *    gets today or tomorrow.
+ * 4. Dates are resolved once the time is known. With no date, a repeat
+ *    gets its first occurrence and a time alone gets today or tomorrow.
+ * 5. The repeat takes its implicit day from the date, and the reminder is
+ *    anchored to it. An offset reminder with no date can't be, so it stays
+ *    title text under a warning.
  */
 internal class Parse(private val text: String, private val ctx: QuickAddContext) {
     private val literalRanges = ctx.literalRanges.filter { it.start < it.end }
@@ -38,7 +47,9 @@ internal class Parse(private val text: String, private val ctx: QuickAddContext)
 
         val lines = linesOf(text)
         val titleIndex = lines.indexOfFirst { !isBlank(it) }
-        if (titleIndex < 0) return ParseResult("", null, Priority.NONE, null, null, null, emptyList(), emptyList())
+        if (titleIndex < 0) {
+            return ParseResult("", null, Priority.NONE, null, null, null, emptyList(), null, RepeatFrom.DUE, null, emptyList())
+        }
         val titleLine = lines[titleIndex]
 
         val units = unitsOf(text, titleLine.start, titleLine.end, ::isLiteral)
@@ -54,25 +65,41 @@ internal class Parse(private val text: String, private val ctx: QuickAddContext)
         }
 
         val matches = matchPhrases(units, phraseEnd, env)
-        val winners = matches.groupBy { it.piece.kind }.mapValues { it.value.last() }
-        val taken = BooleanArray(units.size)
-        for (m in winners.values) for (k in m.from until m.to) taken[k] = true
-        val title = (0 until phraseEnd).filterNot { taken[it] }.joinToString(" ") { units[it].titleText }
+        val winners = matches.groupBy { it.piece.kind }.mapValues { it.value.last() }.toMutableMap()
 
         val time = (winners[TokenKind.TIME]?.piece as TimePiece?)?.time
         val datePiece = winners[TokenKind.DATE]?.piece as DatePiece?
+        val repeatPiece = winners[TokenKind.REPEAT]?.piece as RepeatPiece?
         val date = when {
             datePiece != null -> resolve(datePiece, time, env)
-            time != null -> if (time > env.now) env.today else env.today.plus(1, DateTimeUnit.DAY)
+            repeatPiece != null -> firstOccurrence(repeatPiece, time, env)
+            time != null -> dayFor(time, env)
             else -> null
         }
+        val repeat = repeatPiece?.let { finalRule(it, date!!) }
+        val reminderPiece = winners[TokenKind.REMINDER]?.piece as ReminderPiece?
+        val reminder = when {
+            reminderPiece == null -> null
+            reminderPiece.minutes != null -> date?.let { QuickAddReminder.BeforeDue(reminderPiece.minutes) }
+            else -> reminderPiece.time!!.let { QuickAddReminder.At(date ?: dayFor(it, env), it) }
+        }
+        if (reminderPiece != null && reminder == null) {
+            val m = winners.remove(TokenKind.REMINDER)!!
+            tokens += QuickAddToken.Warning(rangeOf(units, m), QuickAddWarning.REMINDER_NEEDS_DUE_DATE)
+        }
+
+        val taken = BooleanArray(units.size)
+        for (m in winners.values) for (k in m.from until m.to) taken[k] = true
+        val title = (0 until phraseEnd).filterNot { taken[it] }.joinToString(" ") { units[it].titleText }
         for (m in winners.values) {
-            val range = TextSpan(units[m.from].start, units[m.to - 1].end)
+            val range = rangeOf(units, m)
             tokens += when (val p = m.piece) {
                 is ListPiece -> QuickAddToken.ListName(range, p.match)
                 is PriorityPiece -> QuickAddToken.PriorityLevel(range, p.priority)
                 is DatePiece -> QuickAddToken.DueDate(range, date!!)
                 is TimePiece -> QuickAddToken.DueTime(range, p.time)
+                is RepeatPiece -> QuickAddToken.Repeat(range, repeat!!, repeatFromOf(p))
+                is ReminderPiece -> QuickAddToken.Reminder(range, reminder!!)
             }
         }
 
@@ -109,6 +136,9 @@ internal class Parse(private val text: String, private val ctx: QuickAddContext)
             dueTime = time,
             notes = notesParts.joinToString("\n").ifEmpty { null },
             subtasks = subtasks,
+            repeat = repeat,
+            repeatFrom = repeatPiece?.let(::repeatFromOf) ?: RepeatFrom.DUE,
+            reminder = reminder,
             tokens = tokens.sortedBy { it.range.start },
         )
     }
@@ -149,6 +179,45 @@ internal class Parse(private val text: String, private val ctx: QuickAddContext)
                 if (ahead == 0 && (time == null || time <= env.now)) 7 else ahead
             }
             env.today.plus(days, DateTimeUnit.DAY)
+        }
+    }
+
+    private fun rangeOf(units: List<TextUnit>, m: Match) = TextSpan(units[m.from].start, units[m.to - 1].end)
+
+    private fun repeatFromOf(p: RepeatPiece) = if (p.fromCompletion) RepeatFrom.COMPLETION else RepeatFrom.DUE
+
+    /** A time with no date: today if it's still ahead, else tomorrow (spec rule). */
+    private fun dayFor(time: LocalTime, env: Env): LocalDate =
+        if (time > env.now) env.today else env.today.plus(1, DateTimeUnit.DAY)
+
+    /**
+     * A repeat with no date starts on its first occurrence, counting today
+     * unless the text gives a time that has already passed today. A repeat
+     * that names no days (`daily`, `weekly`, `every 3 days`) starts on that
+     * day itself; one that does (`every mon wed`, `every month on 15`,
+     * `every last fri`) on the first date from there that it picks.
+     */
+    private fun firstOccurrence(piece: RepeatPiece, time: LocalTime?, env: Env): LocalDate {
+        val start = if (time != null && time <= env.now) env.today.plus(1, DateTimeUnit.DAY) else env.today
+        if (piece.rule.isPlain) return start
+        // The days alone decide: with INTERVAL=1, the first match after the day before is the first on or after start.
+        val days = piece.rule.copy(interval = 1)
+        return Recurrence.next(days, start.minus(1, DateTimeUnit.DAY), RepeatFrom.DUE) ?: start
+    }
+
+    /**
+     * The rule as stored. `weekly` and `monthly` repeating from the due date
+     * name the due date's weekday or day, so the repeat menu shows them as
+     * its presets (1.6). Repeating from completion, they stay plain: there
+     * the interval counts from the day it's done.
+     */
+    private fun finalRule(piece: RepeatPiece, date: LocalDate): RepeatRule {
+        val rule = piece.rule
+        if (!piece.implicitDay || piece.fromCompletion) return rule
+        return when (rule.frequency) {
+            Frequency.WEEKLY -> rule.copy(byDay = listOf(WeekdayRule(date.dayOfWeek, null)))
+            Frequency.MONTHLY -> rule.copy(byMonthDay = listOf(date.day))
+            else -> rule
         }
     }
 

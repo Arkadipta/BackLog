@@ -1,7 +1,9 @@
 package com.backlog.parse
 
 import com.backlog.model.Priority
+import com.backlog.model.RepeatFrom
 import com.backlog.model.TextSpan
+import com.backlog.recur.RepeatRule
 import com.backlog.time.Clock
 import com.backlog.time.SystemClock
 import kotlinx.datetime.LocalDate
@@ -65,7 +67,35 @@ sealed interface ListMatch {
 }
 
 /** What a chip stands for, for styling. */
-enum class TokenKind { LIST, PRIORITY, DATE, TIME, NOTES, SUBTASK }
+enum class TokenKind {
+    LIST, PRIORITY, DATE, TIME, NOTES, SUBTASK, REPEAT, REMINDER,
+
+    /** Text that looks like a token but couldn't be used; it stays in the title. See [QuickAddToken.Warning]. */
+    WARNING,
+}
+
+/** A quick-add reminder (D7), before it's turned into a [com.backlog.repo.ReminderSpec]. */
+sealed interface QuickAddReminder {
+    /**
+     * `^30m`, `^1h`: [minutes] before the due time, or before 09:00 on an
+     * all-day task. It follows the task when it's rescheduled. Only produced
+     * when the task has a due date.
+     */
+    data class BeforeDue(val minutes: Int) : QuickAddReminder
+
+    /**
+     * `^9am`: that wall time on [date], in the device's zone when the task is
+     * created. [date] is the due date, or, for a task with no due date, today
+     * if the time is still ahead, else tomorrow.
+     */
+    data class At(val date: LocalDate, val time: LocalTime) : QuickAddReminder
+}
+
+/** Why a [QuickAddToken.Warning] couldn't be used. */
+enum class QuickAddWarning {
+    /** `^30m` on a task with no due date: there's nothing to be 30 minutes before. */
+    REMINDER_NEEDS_DUE_DATE,
+}
 
 /**
  * A recognised piece of the text. [range] covers it in the input, quotes,
@@ -103,6 +133,30 @@ sealed interface QuickAddToken {
     data class Subtask(override val range: TextSpan, val title: String) : QuickAddToken {
         override val kind: TokenKind get() = TokenKind.SUBTASK
     }
+
+    /**
+     * `every mon wed`, `monthly`, `every 3 days after done`. [rule] is final:
+     * `weekly` and `monthly` repeating from the due date already carry its
+     * weekday or day of the month. [from] is [RepeatFrom.COMPLETION] when the
+     * phrase ends in `after done`, which is part of this token.
+     */
+    data class Repeat(override val range: TextSpan, val rule: RepeatRule, val from: RepeatFrom) : QuickAddToken {
+        override val kind: TokenKind get() = TokenKind.REPEAT
+    }
+
+    data class Reminder(override val range: TextSpan, val reminder: QuickAddReminder) : QuickAddToken {
+        override val kind: TokenKind get() = TokenKind.REMINDER
+    }
+
+    /**
+     * Text that reads as a token but can't take effect, such as `^30m` with
+     * no due date. Unlike every other token, its text stays in the title; the
+     * UI draws it as a warning chip, and Backspace on it (a literal range)
+     * makes it plain text without the warning.
+     */
+    data class Warning(override val range: TextSpan, val warning: QuickAddWarning) : QuickAddToken {
+        override val kind: TokenKind get() = TokenKind.WARNING
+    }
 }
 
 /**
@@ -115,12 +169,19 @@ data class ParseResult(
     /** Null when the text names no list: the task goes to the Inbox. */
     val list: ListMatch?,
     val priority: Priority,
-    /** Set whenever [dueTime] is: a time alone means today or tomorrow. */
+    /**
+     * Set whenever [dueTime] or [repeat] is: a time alone means today or
+     * tomorrow, and a repeat alone means its first occurrence.
+     */
     val dueDate: LocalDate?,
     val dueTime: LocalTime?,
     val notes: String?,
     val subtasks: List<String>,
-    /** The tokens that took effect, in text order. */
+    val repeat: RepeatRule?,
+    /** [RepeatFrom.DUE] unless the repeat ends in `after done`. */
+    val repeatFrom: RepeatFrom,
+    val reminder: QuickAddReminder?,
+    /** The tokens that took effect, plus any [QuickAddToken.Warning]s, in text order. */
     val tokens: List<QuickAddToken>,
 )
 

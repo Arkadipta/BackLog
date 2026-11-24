@@ -5,6 +5,7 @@ import com.backlog.model.Priority.HIGH
 import com.backlog.model.Priority.LOW
 import com.backlog.model.Priority.MEDIUM
 import com.backlog.model.Priority.NONE
+import com.backlog.model.RepeatFrom
 import com.backlog.model.TextSpan
 import com.backlog.parse.DateOrder.DAY_MONTH
 import com.backlog.parse.DateOrder.MONTH_DAY
@@ -62,6 +63,10 @@ internal class Case(
     val time: String? = null,
     val notes: String? = null,
     val subtasks: List<String> = emptyList(),
+    /** The rule's RRULE text. */
+    val repeat: String? = null,
+    val from: RepeatFrom = RepeatFrom.DUE,
+    val reminder: QuickAddReminder? = null,
     val order: DateOrder = DAY_MONTH,
     val now: String = NOW,
     val lists: List<String> = LISTS,
@@ -85,8 +90,13 @@ internal class Case(
             "time" to time?.let(LocalTime::parse),
             "notes" to notes,
             "subtasks" to subtasks,
+            "repeat" to repeat,
+            "from" to from,
+            "reminder" to reminder,
         )
-        val got = listOf(r.title, r.list, r.priority, r.dueDate, r.dueTime, r.notes, r.subtasks)
+        val got = listOf(
+            r.title, r.list, r.priority, r.dueDate, r.dueTime, r.notes, r.subtasks, r.repeat?.toRRule(), r.repeatFrom, r.reminder,
+        )
         val wrong = want.zip(got).filter { (w, g) -> w.second != g }.map { (w, g) -> "${w.first}: want ${w.second}, got $g" }
         val kindsWrong = kinds?.takeIf { it != r.tokens.map { t -> t.kind } }?.let { listOf("kinds: want $it, got ${r.tokens.map { t -> t.kind }}") }
         val all = wrong + kindsWrong.orEmpty()

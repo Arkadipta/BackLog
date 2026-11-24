@@ -11,6 +11,10 @@ import com.backlog.model.Priority
 import com.backlog.model.RepeatFrom
 import com.backlog.model.SearchHit
 import com.backlog.model.TaskDetail
+import com.backlog.order.FractionalIndex
+import com.backlog.parse.ListMatch
+import com.backlog.parse.ParseResult
+import com.backlog.parse.QuickAddReminder
 import com.backlog.sync.FieldEdit
 import com.backlog.sync.FieldValue
 import kotlinx.coroutines.flow.Flow
@@ -113,6 +117,59 @@ class TaskRepository internal constructor(private val store: Store) {
     suspend fun create(listId: String, draft: TaskDraft): Created = store.write {
         liveList(listId)
         val id = store.newId()
+        Created(id, commit(newTask(id, listId, draft)))
+    }
+
+    /**
+     * Creates the task a quick-add describes (spec, Quick-add syntax), with
+     * its sub-tasks in order, as one write whose [UndoSet] tombstones them all.
+     *
+     * The list is the live list `@name` found, by its name as spelled in the
+     * parse's list names (ignoring case if the exact spelling is gone). When
+     * the text names no list, names an unknown one, or names one deleted since
+     * the parse, the task goes to [fallbackListId], or the Inbox when that's
+     * null. The widget flags an unknown list from [ParseResult.list] itself.
+     *
+     * An [QuickAddReminder.At] reminder is read in the device's current zone.
+     *
+     * @throws IllegalArgumentException if the title is empty (the text held
+     *   only tokens), or [fallbackListId] isn't a live list.
+     */
+    @Throws(Exception::class)
+    suspend fun createFromQuickAdd(result: ParseResult, fallbackListId: String? = null): Created = store.write {
+        val title = cleanTitle(result.title)
+        if (fallbackListId != null) liveList(fallbackListId)
+        val listId = (result.list as? ListMatch.Found)?.let { listNamed(it.name) } ?: fallbackListId ?: Seeds.INBOX_ID
+        val reminder = when (val r = result.reminder) {
+            null -> null
+            is QuickAddReminder.BeforeDue -> ReminderSpec.BeforeDue(r.minutes)
+            is QuickAddReminder.At -> ReminderSpec.At(atMillis(r.date, r.time, zone))
+        }
+        val draft = TaskDraft(
+            title = title,
+            priority = result.priority,
+            dueDate = result.dueDate,
+            dueTime = result.dueTime,
+            reminder = reminder,
+            rrule = result.repeat?.toRRule(),
+            repeatFrom = result.repeatFrom,
+            notesMd = result.notes,
+        )
+        val id = store.newId()
+        val edits = newTask(id, listId, draft)
+        val keys = FractionalIndex.keysBetween(null, null, result.subtasks.size)
+        result.subtasks.forEachIndexed { n, subtask ->
+            val sub = store.newId()
+            edits += text(sub, "list_id", listId)
+            edits += text(sub, "parent_id", id)
+            edits += text(sub, "title", cleanTitle(subtask))
+            edits += text(sub, "sort_key", keys[n])
+        }
+        Created(id, commit(edits))
+    }
+
+    /** The edits that create top-level task [id] at the end of [listId]; only fields that differ from their defaults, plus `list_id` and `parent_id` (D14). */
+    private fun WriteScope.newTask(id: String, listId: String, draft: TaskDraft): MutableList<FieldEdit> {
         val schedule = Schedule(null, null, null, null, null)
         schedule.setDue(draft.dueDate, draft.dueTime, zone)
         if (draft.reminder != null) schedule.setReminder(draft.reminder, zone)
@@ -132,7 +189,7 @@ class TaskRepository internal constructor(private val store: Store) {
             edits += text(id, "series_id", id)
         }
         if (draft.repeatFrom != RepeatFrom.DUE) edits += text(id, "repeat_from", draft.repeatFrom.token)
-        Created(id, commit(edits))
+        return edits
     }
 
     /**
@@ -400,6 +457,12 @@ class TaskRepository internal constructor(private val store: Store) {
         require(row.deleted_at == null) { "list $id is deleted" }
     }
 
+    /** The first live list in sidebar order named [name], exactly, else ignoring case. */
+    private fun WriteScope.listNamed(name: String): String? {
+        val lists = q.liveListNames().executeAsList()
+        return (lists.firstOrNull { it.name == name } ?: lists.firstOrNull { it.name.equals(name, ignoreCase = true) })?.id
+    }
+
     private fun WriteScope.topLevel(listId: String): List<Sibling> =
         q.liveTopLevel(listId).executeAsList().map { Sibling(it.id, it.sort_key) }
 
@@ -417,6 +480,10 @@ class TaskRepository internal constructor(private val store: Store) {
 private fun text(id: String, field: String, value: String?) = FieldEdit.text("task", id, field, value)
 
 private fun integer(id: String, field: String, value: Long?) = FieldEdit.integer("task", id, field, value)
+
+/** A wall time in [zone]; one in a DST gap resolves forward (D6). */
+@OptIn(ExperimentalTime::class)
+private fun atMillis(date: LocalDate, time: LocalTime, zone: TimeZone): Long = LocalDateTime(date, time).toInstant(zone).toEpochMilliseconds()
 
 /**
  * A task's due date, due time, reminder and zone, which change together (D6,
