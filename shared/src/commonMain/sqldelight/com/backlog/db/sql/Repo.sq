@@ -37,3 +37,9 @@ SELECT id FROM task
 WHERE deleted_at IS NULL
   AND (list_id = :list_id OR parent_id IN (SELECT id FROM task WHERE list_id = :list_id))
 ORDER BY id;
+
+-- What a recurring task's next instance copies from its live sub-tasks (1.6).
+subtasksToCopy:
+SELECT id, title, priority, sort_key FROM task
+WHERE parent_id = ? AND deleted_at IS NULL
+ORDER BY sort_key, id;

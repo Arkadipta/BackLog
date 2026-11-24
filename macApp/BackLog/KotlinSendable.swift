@@ -33,3 +33,7 @@ extension DueSection: @retroactive @unchecked Sendable {}
 extension SearchHit: @retroactive @unchecked Sendable {}
 extension Snippet: @retroactive @unchecked Sendable {}
 extension TextSpan: @retroactive @unchecked Sendable {}
+
+// Repeat rules (1.6): immutable, so the inspector can hold one across actors.
+extension RepeatRule: @retroactive @unchecked Sendable {}
+extension WeekdayRule: @retroactive @unchecked Sendable {}

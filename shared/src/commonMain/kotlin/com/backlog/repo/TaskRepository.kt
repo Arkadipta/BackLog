@@ -15,13 +15,19 @@ import com.backlog.sync.FieldEdit
 import com.backlog.sync.FieldValue
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import com.backlog.recur.RepeatRule
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.IllegalTimeZoneException
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
 import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 import com.backlog.db.sql.Task as TaskRow
 
 /**
@@ -33,8 +39,10 @@ import com.backlog.db.sql.Task as TaskRow
  * - Deleting a task tombstones its sub-tasks; moving it to another list takes
  *   them along, in the same batch.
  *
+ * - Completing a recurring task creates its next instance (1.6).
+ *
  * The Flows emit after every write or sync that changes what they show
- * (1.5). Completing a recurring task is wired up in 1.6.
+ * (1.5).
  */
 class TaskRepository internal constructor(private val store: Store) {
     private val views get() = store.db.queries.viewQueries
@@ -191,8 +199,11 @@ class TaskRepository internal constructor(private val store: Store) {
 
     /**
      * Sets or clears the repeat rule. A task that starts repeating becomes the
-     * first instance of its series (D21).
+     * first instance of its series (D21). The rule is stored in its canonical
+     * form ([RepeatRule.toRRule]).
      *
+     * @throws IllegalArgumentException for a rule outside the supported subset
+     *   ([com.backlog.recur.RepeatRuleException], whose message says why).
      * @throws IllegalStateException on a sub-task.
      */
     @Throws(Exception::class)
@@ -223,15 +234,30 @@ class TaskRepository internal constructor(private val store: Store) {
      * [includeSubtasks] is set; the result lists the ones still open, so the
      * UI can offer to complete them. Completing a task that's already done
      * keeps its original completion time.
+     *
+     * Completing an open recurring task also creates its next instance, in
+     * the same write, so undoing the completion tombstones that instance and
+     * its sub-tasks again (D15). The instance has the same list, title,
+     * priority, notes and repeat rule, unchecked copies of the sub-tasks, a
+     * due date from the rule, and a reminder moved per D7. Its ids are fixed
+     * (D21), so two devices that complete the same instance offline make one
+     * next instance. There's none when the series has ended (`COUNT`,
+     * `UNTIL`; D22).
      */
     @Throws(Exception::class)
     suspend fun complete(taskId: String, includeSubtasks: Boolean = false): Completion = store.write {
         val task = liveTask(taskId)
         val edits = mutableListOf<FieldEdit>()
-        if (task.completed_at == null) edits += integer(taskId, "completed_at", now)
+        val next = if (task.completed_at == null) {
+            edits += integer(taskId, "completed_at", now)
+            nextInstance(task)
+        } else {
+            null
+        }
         val open = q.liveChildren(taskId).executeAsList().filter { it.completed_at == null }.map { it.id }
         if (includeSubtasks) open.forEach { edits += integer(it, "completed_at", now) }
-        Completion(commit(edits), if (includeSubtasks) emptyList() else open)
+        if (next != null) edits += next.edits
+        Completion(commit(edits), if (includeSubtasks) emptyList() else open, next?.id)
     }
 
     /** Marks the task open again. Its sub-tasks are left alone. */
@@ -384,7 +410,8 @@ class TaskRepository internal constructor(private val store: Store) {
 
     private fun cleanNotes(notes: String?): String? = notes?.takeIf { it.isNotEmpty() }
 
-    private fun cleanRule(rrule: String?): String? = rrule?.trim()?.takeIf { it.isNotEmpty() }
+    private fun cleanRule(rrule: String?): String? =
+        rrule?.trim()?.takeIf { it.isNotEmpty() }?.let { RepeatRule.parse(it).toRRule() }
 }
 
 private fun text(id: String, field: String, value: String?) = FieldEdit.text("task", id, field, value)
@@ -401,7 +428,7 @@ private fun integer(id: String, field: String, value: Long?) = FieldEdit.integer
  *   set again: an absolute reminder's wall time is read in [zone] (D6), so
  *   changing the zone under it would move it.
  */
-private class Schedule(
+internal class Schedule(
     var date: LocalDate?,
     var time: LocalTime?,
     var reminderAt: Long?,
@@ -440,6 +467,25 @@ private class Schedule(
             }
         }
         zone = current.id
+    }
+
+    /**
+     * Reschedules a recurring task's next instance to [newDate] (D7). An
+     * offset reminder follows the due time, as in [setDue]. An absolute one
+     * moves by as many days as [shiftFrom] is from [newDate], keeping its wall
+     * time in the task's zone, so 08:00 stays 08:00 across a DST change. A
+     * wall time that lands in a DST gap resolves forward (D6).
+     */
+    @OptIn(ExperimentalTime::class)
+    fun moveTo(newDate: LocalDate, shiftFrom: LocalDate, current: TimeZone) {
+        val at = reminderAt
+        if (at != null && offset == null) {
+            val z = storedZone() ?: current
+            val wall = Instant.fromEpochMilliseconds(at).toLocalDateTime(z)
+            val days = shiftFrom.daysUntil(newDate)
+            reminderAt = LocalDateTime(wall.date.plus(days, DateTimeUnit.DAY), wall.time).toInstant(z).toEpochMilliseconds()
+        }
+        setDue(newDate, time, current)
     }
 
     fun clearReminder(current: TimeZone) {

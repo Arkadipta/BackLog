@@ -4,6 +4,7 @@ import com.backlog.db.LocalDatabase
 import com.backlog.db.column
 import com.backlog.db.testDriver
 import com.backlog.sync.ChangeEngine
+import com.backlog.sync.Relay
 import com.backlog.time.TestClock
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDateTime
@@ -51,6 +52,19 @@ internal class RepoFixture(var zone: TimeZone = TimeZone.of("Europe/London")) {
     fun subtasks(parentId: String): List<String> = db.queries.repoQueries.liveChildren(parentId).executeAsList().map { it.id }
 
     fun listOrder(): List<String> = db.queries.repoQueries.liveListOrder().executeAsList().map { it.id }
+
+    private var pushedSeq = 0L
+    private var pulledSeq = 0L
+
+    /** One D17 cycle against [relay]: pull and apply, then push. */
+    fun sync(relay: Relay) {
+        val (changes, next) = relay.pull(pulledSeq)
+        pulledSeq = next
+        if (changes.isNotEmpty()) engine.applyRemote(changes)
+        val out = engine.pending(pushedSeq)
+        pushedSeq = out.throughSeq
+        relay.push(out.changes)
+    }
 
     /**
      * D15's check: [write] changes something, its inverse puts every value
