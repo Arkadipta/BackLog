@@ -315,7 +315,59 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
 - Search hits in titles and in notes, ranked as described.
 - Tombstoned rows never appearing.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | Item | Visibility | File |
+  | --- | --- | --- |
+  | `ListRepository.lists()` | public | `repo/ListRepository.kt` |
+  | `TaskRepository.listContents`, `checklist`, `detail`, `search` | public | `repo/TaskRepository.kt` |
+  | `DateViewRepository`: `currentDate`, `timeChanged()`, `today()`, `planned()`, `todayCount()` | public, `internal constructor(Store)` | `repo/DateViewRepository.kt` |
+  | `ListSummary`, `ListContents`, `TaskSummary`, `SubtaskProgress`, `Checklist`, `TaskDetail`, `DueGroup`, `DueSection`, `SearchHit`, `Snippet`, `TextSpan` | public | `model/Views.kt` |
+  | `Store.observe(tables) { read }`, grouping (`dueGroupOf`, `endOfWeek`, `sections`) | internal | `repo/Views.kt` |
+  | Search query building, ranking and highlights | internal | `repo/Search.kt` |
+  | `DayTicker` and `systemFirstDayOfWeek()` (expect/actual) | internal | `time/DayTicker.kt`, `time/FirstDayOfWeek*.kt` |
+  | Queries | generated `ViewQueries` | `db/sql/View.sq` |
+  | Test helper: `record(flow)` and `Recording` | test | `commonTest/…/repo/FlowRecording.kt` |
+
+  2.1 and 4.1's factory should build one `DateViewRepository` per `Store`, next to the other three. `Store` owns the one `DayTicker`.
+- **How the Flows work.**
+  - `Store.observe` registers a `Query.Listener` on the driver for the tables a view reads, then runs its read block on `Store.context` after every commit that notifies one of them. The change engine already notifies `task` and `list` in `afterCommit` (1.3).
+  - Notifications that arrive during a read collapse into one re-read. `distinctUntilChanged` drops a re-read that returns the same snapshot, so a write to another list doesn't re-emit a list's contents. The snapshots are data classes.
+  - A view that runs two queries (rows, then sub-task progress) isn't read as one snapshot. A commit between the two also notifies, so the next emission is consistent again. Reads don't take a transaction, so they never wait on the native driver's writer connection.
+  - Progress uses a subquery, not `IN ?`. Binding one variable per task could pass the 999-variable limit Android's SQLite may have.
+  - In Swift, SKIE types every Flow, e.g. `planned()` is `SkieKotlinFlow<[DueSection]>` and `currentDate` is `SkieKotlinFlow<Kotlinx_datetimeLocalDate>`. `todayCount()` emits `KotlinInt`.
+- **Views as built.**
+  - `lists()`: live lists in (`sort_key`, `id`) order, the Inbox included wherever its key puts it. `openCount` counts open top-level tasks.
+  - `listContents(listId)`: `open` and `completed`, both in list order rather than completion order, each with `progress` (null when there are no live sub-tasks). It emits null while the list is missing or deleted, so a screen can close when another device deletes its list.
+  - `detail(taskId)`: the task, its list, its parent if it's a sub-task, and its checklist. It emits null once the task is tombstoned. It re-emits on list writes too.
+  - `today()` / `planned()`: non-empty `DueSection`s in `DueGroup` order. The group and order rules are in D10's 1.5 refinement. `todayCount()` is `today()`'s total, so the badge always matches the view.
+- **Dates (D10).** `DayTicker` emits `Day(date, firstDayOfWeek)`.
+  - It waits until the first instant of tomorrow (`atStartOfDayIn`, so a DST change at midnight works), at most 5 minutes, or until `nudge()`.
+  - `DateViewRepository.timeChanged()` calls `nudge()`. The KDoc lists the notifications each platform should forward. On the Mac, call `NSTimeZone.resetSystemTimeZone()` first, or the zone may stay cached.
+  - The first weekday is ICU's `Calendar.getInstance().firstDayOfWeek` on Android, which follows the Android 14+ regional preference. It's `NSCalendar.autoupdatingCurrentCalendar.firstWeekday` on the Mac, and `WeekFields.of(Locale)` on the JVM.
+  - **2.2/4.2 rollover check:** set the shared `TestClock` past midnight and call `timeChanged()`, as `DateViewsTest.midnightMovesTasksBetweenGroupsWithoutAReload` does. `DayTickerTest` drives the timer itself with virtual time.
+- **Search (D9).** `search(text)` turns each whitespace-separated word into a quoted prefix phrase, `"word*"`.
+  - It drops `"` and `*`, and trims punctuation from both ends of each word. Without the trim, `re:` gave `"re:*"`, which matched only the whole word "re".
+  - FTS operators and punctuation are therefore literal text. `e-mail` is tokenized as the index tokenized it. Blank or punctuation-only text emits an empty list without querying.
+  - Sub-tasks are searchable; `task.parentId` tells the UI to open the parent.
+  - `titleHighlights` are UTF-16 spans of the full title, converted from `offsets()`' UTF-8 byte offsets. A test covers a title with accents and an emoji.
+  - `notesSnippet` is `snippet()` of the notes, 12 tokens long, and present only when the notes matched.
+- **Swift.** `KotlinSendable.swift` declares `DateViewRepository`, `TaskList`, `TaskItem` and the 1.5 snapshot types as `@unchecked Sendable`.
+- **Evidence, 24 Nov 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :androidApp:assembleDebug :shared:verifySqlDelightMigration`: BUILD SUCCESSFUL. 169 tests on each of jvm, macosArm64 and the Android host, with 0 failures. The 30 new ones are `ViewQueriesTest` 8, `DateViewsTest` 9, `SearchTest` 8 and `DayTickerTest` 5.
+  - The Done-when items map to these tests:
+    - Group boundaries:
+      - at midnight: `midnightMovesTasksBetweenGroupsWithoutAReload` and `DayTickerTest.ticksAtLocalMidnightOnItsOwn`, `aShortDayAndAMidnightDstGapStillTickAtTheDaysFirstInstant` (London's 23-hour day, and Santiago's midnight gap);
+      - at the end of the week: `theWeekEndsOnTheDayBeforeTheLocalesFirstWeekday` (Monday-, Sunday- and Saturday-first) and `weekBoundariesFromEveryWeekday`, which includes the last and second-to-last days of a week and a year end;
+      - for overdue tasks: `plannedGroupsByDueDate` and `overdueMeansBeforeTodayNotPastTheTime`;
+      - for a zone change: `aTimeZoneChangeMovesTheDate` and `aMissedSignalIsCaughtWithinFiveMinutes`.
+    - A Flow emitting again after a write: `viewsReEmitAfterWrites` and `listsCountOpenTopLevelTasksInSidebarOrder`, plus `detailCarriesListParentAndChecklistAndFollowsWrites`, `checklistCountsDoneAndTotal` and `SearchTest.reEmitsAfterWritesAndHidesTombstones`. `aWriteThatChangesNothingShownDoesntReEmit` checks that an unchanged snapshot isn't emitted again.
+    - Search hits and ranking: `findsTitlesAndNotesByPrefix`, `ranksOpenFirstThenTitleMatchesThenMoreMatchesThenNewest`, `titleHighlightsAreUtf16SpansOfTheFullTitle`, `aSnippetMarksMatchesInLongNotesAndKeepsMarkdownBrackets` and `typedTextIsNeverQuerySyntax`.
+    - Tombstones never appearing: `ViewQueriesTest.tombstonesNeverAppear`, which covers every view and search, plus `onlyOpenDatedLiveTopLevelTasksAppear` for Today and Planned.
+    - (`sort_key`, `id`) ties: `equalSortKeysOrderById`.
+  - **Android 12's SQLite.** Every `View.sq` query and three searches ran on `BackLog_API_31` with its `/system/bin/sqlite3` (3.32.2), over the 1.sqm schema and sample rows. The output was identical to the local `sqlite3` (3.51.2), including `offsets()` and `snippet()` output.
+  - `xcodegen generate && xcodebuild -scheme BackLog build`: BUILD SUCCEEDED. SKIE's apinotes show the typed Flows above.
 
 ---
 
