@@ -57,7 +57,7 @@ During macOS linking, Kotlin/Native prints many `warning: could not open …/std
 ## Layout
 
 - `shared/`: KMP module with `android`, `jvm` and `macosArm64` targets. Code goes under `com.backlog` in `commonMain`, `commonTest`, `androidMain`, `jvmMain` and `macosMain`. Swift will import it as `BackLogCore` (D1).
-  - Schema and queries are in `commonMain/sqldelight/com/backlog/db/sql/`. `1.sqm` is the initial schema, and the next change is `2.sqm`. Never edit a released `.sqm`.
+  - Schema and queries are in `commonMain/sqldelight/com/backlog/db/sql/`. `1.sqm` is the initial schema, `2.sqm` adds `task.snoozed_until`, and the next change is `3.sqm`. Never edit a released `.sqm`.
   - SKIE hides everything under `com.backlog.db` from Swift, because the generated `Task` and `List` would shadow Swift's `Task` and SwiftUI's `List`. Apps use the models in `com.backlog.model`. Never name a public Kotlin type `Task` or `List`.
 - `androidApp/`: Compose app, `applicationId` `com.backlog.app`, minSdk 31.
 - `macApp/`: `project.yml` is the source of truth, and the generated `.xcodeproj` is gitignored (D3). Never edit `.pbxproj`. Rerun `xcodegen generate` after adding or removing Swift files.

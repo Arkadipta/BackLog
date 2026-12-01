@@ -176,7 +176,11 @@ Add `BYMONTHDAY=-1` (the last day of the month) to the supported subset, with a 
 - Weeks start on Monday, RFC 5545's default `WKST`. `WKST` itself isn't supported.
 - Ordinals work only with `MONTHLY`. `BYMONTHDAY` works with `DAILY` and `MONTHLY`, and `YEARLY` takes neither part, because there's no `BYMONTH`. `BYDAY` with `BYMONTHDAY` picks the dates both match (Friday the 13th).
 
-**D24. Snooze.** Snooze sets an absolute `reminder_at` of now plus the snooze time and clears `reminder_offset_min`. It syncs like any edit, so both devices ring again at the new time.
+**D24. Snooze (schema delta; changed 1 Dec 2026).** A snooze never affects later reminders: a daily 09:00 reminder rings at 09:00 every day, however often one of them is snoozed. (The first version made a snooze an absolute `reminder_at`, which D7 then carried to every later instance.)
+- Snooze sets a new nullable synced column, `task.snoozed_until`, to now plus the snooze time (UTC ms, a fixed instant). `reminder_at`, `reminder_offset_min` and `time_zone` stay as they were. It syncs like any edit, so both devices ring again at the new time.
+- The reminder fires at its own time or at `snoozed_until`, whichever is later. A snooze only delays, so a reminder moved past it on a device that hadn't seen the snooze still rings at its new time.
+- The next instance of a recurring task is never snoozed.
+- Setting, clearing or moving the reminder ends the snooze. So does a new due date or time that moves an offset reminder. Completing leaves it, so undoing the completion restores it.
 
 **D25. Notification cap on the Mac.** Apple limits how many local notifications an app can have pending (64 on iOS). Assume macOS has the same limit: schedule no more than the earliest 60 reminders in the 14-day window, and re-plan on every change, launch, wake and time-zone change.
 
