@@ -29,6 +29,11 @@ The [spec](../../Personal_Todo_App_Spec_v1.md) is still the main reference. This
 
 **D6. Due times float.** `due_date` + `due_time` are wall-clock values: 09:00 means 09:00 wherever the device is (spec: "so 9:00 stays 9:00 if you travel"). `reminder_at` stays in UTC ms as the spec says. `time_zone` is set whenever `reminder_at` is set, not only when there's a `due_time`. The planner converts (`reminder_at`, `time_zone`) to a wall time, then to an instant in the device's current zone, so both platforms re-plan reminders on a time-zone change. Times that fall in a DST gap resolve forward, which is kotlinx-datetime's default, and they resolve the same way on every code path.
 
+*Refined in 1.9:*
+- When the device's zone reads the same wall time at `reminder_at`, the stored instant stands. Otherwise, in the hour that repeats when the clocks go back, a 10-minute snooze could resolve to an hour earlier.
+- An offset reminder is planned from the due date and time, not from `reminder_at`, so a merge that took the two from different devices still rings at the right time. If the due date is missing, `reminder_at` is used as an absolute time.
+- A missing or unknown `time_zone` makes `reminder_at` a fixed instant.
+
 **D7. Reminder offsets get their own field (schema delta).** The spec allows a reminder "as an offset before the due time", but it stores only an absolute `reminder_at`, so an offset can't follow a rescheduled task. Add a new nullable column, `task.reminder_offset_min`:
 - When it's set (`^30m`, or "30 min before" in the UI), the reminder follows the due time, or 09:00 on the due date for all-day tasks (the quick-add rule). The repository recomputes `reminder_at` whenever the due date or time changes.
 - When it's null, `reminder_at` is absolute and stays put when the task is rescheduled.
@@ -79,6 +84,8 @@ Tasks without a date never appear in either view.
 **D12. The change log is the outbox.** One append-only `change_log` table with a local autoincrement `seq` does the job of the spec's `outbox`. `sync_state` keeps two things per transport: the last local `seq` pushed and that transport's pull cursor. Syncthing and CalDAV can then join later without a second outbox. A push sends only the latest change per (table, row, field) since the cursor, and it keeps the earliest `base_hlc` of that run of edits (see D13). A row is pruned once every configured transport has pushed past it.
 
 *Refined in 1.3:* the base restarts at any edit in the run whose `base_hlc` isn't the HLC of the edit just before it. That happens when a remote value landed between two local edits, for example a D13 merge, whose base is the winner it merged. With the earliest base, the other device would see a conflict with text it already has and copy it into the note a second time.
+
+*Refined in 1.9:* the fields an import adds (D20) are also logged, with their own stamps and device ids. So a run is one device's edits, and the base also restarts at a change whose device differs from the one before it.
 
 **D13. Detecting notes conflicts.** The spec's rule ("if two devices edited `notes_md` since their last sync") needs a precise test, because the server keeps only the winning value.
 - Every `notes_md` change carries `base_hlc`: the field's HLC just before the edit.
@@ -137,6 +144,12 @@ Tasks without a date never appear in either view.
 Later, the same QR code shares the key for Syncthing, with or without a URL.
 
 **D20. Export and import.** An export is one versioned JSON file containing all lists and tasks, each with its field values and per-field HLCs. Import applies the file as remote changes through the change engine, so importing twice is harmless and an import never overwrites a newer edit. A "replace everything" restore isn't part of v1.
+
+*Refined in 1.9:*
+- Remote changes normally never reach `change_log` (D12), so data imported into a fresh install would never have been pushed. The other device would then have received only later edits to rows it had never seen. An import therefore logs what it applies.
+- Deleted rows are exported too, and fields that were never written are left out.
+- A notes field carries its `base_hlc` when the exporting device still has it, so D13 doesn't see a false conflict. Without it, the conflict rule keeps both texts, as it does for any unknown base.
+- A file is refused whole if any part is malformed or its format is newer. Unknown tables and fields in a readable file are skipped.
 
 ## Recurrence and reminders
 

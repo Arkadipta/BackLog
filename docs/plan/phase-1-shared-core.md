@@ -576,4 +576,43 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
 - Export → wipe → import gives an equal `dump()`, and importing twice is the same as importing once.
 - Every item in the phase 1 gate is met.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | Item | Visibility | File |
+  | --- | --- | --- |
+  | `ReminderRepository`: `plan(cap)`, `plans(cap)`, `snooze`, `complete` | public, `internal constructor(Store)` | `remind/ReminderRepository.kt` |
+  | `PlannedReminder`, `ReminderPlan` (`upcoming`, `elapsed`, `diffFrom(previous)`, `EMPTY`), `ReminderDiff` | public | `remind/ReminderPlan.kt` |
+  | `ReminderPlanner` (pure `plan` and `fireAt`), `ReminderRow` | internal | `remind/ReminderPlanner.kt` |
+  | `BackupRepository`: `exportJson`, `importJson`; `ImportResult`, `ImportRefusal` | public, `internal constructor(Store)` | `backup/BackupRepository.kt` |
+  | `BackupFormat`: the file format, documented in its KDoc | internal | `backup/BackupFormat.kt` |
+  | `ChangeEngine.snapshot()`, and `applyRemote(…, relay)` | internal | `sync/ChangeEngine.kt` |
+  | `completeTask` (shared by both Complete paths), `timeZoneOrNull` | internal | `repo/TaskRepository.kt`, `time/Zones.kt` |
+  | `openReminders` | generated `ViewQueries` | `db/sql/View.sq` |
+
+  2.1 and 4.1's factory should also build one `ReminderRepository` and one `BackupRepository` per `Store`.
+- **How a platform uses the planner (2.6, 4.4).** Collect `plans(cap)`, take `next.diffFrom(previous)`, apply it, and keep `next` as the new `previous`.
+  - Pass 60 as the cap on the Mac (D25). Android's `AlarmManager` limits an app to 500 alarms, so pass something below that.
+  - For each `schedule` entry, remove a shown notification with that id, then schedule. Scheduling an id again replaces it. For each `cancel` id, remove both the pending and the shown notification.
+  - `notificationId` is `reminder:<task id>`. On Android, use it as the notification tag and in the PendingIntent's data URI. There's no Int id, because a hash could collide.
+  - The plan isn't stored. Android needs to save the last one it applied, since alarms can't be listed. After a reboot, use `ReminderPlan.EMPTY`. On the Mac, rebuild it from the pending and delivered requests, or clear the pending ones and start from `EMPTY`.
+  - `elapsed` holds the past reminders of tasks that are still open. It's what lets a diff leave a fired notification on screen, yet remove it once the task is done on either device. 4.4 can also use it after a reboot to show reminders missed while the phone was off.
+  - `plans` emits after writes and syncs, at the daily rollover, and after `DateViewRepository.timeChanged()`. Call `timeChanged()` on wake, and on zone and clock changes. A zone change that keeps the date still re-plans. A reminder firing doesn't emit by itself.
+  - Reminders on sub-tasks ring too. A fired reminder rings again if a zone change puts its wall time back in the future, which is D6 read literally.
+- **Actions.** `snooze` and `complete` do nothing (an empty `UndoSet`, null) if the task has since been completed, deleted or purged, because a notification can be stale. Both are otherwise ordinary writes with an undo.
+- **Open question: snoozing a recurring task.** D24 makes a snooze an absolute reminder and clears the offset. D7 then carries that absolute wall time to the next instance, so a daily 09:00 reminder snoozed to 09:10 rings at 09:10 from then on, and one snoozed past midnight rings a day after its due date. It's built as decided. Fixing it needs somewhere to keep the original reminder, such as a separate `snoozed_until` field, so decide before 2.6.
+- **Backup (D20 refined, D12 refined, see decisions.md).** 2.6 and 4.1 write and read the text as UTF-8; a byte order mark is accepted. `importJson` returns `Refused(NOT_A_BACKUP | NEWER_VERSION | DAMAGED)` for the UI to show, and nothing is written. `Imported(applied, skipped)` counts fields, not tasks. A frozen version 1 file in `BackupTest` guards the format: never edit it, add a version 2 sample instead.
+- **3.2:** because an import is logged, `change_log` can hold rows whose `device_id` isn't this device's. Push them as they are. `clock_skew` re-stamping (D17) must not re-stamp those under their original device id.
+- **A bug fixed on the way.** `Schedule.offsetReminder` multiplied the offset by 60,000 in a `Long`, so a nonsense synced offset could wrap round to a plausible time. It now uses a `Duration`, which saturates.
+- **Swift.** `KotlinSendable.swift` declares the two repositories, `ReminderPlan`, `PlannedReminder` and `ReminderDiff`. `ImportResult` is a sealed interface, so it reaches Swift as a protocol and has no line there, like `IndentResult`. No app code calls it yet.
+- **Evidence, 1 Dec 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :androidApp:assembleDebug :shared:verifySqlDelightMigration --rerun-tasks`: BUILD SUCCESSFUL. 263 tests on each of jvm, macosArm64 and the Android host, with 0 failures and 0 skipped. The 42 new ones are `ReminderPlannerTest` 12, `ReminderRepositoryTest` 17 and `BackupTest` 13.
+  - The Done-when items map to these tests:
+    - DST: `onASpringForwardDayWallTimesHold`, `aTimeInsideTheGapResolvesForward`, `onAFallBackDayWallTimesHold`, `aTimeThatHappensTwiceKeepsItsOwnInstantInItsZone`, in London and New York;
+    - zone change: `aTimeZoneChangeKeepsTheWallTime` and `aTimeZoneChangeReplansEveryReminderAtItsWallTime` (Kolkata → London);
+    - cap: `theCapKeepsTheEarliestAndTiesGoByTaskId`, `anEarlierReminderPushesOneOutOfTheCapAndBackIn`;
+    - diffs: `anEditReschedulesOnlyThatReminder`, `aCompletionAndADeletionCancelAndUndoReschedules`, and `followingTheDiffsAlwaysMatchesThePlan`, where a fake platform applies only the diffs through 3 × 300 random steps;
+    - backup: `exportWipeImportGivesTheSameDump` and `wipingTheSameDatabaseAndImportingRestoresIt` (values and clocks), `importingTwiceIsTheSameAsOnce`.
+  - Phase gate, each rule in the spec's Sync section: highest HLC wins and device id breaks ties, `equalWallTimesAreDecidedByDeviceId` and `HlcTest`; per-field merge, `renameOnOneDeviceAndCompleteOnTheOtherKeepsBoth`; sticky delete, `aDeleteIsStickyAndOnlyANewerRestoreBringsTheRowBack`; notes, `NotesConflictTest`; recurring ids, `twoDevicesCompletingTheSameInstanceOfflineMakeOneNextInstance`; idempotent replay, `replayingABatchTwiceEqualsApplyingItOnce`.
+  - Mutation check: nine deliberate breakages (the base restart, relay logging, the exported base, the repeated hour, zone conversion, both `elapsed` rules, the zone nudge and the cap) each failed at least one new test.
+  - `xcodegen generate && xcodebuild -scheme BackLog build`: BUILD SUCCEEDED. The header shows `plan(cap:)`, `plans(cap:)`, `snooze(taskId:minutes:)`, `diffFrom(previous:)`, `exportJson` and `importJson(text:)`.

@@ -41,3 +41,11 @@ extension WeekdayRule: @retroactive @unchecked Sendable {}
 // Quick-add (1.8): `TaskRepository.createFromQuickAdd` is async and takes a
 // ParseResult, an immutable data class.
 extension ParseResult: @retroactive @unchecked Sendable {}
+
+// Reminders and backup (1.9): repositories with no mutable state of their own,
+// and the immutable values they return.
+extension ReminderRepository: @retroactive @unchecked Sendable {}
+extension ReminderPlan: @retroactive @unchecked Sendable {}
+extension PlannedReminder: @retroactive @unchecked Sendable {}
+extension ReminderDiff: @retroactive @unchecked Sendable {}
+extension BackupRepository: @retroactive @unchecked Sendable {}

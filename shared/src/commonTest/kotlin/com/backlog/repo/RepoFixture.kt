@@ -1,8 +1,10 @@
 package com.backlog.repo
 
+import com.backlog.backup.BackupRepository
 import com.backlog.db.LocalDatabase
 import com.backlog.db.column
 import com.backlog.db.testDriver
+import com.backlog.remind.ReminderRepository
 import com.backlog.sync.ChangeEngine
 import com.backlog.sync.Relay
 import com.backlog.time.TestClock
@@ -31,6 +33,8 @@ internal class RepoFixture(var zone: TimeZone = TimeZone.of("Europe/London")) {
     val tasks = TaskRepository(store)
     val history = UndoRepository(store)
     val dates = DateViewRepository(store)
+    val reminders = ReminderRepository(store)
+    val backups = BackupRepository(store)
 
     /** Sets the clock to [local] wall time in the current zone. */
     @OptIn(kotlin.time.ExperimentalTime::class)
