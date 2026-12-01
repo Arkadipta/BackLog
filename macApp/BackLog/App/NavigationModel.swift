@@ -12,6 +12,10 @@ enum SidebarItem: Hashable {
 @MainActor @Observable
 final class NavigationModel {
     /// Nil only while the sidebar has no selection.
-    var selection: SidebarItem? = .today
+    var selection: SidebarItem? = .today {
+        didSet { if selection != oldValue { selectedTaskId = nil } }
+    }
+    /// The selected row of the middle column: a task or a sub-task.
+    var selectedTaskId: String?
     var showsInspector = false
 }

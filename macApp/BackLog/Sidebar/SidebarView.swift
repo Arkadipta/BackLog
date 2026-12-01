@@ -81,8 +81,4 @@ struct SidebarView: View {
         default: "Its \(openCount) open tasks and any completed ones are deleted too."
         }
     }
-
-    private func isPresent<T: Sendable>(_ value: Binding<T?>) -> Binding<Bool> {
-        Binding(get: { value.wrappedValue != nil }, set: { if !$0 { value.wrappedValue = nil } })
-    }
 }

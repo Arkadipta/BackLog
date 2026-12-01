@@ -83,7 +83,36 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac. Write d
 - Everything above works against the real database.
 - A midnight rollover, driven by the shared clock, moves rows between groups without a relaunch.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | Item | Location |
+  | --- | --- |
+  | `TasksModel`: every task write, the sub-task offer, and row state (expanded tasks and their checklists, `renamingId`, `adding`) | `macApp/BackLog/Tasks/TasksModel.swift` |
+  | `TaskListModel`: the shown list's `ListContents`, `showsCompleted`, drag moves | `macApp/BackLog/Tasks/TaskListModel.swift` |
+  | `TaskRow` (a flat row: task, sub-task or add field) and `RowMove` (what a drop means) | `macApp/BackLog/Tasks/TaskRow.swift` |
+  | `TaskListView`, `DateTasksView` (Today and Planned) | `macApp/BackLog/Tasks/TaskListView.swift` |
+  | `TaskRowView`, `Checkbox`, `DueChip`, `PriorityMark`, `AddField` | `macApp/BackLog/Tasks/TaskRowView.swift` |
+  | `DueLabel`: the chip's text | `macApp/BackLog/Tasks/DueLabel.swift` |
+  | `NavigationModel.selectedTaskId`: the selected task or sub-task, cleared when the sidebar selection changes | `macApp/BackLog/App/` |
+  | `ManualClock` and `openLocalData(directory:clock:)`, for tests only | `shared/…/LocalData.macos.kt` |
+
+- **For 2.3.** The inspector shows `selectedTaskId`. `Checkbox`, `DueChip` and `AddField` can be reused there. Priority, due date, reminder and repeat can't be set in the UI yet.
+- **For 2.4.** Every task write goes through `TasksModel.write`, which receives the `UndoSet`. Until then a delete has no undo and asks nothing, so it's only in the row menu; there's no Delete key. Taking the sub-task offer is a second write, so 2.4 should join its set to the completion's with `then(earlier:)`. Return and double-click already rename, through `contextMenu(forSelectionType:)`'s primary action. `tasks.adding = .task` opens the add field, at the end of the list rather than at the cursor.
+- **Rows are flat** (`TaskRow.rows`), because `onMove` needs all its rows in one `ForEach`. A task dropped among another's sub-tasks goes after that task. A sub-task can't leave its checklist. The Completed group can be reordered too; Today and Planned can't, because dates order them.
+- **The sub-task offer comes after the completion**, as `Completion.openSubtaskIds` implies: the parent is done whichever button is pressed.
+- **Adding.** Titles are plain text; quick-add syntax is 2.5. Today and Planned add to the default list, due on the shared `currentDate`. Return adds and keeps the field open; Escape or an empty field closes it.
+- **Additions to the task.** Titles of tasks, not only sub-tasks, can be renamed on the row. Today and Planned rows name their list. The Completed group starts closed, and its state isn't kept across launches.
+- **SKIE types a nullable Flow as `SkieSwiftOptionalFlow`**, so `observe` has an overload for it. Both check for cancellation before calling back, so a list that's no longer shown can't overwrite the new one.
+- **Selected rows** turn the checkbox, chip and priority mark white through `backgroundProminence`; otherwise the blue Today chip disappears on the accent colour.
+- **Driving the UI without Accessibility.** A temporary hosted test put `MainView` in an `NSWindow` subclass whose `isKeyWindow` is true. It clicked with `NSApp.postEvent` (mouse down and up), typed with `window.sendEvent`, and took snapshots with `cacheDisplay`. Buttons, double-clicks and typing work that way. Selecting a row doesn't, even in a bare `List`; call the table's `mouseDown(with:)` with the mouse-up already posted. The sidebar's material renders blank. This suits 2.4's scripted walkthrough.
+- **Evidence, 2 Dec 2026.**
+  - `xcodebuild … test`: TEST SUCCEEDED, 35 Swift Testing tests (16 new: `TasksModelTests` 9, `RowMoveTests` 3, `DueLabelTests` 2, and one each in `DateViewsModelTests` and `AppModelTests`). `xcodebuild -scheme BackLog build`: BUILD SUCCEEDED in Debug and Release.
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :androidApp:assembleDebug :shared:verifySqlDelightMigration`: BUILD SUCCESSFUL. 270 tests on jvm and the Android host, 272 on macosArm64, 0 failures.
+  - Everything against a real database: `TasksModelTests` (add, complete, uncomplete, rename, delete, reorder across a relaunch, sub-tasks, the offer), on database files.
+  - Rollover: `DateViewsModelTests.midnightMovesTasksBetweenGroups` moves the shared clock from 23:59 to 00:00 under running models; the groups, counts and date all move.
+  - In the temporary UI test, with real events on the real views: the triangle, both kinds of checkbox, adding two sub-tasks in a row and then Escape, adding a task, double-click rename, the Completed group, and the offer's sheet. Rows measured 44 pt. Snapshots were checked in dark, light and selected colours. The table offers task rows for dragging, and not the add or Completed rows.
+  - **Not exercised by hand:** dragging itself, hover highlights, the right-click menu, and the offer's buttons (the test called `accept`). Check these the first time you use the app.
 
 ---
 

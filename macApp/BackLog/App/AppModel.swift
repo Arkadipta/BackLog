@@ -53,12 +53,16 @@ final class ReadyModels {
     let navigation: NavigationModel
     let lists: ListsModel
     let dateViews: DateViewsModel
+    let tasks: TasksModel
+    let taskList: TaskListModel
 
     init(data: LocalData, settings: AppSettings) {
         self.settings = settings
         navigation = NavigationModel()
         lists = ListsModel(repository: data.lists, navigation: navigation)
         dateViews = DateViewsModel(repository: data.dates)
+        tasks = TasksModel(repository: data.tasks)
+        taskList = TaskListModel(repository: data.tasks, tasks: tasks)
         lists.start()
         dateViews.start()
     }
