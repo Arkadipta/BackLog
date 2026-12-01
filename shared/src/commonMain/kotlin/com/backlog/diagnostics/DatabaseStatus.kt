@@ -9,9 +9,8 @@ import com.backlog.db.userVersion
 import com.backlog.model.TaskList
 
 /**
- * What the apps' placeholder screens show until 2.1 (Mac) and 4.1 (Android)
- * replace them: proof that the real database opens, migrates and seeds on the
- * device. The full-text flags come from the platform's own SQLite (D9).
+ * What the Android app's placeholder screen shows until 4.1 replaces it: proof
+ * that the real database opens, migrates and seeds on the device. The full-text flags come from the platform's own SQLite (D9).
  */
 data class DatabaseStatus(
     /** The database file's path. */

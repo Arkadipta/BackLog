@@ -1,0 +1,180 @@
+import BackLogCore
+import Foundation
+import Observation
+
+/// What the list editor edits.
+struct ListDraft: Equatable {
+    var name = ""
+    var color: ListColor = .sky
+    /// An SF Symbol name; nil is the default symbol.
+    var icon: String?
+
+    var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var isValid: Bool { !trimmedName.isEmpty }
+}
+
+extension ListDraft {
+    init(_ list: TaskList) {
+        self.init(name: list.name, color: list.color, icon: list.icon)
+    }
+}
+
+/// The lists in the sidebar, and everything that changes them.
+@MainActor @Observable
+final class ListsModel {
+    /// What the editor sheet is for.
+    enum Editing: Identifiable, Equatable {
+        case new
+        case existing(id: String)
+
+        var id: String {
+            switch self {
+            case .new: "new"
+            case .existing(let id): id
+            }
+        }
+    }
+
+    /// Live lists in sidebar order, the Inbox included.
+    private(set) var summaries: [ListSummary] = []
+    var editing: Editing?
+    /// The list whose deletion is waiting for confirmation.
+    var pendingDeletion: ListSummary?
+    /// The last write's failure, shown as an alert.
+    var errorMessage: String?
+
+    private let repository: ListRepository
+    private let navigation: NavigationModel
+    private var observation: Task<Void, Never>?
+
+    init(repository: ListRepository, navigation: NavigationModel) {
+        self.repository = repository
+        self.navigation = navigation
+    }
+
+    func start() {
+        guard observation == nil else { return }
+        observation = observe(repository.lists(), for: self) { $0.receive($1) }
+    }
+
+    func stop() {
+        observation?.cancel()
+        observation = nil
+    }
+
+    var lists: [TaskList] { summaries.map(\.list) }
+
+    func list(_ id: String) -> TaskList? { summaries.first { $0.list.id == id }?.list }
+
+    /// A list deleted here or on another device takes the selection with it.
+    /// Only a list that was there before counts: a new one is selected before
+    /// its row arrives.
+    private func receive(_ new: [ListSummary]) {
+        let gone = Set(summaries.map(\.list.id)).subtracting(new.map(\.list.id))
+        summaries = new
+        if case .list(let id) = navigation.selection, gone.contains(id) { navigation.selection = .today }
+        if case .existing(let id) = editing, gone.contains(id) { editing = nil }
+        if let pending = pendingDeletion, gone.contains(pending.list.id) { pendingDeletion = nil }
+    }
+
+    // MARK: - Editor
+
+    func startCreating() { editing = .new }
+
+    func startEditing(_ list: TaskList) { editing = .existing(id: list.id) }
+
+    /// A new list starts with the first colour no other list uses.
+    var newDraft: ListDraft {
+        let used = Set(lists.map(\.color))
+        return ListDraft(color: ListColor.allCases.first { !used.contains($0) } ?? .sky)
+    }
+
+    // MARK: - Writes
+
+    /// Creates the list after the others and shows it.
+    func create(_ draft: ListDraft) async {
+        await write {
+            let created = try await self.repository.create(name: draft.trimmedName, color: draft.color, icon: draft.icon)
+            self.navigation.selection = .list(created.id)
+            return created.undo
+        }
+    }
+
+    /// Writes only what differs from the stored list.
+    func update(_ id: String, to draft: ListDraft) async {
+        guard let list = list(id) else { return }
+        await write {
+            var undo = UndoSet.companion.EMPTY
+            if draft.trimmedName != list.name {
+                undo = try await self.repository.rename(listId: id, name: draft.trimmedName).then(earlier: undo)
+            }
+            if draft.color != list.color {
+                undo = try await self.repository.setColor(listId: id, color: draft.color).then(earlier: undo)
+            }
+            if draft.icon != list.icon {
+                undo = try await self.repository.setIcon(listId: id, icon: draft.icon).then(earlier: undo)
+            }
+            return undo
+        }
+    }
+
+    /// Moves a dragged row, with `List.onMove`'s offsets. The new order shows
+    /// at once, and the Flow confirms it.
+    func move(from source: IndexSet, to destination: Int) async {
+        guard let move = ListMove(ids: summaries.map(\.list.id), from: source, to: destination) else { return }
+        let before = summaries
+        summaries = move.order.compactMap { id in before.first { $0.list.id == id } }
+        let saved = await write {
+            try await self.repository.reorder(listId: move.id, afterListId: move.afterId)
+        }
+        // Nothing was written, so the Flow won't emit the old order again.
+        if !saved { summaries = before }
+    }
+
+    /// Asks first. The Inbox can't be deleted.
+    func requestDeletion(_ summary: ListSummary) {
+        guard !summary.list.isInbox else { return }
+        pendingDeletion = summary
+    }
+
+    /// Deletes the list and its tasks.
+    func delete(_ id: String) async {
+        await write { try await self.repository.delete(listId: id) }
+    }
+
+    /// Every write goes through here, so 2.4 can hand its inverse (D15) to
+    /// `UndoManager` in one place.
+    @discardableResult
+    private func write(_ body: () async throws -> UndoSet) async -> Bool {
+        do {
+            _ = try await body()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+}
+
+/// One dragged row's move, from `onMove` offsets to "place after".
+struct ListMove: Equatable {
+    let id: String
+    /// Nil to move to the top.
+    let afterId: String?
+    let order: [String]
+
+    /// Nil when the move changes nothing.
+    init?(ids: [String], from source: IndexSet, to destination: Int) {
+        guard source.count == 1, let index = source.first, ids.indices.contains(index),
+              (0...ids.count).contains(destination) else { return nil }
+        var order = ids
+        let moved = order.remove(at: index)
+        // `destination` is an offset into the array before the removal.
+        let target = destination > index ? destination - 1 : destination
+        guard target != index else { return nil }
+        order.insert(moved, at: target)
+        id = moved
+        afterId = target == 0 ? nil : order[target - 1]
+        self.order = order
+    }
+}

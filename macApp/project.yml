@@ -46,6 +46,11 @@ targets:
         # macOS SDK's libsqlite3 doesn't export. Nothing calls them, so stripping
         # dead code drops the references (Kotlin/Native's own links do the same).
         DEAD_CODE_STRIPPING: YES
+      configs:
+        Debug:
+          # Load every object file, so the hosted tests can also use shared API
+          # that the app itself doesn't call yet.
+          OTHER_LDFLAGS: -framework BackLogCore -lsqlite3 -force_load $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)/BackLogCore.framework/BackLogCore
     preBuildScripts:
       - name: Build BackLogCore (Gradle)
         basedOnDependencyAnalysis: false
@@ -62,10 +67,33 @@ targets:
           grep -v 'could not open' "$log" || true
           exit "$status"
 
+  # Hosted in the app: `@testable import BackLog`, with BackLogCore's symbols
+  # coming from the app binary. AppEnvironment keeps the host off the real database.
+  BackLogTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: BackLogTests
+    dependencies:
+      - target: BackLog
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.backlog.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+        FRAMEWORK_SEARCH_PATHS: $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+        # Without this, `import BackLogCore` links a second copy of the static
+        # framework, and so a second Kotlin runtime, into the test bundle.
+        OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -disable-autolink-framework -Xfrontend BackLogCore
+
 schemes:
   BackLog:
     build:
       targets:
         BackLog: all
+        BackLogTests: [test]
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - BackLogTests

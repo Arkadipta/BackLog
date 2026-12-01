@@ -1,7 +1,6 @@
 package com.backlog.db
 
 import app.cash.sqldelight.driver.native.NativeSqliteDriver
-import app.cash.sqldelight.driver.native.inMemoryDriver
 import co.touchlab.sqliter.DatabaseConfiguration
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSApplicationSupportDirectory
@@ -21,9 +20,6 @@ internal fun createMacDriver(directory: String = applicationSupportDirectory()):
             config.copy(extendedConfig = config.extendedConfig.copy(basePath = directory))
         },
     )
-
-/** An empty in-memory connection, for [probeFullText]. */
-internal fun createMacProbeDriver(): NativeSqliteDriver = inMemoryDriver(EmptySchema)
 
 /**
  * `Application Support/BackLog`, created if missing. In the sandboxed app that
