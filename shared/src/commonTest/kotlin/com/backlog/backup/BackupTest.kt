@@ -50,7 +50,8 @@ class BackupTest {
         tick()
         tasks.complete(full)
         tasks.delete(tasks.create(inbox, TaskDraft("deleted", notesMd = "kept in the tombstone")).id)
-        tasks.create(inbox, TaskDraft("absolute", reminder = ReminderSpec.At(1_764_000_000_000)))
+        val absolute = tasks.create(inbox, TaskDraft("absolute", reminder = ReminderSpec.At(1_764_000_000_000))).id
+        reminders.snooze(absolute, 10)
         val cleared = tasks.create(inbox, TaskDraft("cleared", dueDate = LocalDate(2026, 1, 1), notesMd = "x")).id
         tasks.setDue(cleared, null, null)
         tasks.setNotes(cleared, null)

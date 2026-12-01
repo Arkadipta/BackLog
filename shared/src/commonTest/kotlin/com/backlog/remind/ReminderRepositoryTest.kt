@@ -238,23 +238,123 @@ class ReminderRepositoryTest {
     // Actions ------------------------------------------------------------------------------------
 
     @Test
-    fun snoozeSetsAnAbsoluteReminderAndClearsTheOffset() = runTest {
+    fun snoozeDelaysTheReminderAndLeavesItAsItWasSet() = runTest {
         val f = fixture()
         val a = f.tasks.create(inbox, TaskDraft("a", dueDate = day, dueTime = LocalTime(10, 0), reminder = ReminderSpec.BeforeDue(30))).id
         val before = f.plan()
+        val row = f.task(a)
         f.clock.set(f.local(9, 30))
         f.assertUndoable { f.reminders.snooze(a, 10) }
         f.clock.set(f.local(9, 31))
         f.reminders.snooze(a, 60)
-        assertEquals(f.local(10, 31), f.task(a).reminder_at)
-        assertNull(f.task(a).reminder_offset_min)
-        assertEquals("Europe/London", f.task(a).time_zone)
-        // It stays put when the task is rescheduled (D7), and rings again.
-        f.tasks.setDue(a, LocalDate(2026, 12, 9), LocalTime(10, 0))
         val diff = f.plan().diffFrom(before)
         assertEquals(listOf(f.local(10, 31)), diff.schedule.map { it.fireAtMillis })
         assertTrue(diff.cancel.isEmpty())
+        // Only the snooze was written.
+        assertEquals(row.copy(snoozed_until = f.local(10, 31), updated_at = f.clock.nowMillis()), f.task(a))
         assertFailsWith<IllegalArgumentException> { f.reminders.snooze(a, 0) }
+    }
+
+    @Test
+    fun snoozingARecurringTaskNeverChangesLaterReminders() = runTest {
+        val tomorrow = LocalDate(2026, 12, 4)
+        for (repeatFrom in RepeatFrom.entries) {
+            for (offset in listOf(true, false)) {
+                // Snoozed by 10 minutes, for hours, and past midnight.
+                for (snoozes in listOf(listOf(10), listOf(10, 60, 60), listOf(16 * 60))) {
+                    val f = fixture()
+                    f.clock.set(f.local(8))
+                    val reminder = if (offset) ReminderSpec.BeforeDue(0) else ReminderSpec.At(f.local(9))
+                    val a = f.tasks.create(inbox, TaskDraft("a", dueDate = day, reminder = reminder, rrule = "FREQ=DAILY", repeatFrom = repeatFrom)).id
+                    f.clock.set(f.local(9))
+                    for (m in snoozes) {
+                        f.reminders.snooze(a, m)
+                        f.clock.set(f.task(a).snoozed_until!!)
+                    }
+                    // Completed on the day it was due: only the last snooze reaches past midnight.
+                    if (snoozes == listOf(16 * 60)) f.clock.set(f.local(23))
+                    var id = a
+                    repeat(3) { n ->
+                        id = assertNotNull(f.reminders.complete(id)?.nextInstanceId)
+                        val date = LocalDate.fromEpochDays(tomorrow.toEpochDays() + n)
+                        assertNull(f.task(id).snoozed_until)
+                        val what = "$repeatFrom offset=$offset $snoozes, instance $n"
+                        assertEquals(listOf(f.local(9, date = date)), f.plan().upcoming.map { it.fireAtMillis }, what)
+                        f.clock.set(f.local(9, 5, date))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aSnoozePastMidnightDoesntShiftTheNextReminderByADay() = runTest {
+        val f = fixture()
+        val a = f.tasks.create(inbox, TaskDraft("a", dueDate = day, reminder = ReminderSpec.At(f.local(9)), rrule = "FREQ=DAILY")).id
+        f.clock.set(f.local(23, 55))
+        f.reminders.snooze(a, 60)
+        val fourth = LocalDate(2026, 12, 4)
+        assertEquals(listOf(f.local(0, 55, fourth)), f.plan().upcoming.map { it.fireAtMillis })
+        f.clock.set(f.local(1, 0, fourth))
+        f.reminders.complete(a)
+        assertEquals(listOf(f.local(9, 0, fourth)), f.plan().upcoming.map { it.fireAtMillis })
+    }
+
+    @Test
+    fun anInstanceThatComesBackAfterAnUndoIsntSnoozed() = runTest {
+        val f = fixture()
+        val a = f.tasks.create(inbox, TaskDraft("a", dueDate = day, reminder = ReminderSpec.BeforeDue(0), rrule = "FREQ=DAILY")).id
+        val done = f.tasks.complete(a)
+        val next = done.nextInstanceId!!
+        f.reminders.snooze(next, 10)
+        f.tick()
+        f.history.undo(done.undo)
+        f.tick()
+        f.tasks.complete(a)
+        assertNull(f.task(next).deleted_at)
+        assertNull(f.task(next).snoozed_until)
+    }
+
+    @Test
+    fun settingMovingOrClearingTheReminderEndsTheSnooze() = runTest {
+        val f = fixture()
+        val offset = f.tasks.create(inbox, TaskDraft("offset", dueDate = day, dueTime = LocalTime(9, 0), reminder = ReminderSpec.BeforeDue(0))).id
+        val absolute = f.remind("absolute", 9)
+        f.clock.set(f.local(9))
+        suspend fun snoozed(id: String, edit: suspend () -> Any): Boolean {
+            f.reminders.snooze(id, 180)
+            f.tick()
+            edit()
+            return f.task(id).snoozed_until != null
+        }
+        // Edits that leave the reminder where it is keep the snooze.
+        assertTrue(snoozed(offset) { f.tasks.setTitle(offset, "renamed") })
+        assertTrue(snoozed(offset) { f.tasks.setDue(offset, day, LocalTime(9, 0)) })
+        assertTrue(snoozed(absolute) { f.tasks.setDue(absolute, LocalDate(2026, 12, 9), null) })
+        // Edits that move it don't.
+        assertTrue(!snoozed(offset) { f.tasks.setDue(offset, day, LocalTime(10, 0)) })
+        assertTrue(!snoozed(absolute) { f.tasks.setReminder(absolute, ReminderSpec.At(f.local(10))) })
+        assertEquals(listOf(f.local(10), f.local(10)), f.plan().upcoming.map { it.fireAtMillis })
+        assertTrue(!snoozed(absolute) { f.tasks.setReminder(absolute, null) })
+        assertTrue(!snoozed(offset) { f.tasks.setDue(offset, null, null) })
+        assertEquals(ReminderPlan.EMPTY, f.plan())
+    }
+
+    @Test
+    fun aReminderRescheduledOfflineBeatsAnEarlierSnooze() = runTest {
+        val relay = Relay()
+        val mac = fixture()
+        val phone = fixture()
+        val a = mac.remind("a", 9)
+        mac.sync(relay)
+        phone.sync(relay)
+        listOf(mac, phone).forEach { it.clock.set(it.local(9)) }
+        phone.reminders.snooze(a, 10)
+        // The Mac never saw the snooze, so it has nothing to clear.
+        mac.tick()
+        mac.tasks.setReminder(a, ReminderSpec.At(mac.local(15)))
+        for (d in listOf(mac, phone, mac)) d.sync(relay)
+        for (d in listOf(mac, phone)) assertEquals(listOf(d.local(15)), d.plan().upcoming.map { it.fireAtMillis })
     }
 
     @Test
@@ -262,7 +362,7 @@ class ReminderRepositoryTest {
         val f = fixture()
         // 25 Oct 2026, 01:25 GMT: the second 01:25 that night.
         f.clock.set(kotlin.time.Instant.parse("2026-10-25T01:25:00Z").toEpochMilliseconds())
-        val a = f.tasks.create(inbox, TaskDraft("a")).id
+        val a = f.tasks.create(inbox, TaskDraft("a", reminder = ReminderSpec.At(f.clock.nowMillis()))).id
         f.reminders.snooze(a, 10)
         assertEquals(f.clock.nowMillis() + 600_000, f.plan().upcoming.single().fireAtMillis)
     }
@@ -311,6 +411,7 @@ class ReminderRepositoryTest {
         val f = fixture()
         val done = f.remind("done", 9).also { f.tasks.complete(it) }
         val deleted = f.remind("deleted", 9).also { f.tasks.delete(it) }
+        val cleared = f.remind("cleared", 9).also { f.tasks.setReminder(it, null) }
         f.tick()
         val before = f.dump()
         val log = f.logSize()
@@ -318,6 +419,7 @@ class ReminderRepositoryTest {
             assertTrue(f.reminders.snooze(id, 10).isEmpty)
             assertNull(f.reminders.complete(id))
         }
+        assertTrue(f.reminders.snooze(cleared, 10).isEmpty)
         assertEquals(before, f.dump())
         assertEquals(log, f.logSize())
     }

@@ -80,6 +80,7 @@ internal object FieldRegistry {
         integerOrNull("completed_at")
         text("sort_key", "")
         integerOrNull("deleted_at")
+        integerOrNull("snoozed_until")
     }
 
     val tables: List<TableSpec> = listOf(list, task)

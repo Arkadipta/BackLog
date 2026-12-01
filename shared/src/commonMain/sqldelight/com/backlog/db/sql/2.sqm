@@ -1,0 +1,10 @@
+-- Schema version 2 to 3 (task 1.9b): snooze gets a field of its own (D24), so
+-- it never changes the reminder that a recurring task's next instance copies.
+
+-- UTC epoch ms, a fixed instant. Delays this task's reminder until then;
+-- NULL means not snoozed.
+ALTER TABLE task ADD COLUMN snoozed_until INTEGER;
+
+-- A new synced field: bootstrap each transport again, to fetch values that the
+-- previous version skipped (1.3). Applying them again is harmless.
+UPDATE sync_state SET pull_cursor = NULL;

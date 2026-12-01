@@ -10,7 +10,7 @@ class DatabaseSchemaTest {
     @Test
     fun driverCreatesTheCurrentVersion() {
         // Derived from the migrations: version = highest N.sqm + 1.
-        assertEquals(2, schema.version)
+        assertEquals(3, schema.version)
         assertEquals(schema.version, testDriver().userVersion())
     }
 
@@ -22,6 +22,22 @@ class DatabaseSchemaTest {
         val expected = created.rows(master, 4)
         assertTrue(expected.size > 10, "schema looks empty: $expected")
         assertEquals(expected, migrated.rows(master, 4))
+    }
+
+    @Test
+    fun version2MigratesWithItsData() {
+        val driver = emptyTestDriver()
+        schema.migrate(driver, 1, 2)
+        driver.exec("INSERT INTO task(id, title, reminder_at) VALUES ('t1', 'Call bank', 1763700000000)")
+        driver.exec("INSERT INTO sync_state(transport, pushed_seq, pull_cursor) VALUES ('cloudflare', 7, '42')")
+        schema.migrate(driver, 2, 3)
+        assertEquals(
+            listOf(listOf("Call bank", "1763700000000", null)),
+            driver.rows("SELECT title, reminder_at, snoozed_until FROM task", 3),
+        )
+        // A new synced field: pull everything again, but push from where it was.
+        assertEquals(listOf(listOf("7", null)), driver.rows("SELECT pushed_seq, pull_cursor FROM sync_state", 2))
+        driver.exec("INSERT INTO task_fts(task_fts) VALUES ('integrity-check')")
     }
 
     @Test
