@@ -63,8 +63,9 @@ Gate: the spike proves that the SQLDelight → `Flow` → SKIE → SwiftUI chain
 | 1.7 | Quick-add parser A: lists, priority, dates, times, notes, sub-tasks | 1.2 | done |
 | 1.8 | Quick-add parser B: repeats and reminders | 1.6, 1.7 | done |
 | 1.9 | Reminder planner, JSON export/import, phase gate | 1.6 | done |
+| 1.9b | Snooze without changing later reminders (D24) | 1.9 | done |
 
-Gate (spec): `commonTest` is green, including 100+ parser cases, recurrence cases across month ends and DST changes, and merge tests for every rule in the spec's Sync section. **Result (1.9, 1 Dec 2026): met.** 263 tests pass on each of jvm, macosArm64 and the Android host. Counts: 295 parser cases; 35 recurrence tests (`RecurrenceTest` 16, `RepeatRuleTest` 5, `RecurringTaskTest` 14), covering month ends and DST; 41 merge tests (`ChangeEngineTest` 11, `MergeTest` 7, `NotesConflictTest` 9, `RepairsTest` 14). 1.9's Notes map each Sync rule to its test.
+Gate (spec): `commonTest` is green, including 100+ parser cases, recurrence cases across month ends and DST changes, and merge tests for every rule in the spec's Sync section. **Result (1.9, 1 Dec 2026): met.** 263 tests pass on each of jvm, macosArm64 and the Android host (270 after 1.9b). Counts: 295 parser cases; 35 recurrence tests (`RecurrenceTest` 16, `RepeatRuleTest` 5, `RecurringTaskTest` 14), covering month ends and DST; 41 merge tests (`ChangeEngineTest` 11, `MergeTest` 7, `NotesConflictTest` 9, `RepairsTest` 14). 1.9's Notes map each Sync rule to its test.
 
 ### Phase 2: Mac app, local only ([phase-2-mac-local.md](phase-2-mac-local.md))
 

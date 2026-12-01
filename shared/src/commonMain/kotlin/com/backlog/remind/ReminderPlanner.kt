@@ -21,6 +21,7 @@ internal class ReminderRow(
     val timeZone: String?,
     val reminderAt: Long,
     val offsetMin: Long?,
+    val snoozedUntil: Long? = null,
 )
 
 /** Works out which reminders fire when (spec, Features › Reminders). Pure. */
@@ -38,7 +39,7 @@ internal object ReminderPlanner {
         val end = now + horizon.inWholeMilliseconds
         val (elapsed, ahead) = rows
             .mapNotNull { row ->
-                fireAt(row, zone)?.let { at ->
+                firesAt(row, zone)?.let { at ->
                     PlannedReminder(
                         taskId = row.taskId,
                         title = row.title,
@@ -54,7 +55,15 @@ internal object ReminderPlanner {
     }
 
     /**
-     * When the reminder fires on a device in [zone], or null for a stored value
+     * When the reminder fires next: when it's set for ([fireAt]), or later if
+     * it's snoozed (D24). A snooze only ever delays, so a reminder moved past it,
+     * even on a device that hadn't seen the snooze, rings at its new time.
+     */
+    fun firesAt(row: ReminderRow, zone: TimeZone): Long? =
+        fireAt(row, zone)?.let { maxOf(it, row.snoozedUntil ?: it) }
+
+    /**
+     * When the reminder is set for on a device in [zone], leaving snoozes aside, or null for a stored value
      * that isn't a usable time.
      *
      * - An offset counts back from the due time, or 09:00 for an all-day task,

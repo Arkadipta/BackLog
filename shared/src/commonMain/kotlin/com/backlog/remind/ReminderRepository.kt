@@ -1,14 +1,13 @@
 package com.backlog.remind
 
 import com.backlog.repo.Completion
-import com.backlog.repo.ReminderSpec
-import com.backlog.repo.Schedule
 import com.backlog.repo.Store
 import com.backlog.repo.Tables
 import com.backlog.repo.UndoSet
 import com.backlog.repo.WriteScope
 import com.backlog.repo.completeTask
 import com.backlog.repo.observe
+import com.backlog.sync.FieldEdit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -45,18 +44,18 @@ class ReminderRepository internal constructor(private val store: Store) {
             .distinctUntilChanged()
 
     /**
-     * The notification's Snooze: the reminder becomes an absolute one, [minutes]
-     * from now (D24), and syncs like any edit. The task may have been
-     * completed or deleted since the notification was shown; then this does nothing.
+     * The notification's Snooze: this task rings again [minutes] from now, on
+     * every device after a sync. The reminder itself stays as it was set, so a
+     * recurring task's next instance isn't affected (D24). The task may have
+     * been completed or deleted, or lost its reminder, since the notification
+     * was shown; then this does nothing.
      */
     @Throws(Exception::class)
     suspend fun snooze(taskId: String, minutes: Int): UndoSet {
         require(minutes > 0) { "snooze needs a positive time: $minutes" }
         return store.write {
-            val task = openTask(taskId) ?: return@write UndoSet.EMPTY
-            val schedule = Schedule.of(task)
-            schedule.setReminder(ReminderSpec.At(now + minutes * 60_000L), zone)
-            commit(schedule.edits(taskId))
+            openTask(taskId)?.reminder_at ?: return@write UndoSet.EMPTY
+            commit(listOf(FieldEdit.integer("task", taskId, "snoozed_until", now + minutes * 60_000L)))
         }
     }
 

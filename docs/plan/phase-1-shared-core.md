@@ -600,7 +600,7 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
   - `plans` emits after writes and syncs, at the daily rollover, and after `DateViewRepository.timeChanged()`. Call `timeChanged()` on wake, and on zone and clock changes. A zone change that keeps the date still re-plans. A reminder firing doesn't emit by itself.
   - Reminders on sub-tasks ring too. A fired reminder rings again if a zone change puts its wall time back in the future, which is D6 read literally.
 - **Actions.** `snooze` and `complete` do nothing (an empty `UndoSet`, null) if the task has since been completed, deleted or purged, because a notification can be stale. Both are otherwise ordinary writes with an undo.
-- **Open question: snoozing a recurring task.** D24 makes a snooze an absolute reminder and clears the offset. D7 then carries that absolute wall time to the next instance, so a daily 09:00 reminder snoozed to 09:10 rings at 09:10 from then on, and one snoozed past midnight rings a day after its due date. It's built as decided. Fixing it needs somewhere to keep the original reminder, such as a separate `snoozed_until` field, so decide before 2.6.
+- **Snoozing a recurring task** was an open question here, because D24 and D7 together moved every later reminder. You decided it on 1 Dec 2026; see D24 and 1.9b.
 - **Backup (D20 refined, D12 refined, see decisions.md).** 2.6 and 4.1 write and read the text as UTF-8; a byte order mark is accepted. `importJson` returns `Refused(NOT_A_BACKUP | NEWER_VERSION | DAMAGED)` for the UI to show, and nothing is written. `Imported(applied, skipped)` counts fields, not tasks. A frozen version 1 file in `BackupTest` guards the format: never edit it, add a version 2 sample instead.
 - **3.2:** because an import is logged, `change_log` can hold rows whose `device_id` isn't this device's. Push them as they are. `clock_skew` re-stamping (D17) must not re-stamp those under their original device id.
 - **A bug fixed on the way.** `Schedule.offsetReminder` multiplied the offset by 60,000 in a `Long`, so a nonsense synced offset could wrap round to a plausible time. It now uses a `Duration`, which saturates.
@@ -616,3 +616,22 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
   - Phase gate, each rule in the spec's Sync section: highest HLC wins and device id breaks ties, `equalWallTimesAreDecidedByDeviceId` and `HlcTest`; per-field merge, `renameOnOneDeviceAndCompleteOnTheOtherKeepsBoth`; sticky delete, `aDeleteIsStickyAndOnlyANewerRestoreBringsTheRowBack`; notes, `NotesConflictTest`; recurring ids, `twoDevicesCompletingTheSameInstanceOfflineMakeOneNextInstance`; idempotent replay, `replayingABatchTwiceEqualsApplyingItOnce`.
   - Mutation check: nine deliberate breakages (the base restart, relay logging, the exported base, the repeated hour, zone conversion, both `elapsed` rules, the zone nudge and the cap) each failed at least one new test.
   - `xcodegen generate && xcodebuild -scheme BackLog build`: BUILD SUCCEEDED. The header shows `plan(cap:)`, `plans(cap:)`, `snooze(taskId:minutes:)`, `diffFrom(previous:)`, `exportJson` and `importJson(text:)`.
+
+---
+
+### 1.9b Snooze without changing later reminders
+**Depends on:** 1.9 · **Decisions:** D24 (changed), D7
+
+**Build** `task.snoozed_until`, so that snoozing one reminder never changes a later one.
+
+**Done when** snoozing a recurring task, by minutes, repeatedly or past midnight, leaves every later instance's reminder at its own time, in both repeat modes and for offset and absolute reminders.
+
+**Notes:**
+- **Schema version 3.** `2.sqm` adds `task.snoozed_until` and sets every `sync_state.pull_cursor` to NULL, as 1.3's notes ask for a new synced field. The registry now lists 17 task fields. The next schema change is `3.sqm`. The export format stays at version 1.
+- **Where it applies.** `ReminderRepository.snooze` writes only that field, and does nothing on a task with no reminder. `ReminderPlanner.firesAt` takes the later of the reminder and the snooze. `Schedule` clears it when the reminder is set, moved or cleared, and for a next instance. This includes one that comes back after an undone completion.
+- `TaskItem` doesn't carry the snooze, so the inspector (2.3) and detail screen (4.3) show the reminder as it was set. Add it there if you want "Snoozed until 09:10".
+- **Evidence, 1 Dec 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :androidApp:assembleDebug :shared:verifySqlDelightMigration --rerun-tasks`: BUILD SUCCESSFUL. 270 tests on each of jvm, macosArm64 and the Android host, with 0 failures. `ReminderRepositoryTest` is now 22, `ReminderPlannerTest` 13 and `DatabaseSchemaTest` 6.
+  - Done when: `snoozingARecurringTaskNeverChangesLaterReminders` (both modes, offset and absolute, three snooze patterns, three later instances each) and `aSnoozePastMidnightDoesntShiftTheNextReminderByADay`. Five deliberate breakages of the snooze rules each failed a test.
+  - Migration: `DatabaseSchemaTest.version2MigratesWithItsData`. `2.sqm` also ran cleanly on a copy of the Mac app's version 2 database (`integrity_check` ok). It has not been run on the Android 12 emulator; the statements are a plain `ADD COLUMN` and an `UPDATE`.
+  - `xcodegen generate && xcodebuild -scheme BackLog build`: BUILD SUCCEEDED.

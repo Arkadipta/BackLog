@@ -98,12 +98,12 @@ class TaskRepository internal constructor(private val store: Store) {
             rank(
                 views.searchMatches(match) { local_id, id, list_id, parent_id, title, notes_md, priority, due_date,
                     due_time, time_zone, reminder_at, reminder_offset_min, rrule, repeat_from, series_id,
-                    completed_at, sort_key, updated_at, deleted_at, hits, notes_snippet ->
+                    completed_at, sort_key, updated_at, deleted_at, snoozed_until, hits, notes_snippet ->
                     SearchMatch(
                         TaskRow(
                             local_id, id, list_id, parent_id, title, notes_md, priority, due_date, due_time,
                             time_zone, reminder_at, reminder_offset_min, rrule, repeat_from, series_id,
-                            completed_at, sort_key, updated_at, deleted_at,
+                            completed_at, sort_key, updated_at, deleted_at, snoozed_until,
                         ),
                         hits,
                         notes_snippet,
@@ -171,7 +171,7 @@ class TaskRepository internal constructor(private val store: Store) {
 
     /** The edits that create top-level task [id] at the end of [listId]; only fields that differ from their defaults, plus `list_id` and `parent_id` (D14). */
     private fun WriteScope.newTask(id: String, listId: String, draft: TaskDraft): MutableList<FieldEdit> {
-        val schedule = Schedule(null, null, null, null, null)
+        val schedule = Schedule(null, null, null, null, null, null)
         schedule.setDue(draft.dueDate, draft.dueTime, zone)
         if (draft.reminder != null) schedule.setReminder(draft.reminder, zone)
         val rrule = cleanRule(draft.rrule)
@@ -499,6 +499,8 @@ private fun atMillis(date: LocalDate, time: LocalTime, zone: TimeZone): Long = L
  *   when there's neither. Once set it stays, unless the reminder itself is
  *   set again: an absolute reminder's wall time is read in [zone] (D6), so
  *   changing the zone under it would move it.
+ * - [snoozedUntil] only delays the reminder as it stands (D24), so setting,
+ *   clearing or moving the reminder ends the snooze.
  */
 internal class Schedule(
     var date: LocalDate?,
@@ -506,6 +508,7 @@ internal class Schedule(
     var reminderAt: Long?,
     var offset: Long?,
     var zone: String?,
+    var snoozedUntil: Long?,
 ) {
     fun setDue(newDate: LocalDate?, newTime: LocalTime?, current: TimeZone) {
         require(newTime == null || newDate != null) { "a due time needs a due date" }
@@ -513,6 +516,7 @@ internal class Schedule(
         time = newTime
         val minutes = offset
         if (minutes != null) {
+            val before = reminderAt
             if (newDate == null) {
                 reminderAt = null
                 offset = null
@@ -521,6 +525,7 @@ internal class Schedule(
                 reminderAt = offsetReminder(newDate, newTime, minutes, z)
                 zone = z.id
             }
+            if (reminderAt != before) snoozedUntil = null
         }
         settleZone(current)
     }
@@ -539,6 +544,7 @@ internal class Schedule(
             }
         }
         zone = current.id
+        snoozedUntil = null
     }
 
     /**
@@ -546,10 +552,12 @@ internal class Schedule(
      * offset reminder follows the due time, as in [setDue]. An absolute one
      * moves by as many days as [shiftFrom] is from [newDate], keeping its wall
      * time in the task's zone, so 08:00 stays 08:00 across a DST change. A
-     * wall time that lands in a DST gap resolves forward (D6).
+     * wall time that lands in a DST gap resolves forward (D6). A snooze stays
+     * behind with the instance it belongs to (D24).
      */
     @OptIn(ExperimentalTime::class)
     fun moveTo(newDate: LocalDate, shiftFrom: LocalDate, current: TimeZone) {
+        snoozedUntil = null
         val at = reminderAt
         if (at != null && offset == null) {
             val z = storedZone() ?: current
@@ -563,6 +571,7 @@ internal class Schedule(
     fun clearReminder(current: TimeZone) {
         reminderAt = null
         offset = null
+        snoozedUntil = null
         settleZone(current)
     }
 
@@ -572,6 +581,7 @@ internal class Schedule(
         text(id, "time_zone", zone),
         integer(id, "reminder_at", reminderAt),
         integer(id, "reminder_offset_min", offset),
+        integer(id, "snoozed_until", snoozedUntil),
     )
 
     private fun settleZone(current: TimeZone) {
@@ -590,6 +600,7 @@ internal class Schedule(
             reminderAt = task.reminder_at,
             offset = task.reminder_offset_min?.takeIf { task.reminder_at != null },
             zone = task.time_zone,
+            snoozedUntil = task.snoozed_until,
         )
 
         /**

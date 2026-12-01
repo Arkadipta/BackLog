@@ -135,6 +135,18 @@ class ReminderPlannerTest {
         assertEquals(listOf("good"), plan.upcoming.map { it.taskId })
     }
 
+    @Test
+    fun aSnoozeOnlyDelaysAndIsAFixedInstant() {
+        fun fires(snoozedUntil: String, zone: TimeZone) = Instant.fromEpochMilliseconds(
+            ReminderPlanner.firesAt(ReminderRow("t", "t", null, null, kolkata.id, wall("2026-12-03T09:00", kolkata), null, utc(snoozedUntil)), zone)!!,
+        ).toString()
+        assertEquals("2026-12-03T03:40:00Z", fires("2026-12-03T03:40:00Z", kolkata))
+        assertEquals("2026-12-03T10:00:00Z", fires("2026-12-03T10:00:00Z", london))
+        // Earlier than the reminder: it changes nothing.
+        assertEquals("2026-12-03T03:30:00Z", fires("2026-12-03T03:00:00Z", kolkata))
+        assertEquals("2026-12-03T09:00:00Z", fires("2026-12-03T03:40:00Z", london))
+    }
+
     // The window and the cap -----------------------------------------------------------------
 
     @Test
