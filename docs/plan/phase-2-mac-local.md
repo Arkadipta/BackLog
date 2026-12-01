@@ -28,7 +28,42 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac. Write d
 - `xcodebuild test` runs a small Swift Testing suite for the models.
 - The app builds from the terminal.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | Item | Location |
+  | --- | --- |
+  | `LocalData`: the open database and all six repositories | `shared/…/LocalData.kt` (public class, internal constructor) |
+  | `openLocalData(directory:)`, the Mac factory | `shared/…/LocalData.macos.kt`. Null is `Application Support/BackLog`; any other directory must exist |
+  | `AppModel` (opens the database), `ReadyModels` (owns the feature models), `AppEnvironment`, `NavigationModel`, `RootView`, `MainView` | `macApp/BackLog/App/` |
+  | `ListsModel`, `ListEditor`, `ListIcons`, `ListColor.color` | `macApp/BackLog/Lists/` |
+  | `SidebarView`, `DateViewsModel` | `macApp/BackLog/Sidebar/` |
+  | `AppSettings`, `SettingsView` | `macApp/BackLog/Settings/` |
+  | `observe(flow, for: owner)`, `KotlinSendable.swift` | `macApp/BackLog/Support/` |
+  | `TestDatabase`, `eventually`, `scratchDefaults` | `macApp/BackLogTests/` |
+
+  4.1 adds `openLocalData(context)` in `androidMain`, through `LocalData.open(driver)`, and can then delete `DatabaseStatus`; the Mac half is already gone.
+- **Models.** They live as long as the app, not the window, because the menu bar (2.6) needs them with the window closed. Each `start()`s its own observation tasks. 2.2 adds rows to `DateViewsModel`, which already forwards D10's time-change notifications to `timeChanged()`.
+- **Every list write goes through `ListsModel.write`**, which shows the error and receives the `UndoSet`. 2.4 hands it to `UndoManager` there.
+- **A Flow whose read fails crashes the app** (an uncaught Kotlin exception). The tests hit this by deleting a directory that was still being read. Don't delete or close a database while a model observes it; `LocalData` has no `close()` on purpose.
+- **`observe` is concrete on `SkieSwiftFlow`.** A generic `AsyncSequence` version gave an isolated-conformance warning in Swift 6.
+- **Reordering** shows at once and the Flow confirms it. Two moves within milliseconds can show the first order again for an instant, until the second emission arrives.
+- **Lists.**
+  - The Inbox can be renamed, recoloured, given an icon and reordered, but not deleted. The context menu, the Delete key and `ListsModel` all protect it.
+  - `list.icon` holds an SF Symbol name from `ListIcons.all` (48 symbols). **4.1: map those names to Material icons.** An unknown name shows the default symbol (`tray` for the Inbox, else `list.bullet`).
+  - Name, colour and icon are edited in one sheet, and only what changed is written.
+  - A list deleted anywhere takes the selection back to Today, and closes its editor or its confirmation.
+- **Additions to the task.** Planned has a count too. Cmd+Shift+N opens New List already; the rest of the key map is 2.4. The inspector has a toolbar button.
+- **Settings.** The keys are `dateOrder` (`dayMonth`/`monthDay`) and `defaultListId` (absent = Inbox). A deleted default list falls back to the Inbox. `AppSettings.quickAddContext(lists:literalRanges:)` builds the parser `ctx`; 2.5 and 2.6 should use it, and pass `defaultList(in:)?.id` as `fallbackListId`.
+- **The main window is a single `Window` scene**, so closing it quits the app for now. 2.6 changes that.
+- **Test target.** It's hosted in the app. `AppEnvironment` keeps the host off the database. The first version linked a second copy of BackLogCore into the test bundle; CLAUDE.md has the fix. Release builds don't use `-force_load`.
+- **Evidence, 1 Dec 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :androidApp:assembleDebug :shared:verifySqlDelightMigration`: BUILD SUCCESSFUL. 270 tests on jvm and the Android host, and 272 on macosArm64 (`LocalDataTest` 2 is Mac only), with 0 failures.
+  - `xcodebuild … test`: TEST SUCCEEDED, 19 Swift Testing tests (`ListsModelTests` 12, `AppSettingsTests` 3, `DateViewsModelTests` 1, `AppModelTests` 3).
+  - `xcodebuild -scheme BackLog build`: BUILD SUCCEEDED in Debug and Release.
+  - Lists and their order survive a relaunch: `movedListsKeepTheirOrderAfterARelaunch` (a second connection to the same file) and `LocalDataTest.aFileDatabaseIsSeededOnceAndKeepsItsListsWhenReopened`. In the real app, with the scratch profile, four lists were created and one moved to the top through the models; the order was the same after each of several quits and relaunches.
+  - Screenshots of the real app: the sidebar with icons, colours and counts; the editor for a new and an existing list; the delete confirmation; the inspector; and Settings. The editor was also checked in light mode.
+  - **Not exercised by hand:** real mouse input (dragging a row, the context menu, clicking swatches and icons). Accessibility was off for Rex Server, so a temporary hook called the models instead. Check these the first time you use the app.
 
 ---
 

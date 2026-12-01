@@ -46,6 +46,7 @@ The shared module uses AGP 9's Android-KMP library plugin (`com.android.kotlin.m
 | Android debug APK | `./gradlew :androidApp:assembleDebug` (APK in `androidApp/build/outputs/apk/debug/`) |
 | Install on a running emulator or device | `./gradlew :androidApp:installDebug` |
 | Mac app | `cd macApp && xcodegen generate && xcodebuild -scheme BackLog build` (app in `~/Library/Developer/Xcode/DerivedData/BackLog-*/Build/Products/Debug/`) |
+| Mac app tests | `cd macApp && xcodegen generate && xcodebuild -scheme BackLog -destination 'platform=macOS,arch=arm64' test` |
 | Worker | Added in task 3.1: `cd worker && npx wrangler …` |
 
 Use the `BackLog_API_36` AVD (8 GB data partition), made in 0.2. `Medium_Phone_API_36` is full and can't install the APK. Start it with `~/Library/Android/sdk/emulator/emulator -avd BackLog_API_36 -no-audio`. `-no-audio` stops macOS asking for microphone access, a prompt that can hang the emulator's boot.
@@ -69,6 +70,8 @@ During macOS linking, Kotlin/Native prints many `warning: could not open …/std
 - The app links SQLite itself (`OTHER_LDFLAGS: -framework BackLogCore -lsqlite3`). It needs `DEAD_CODE_STRIPPING: YES`, because sqliter references `sqlite3_load_extension`, which the macOS SDK doesn't export. Without stripping, the link fails with undefined symbols.
 - `ARCHS` is `arm64` only, because the framework is built for macosArm64 only.
 - Signing uses the Personal Team `8WUD8HUYH5` with automatic signing. The Mac Development certificate was created in 0.2. If it's ever missing, build once with `-allowProvisioningUpdates`.
-- Swift 6 language mode. Kotlin classes are non-`Sendable` in Swift, so every thread-safe shared type that Swift calls `async` methods on needs a line in `macApp/BackLog/KotlinSendable.swift`.
+- Swift 6 language mode. Kotlin classes are non-`Sendable` in Swift, so every thread-safe shared type that Swift calls `async` methods on needs a line in `macApp/BackLog/Support/KotlinSendable.swift`.
+- `BackLogTests` is hosted in the app and must not link its own BackLogCore, or there'd be two Kotlin runtimes. `-disable-autolink-framework BackLogCore` stops that, and in Debug the app `-force_load`s the framework so tests can call shared API the app doesn't use yet.
 - The sandboxed app keeps its database at `~/Library/Containers/com.backlog.app/Data/Library/Application Support/BackLog/backlog.db`.
-- For UI checks from the terminal, drive the app with `osascript` and System Events. Rex Server has Automation and Accessibility access. Focus a SwiftUI text field with `set focused of … to true`, because `click` doesn't focus it.
+- Run UI checks in a scratch profile, so they never touch real tasks: `open -n --env BACKLOG_PROFILE=uitest <BackLog.app>` (Debug builds only) uses `Application Support/BackLog-uitest` and its own UserDefaults. Delete both afterwards.
+- For UI checks from the terminal, drive the app with `osascript` and System Events. Rex Server needs Automation and Accessibility access; on 1 Dec 2026 Accessibility was off (`osascript -e 'tell application "System Events" to get UI elements enabled'` printed `false`). Window screenshots with `screencapture -l<window id>` work without it. Focus a SwiftUI text field with `set focused of … to true`, because `click` doesn't focus it.
