@@ -104,3 +104,11 @@ SELECT
 FROM task_fts
 JOIN task ON task.local_id = task_fts.docid
 WHERE task_fts MATCH :query AND task.deleted_at IS NULL;
+
+-- Open tasks and sub-tasks with a reminder, for the reminder planner (1.9).
+-- When each one fires depends on the device's zone (D6), so the planner, not
+-- this query, picks the window.
+openReminders:
+SELECT id, title, due_date, due_time, time_zone, reminder_at, reminder_offset_min
+FROM task
+WHERE reminder_at IS NOT NULL AND completed_at IS NULL AND deleted_at IS NULL;

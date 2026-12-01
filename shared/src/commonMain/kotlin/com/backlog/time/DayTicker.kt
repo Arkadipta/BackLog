@@ -2,6 +2,7 @@ package com.backlog.time
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -38,9 +39,12 @@ internal class DayTicker(
     private val firstDayOfWeek: () -> DayOfWeek,
     private val recheck: Duration = 5.minutes,
 ) {
-    private val nudges = MutableStateFlow(0L)
+    private val _nudges = MutableStateFlow(0L)
 
-    fun nudge() = nudges.update { it + 1 }
+    /** Changes on every [nudge], even one that finds the same [Day]. The value means nothing. */
+    val nudges: StateFlow<Long> = _nudges
+
+    fun nudge() = _nudges.update { it + 1 }
 
     @OptIn(ExperimentalTime::class)
     val days: Flow<Day> = flow {

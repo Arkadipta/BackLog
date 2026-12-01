@@ -77,9 +77,11 @@ internal class ChangeEngine(
      *   a state that's only half delivered.
      *
      * Notes merges and repairs are local edits, so they're logged and pushed.
-     * Remote changes themselves are not logged.
+     * Remote changes themselves are not logged, unless [relay] is set: an
+     * imported file (D20) didn't come from a transport, so what it adds still
+     * has to be pushed. Those are logged with their own stamps.
      */
-    fun applyRemote(changes: List<Change>, repair: Boolean = true): ApplyResult = inTransaction { touched ->
+    fun applyRemote(changes: List<Change>, repair: Boolean = true, relay: Boolean = false): ApplyResult = inTransaction { touched ->
         for (c in changes) hlc.receive(c.hlc)
 
         var applied = 0
@@ -107,6 +109,7 @@ internal class ChangeEngine(
             }
             setField(spec, c.rowId, spec.coerce(c.value))
             sync.setClock(c.tbl, c.rowId, c.field, c.hlc.encode())
+            if (relay) sync.appendChange(c.tbl, c.rowId, c.field, c.value, c.hlc.encode(), c.deviceId, c.baseHlc?.encode())
             touched += c.tbl
             applied++
         }
@@ -133,7 +136,8 @@ internal class ChangeEngine(
      * edit just before it. That happens when a remote value landed in
      * between, such as a D13 merge, whose base is the winner it merged; using
      * the first edit's base there would make the other device see a conflict
-     * with text it already has.
+     * with text it already has. A run is one device's edits, so it also
+     * restarts after an imported change ([applyRemote]'s `relay`).
      */
     fun pending(afterSeq: Long): Outgoing {
         val rows = sync.changesAfter(afterSeq).executeAsList()
@@ -147,7 +151,7 @@ internal class ChangeEngine(
             if (run == null) {
                 runs[key] = Run(change, r.seq, change.baseHlc)
             } else {
-                if (change.baseHlc != run.last.hlc) run.base = change.baseHlc
+                if (change.baseHlc != run.last.hlc || change.deviceId != run.last.deviceId) run.base = change.baseHlc
                 run.last = change
                 run.lastSeq = r.seq
             }
@@ -173,25 +177,51 @@ internal class ChangeEngine(
             } else {
                 emptyMap()
             }
-            val sql = "SELECT id, ${table.fields.joinToString { it.name }} FROM ${table.name} ORDER BY id"
-            val rows = driver.executeQuery(null, sql, { cursor ->
-                val out = mutableListOf<String>()
-                while (cursor.next().value) {
-                    val id = cursor.getString(0)!!
-                    val fields = table.fields.mapIndexed { i, spec ->
-                        val value = cursor.read(i + 1, spec.type).toJson()
-                        if (withClocks) {
-                            "${spec.name}=$value@${clocks[id to spec.name] ?: Hlc.ZERO.encode()}"
-                        } else {
-                            "${spec.name}=$value"
-                        }
+            for ((id, values) in readRows(table)) {
+                val fields = table.fields.zip(values) { spec, value ->
+                    if (withClocks) {
+                        "${spec.name}=${value.toJson()}@${clocks[id to spec.name] ?: Hlc.ZERO.encode()}"
+                    } else {
+                        "${spec.name}=${value.toJson()}"
                     }
-                    out += "${table.name} $id ${fields.joinToString(" ")}"
                 }
-                QueryResult.Value(out)
-            }, 0).value
-            rows.forEach { appendLine(it) }
+                appendLine("${table.name} $id ${fields.joinToString(" ")}")
+            }
         }
+    }
+
+    /**
+     * Every row of the user tables as the changes that would rebuild it,
+     * tombstones included, ordered by table, id and field (D20's export).
+     * Fields that were never written are left out, since a row starts out with
+     * their defaults. A notes change carries its `base_hlc` when this device
+     * still has it in `change_log`, so importing it doesn't look like a
+     * conflict (D13) to a device whose text it was based on.
+     */
+    fun snapshot(): List<Change> {
+        val bases = pending(0).changes.filter { it.baseHlc != null }.associateBy { Triple(it.tbl, it.rowId, it.field) }
+        return FieldRegistry.tables.flatMap { table ->
+            val clocks = sync.clocksOfTable(table.name).executeAsList().associate { (it.row_id to it.field_) to it.hlc }
+            readRows(table).flatMap { (id, values) ->
+                table.fields.zip(values).mapNotNull { (spec, value) ->
+                    val stamp = clocks[id to spec.name]?.let(Hlc::decodeOrNull) ?: return@mapNotNull null
+                    val base = bases[Triple(table.name, id, spec.name)]?.takeIf { it.hlc == stamp }?.baseHlc
+                    Change(table.name, id, spec.name, value.toJson(), stamp, base)
+                }
+            }
+        }
+    }
+
+    /** Every row of [table] by id, with its synced fields' values in registry order. */
+    private fun readRows(table: TableSpec): List<Pair<String, List<FieldValue>>> {
+        val sql = "SELECT id, ${table.fields.joinToString { it.name }} FROM ${table.name} ORDER BY id"
+        return driver.executeQuery(null, sql, { cursor ->
+            val out = mutableListOf<Pair<String, List<FieldValue>>>()
+            while (cursor.next().value) {
+                out += cursor.getString(0)!! to table.fields.mapIndexed { i, spec -> cursor.read(i + 1, spec.type) }
+            }
+            QueryResult.Value(out)
+        }, 0).value
     }
 
     // Internals; every function below expects to run inside a transaction. ---

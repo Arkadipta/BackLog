@@ -17,11 +17,11 @@ import com.backlog.parse.ParseResult
 import com.backlog.parse.QuickAddReminder
 import com.backlog.sync.FieldEdit
 import com.backlog.sync.FieldValue
+import com.backlog.time.timeZoneOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import com.backlog.recur.RepeatRule
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.IllegalTimeZoneException
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
@@ -30,6 +30,7 @@ import kotlinx.datetime.daysUntil
 import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import com.backlog.db.sql.Task as TaskRow
@@ -303,18 +304,7 @@ class TaskRepository internal constructor(private val store: Store) {
      */
     @Throws(Exception::class)
     suspend fun complete(taskId: String, includeSubtasks: Boolean = false): Completion = store.write {
-        val task = liveTask(taskId)
-        val edits = mutableListOf<FieldEdit>()
-        val next = if (task.completed_at == null) {
-            edits += integer(taskId, "completed_at", now)
-            nextInstance(task)
-        } else {
-            null
-        }
-        val open = q.liveChildren(taskId).executeAsList().filter { it.completed_at == null }.map { it.id }
-        if (includeSubtasks) open.forEach { edits += integer(it, "completed_at", now) }
-        if (next != null) edits += next.edits
-        Completion(commit(edits), if (includeSubtasks) emptyList() else open, next?.id)
+        completeTask(liveTask(taskId), includeSubtasks)
     }
 
     /** Marks the task open again. Its sub-tasks are left alone. */
@@ -477,6 +467,21 @@ class TaskRepository internal constructor(private val store: Store) {
         rrule?.trim()?.takeIf { it.isNotEmpty() }?.let { RepeatRule.parse(it).toRRule() }
 }
 
+/** [TaskRepository.complete], inside a write; the reminder's Complete action shares it (1.9). */
+internal fun WriteScope.completeTask(task: TaskRow, includeSubtasks: Boolean): Completion {
+    val edits = mutableListOf<FieldEdit>()
+    val next = if (task.completed_at == null) {
+        edits += integer(task.id, "completed_at", now)
+        nextInstance(task)
+    } else {
+        null
+    }
+    val open = q.liveChildren(task.id).executeAsList().filter { it.completed_at == null }.map { it.id }
+    if (includeSubtasks) open.forEach { edits += integer(it, "completed_at", now) }
+    if (next != null) edits += next.edits
+    return Completion(commit(edits), if (includeSubtasks) emptyList() else open, next?.id)
+}
+
 private fun text(id: String, field: String, value: String?) = FieldEdit.text("task", id, field, value)
 
 private fun integer(id: String, field: String, value: Long?) = FieldEdit.integer("task", id, field, value)
@@ -573,13 +578,7 @@ internal class Schedule(
         zone = if (time != null || reminderAt != null) zone ?: current.id else null
     }
 
-    private fun storedZone(): TimeZone? = zone?.let {
-        try {
-            TimeZone.of(it)
-        } catch (_: IllegalTimeZoneException) {
-            null
-        }
-    }
+    private fun storedZone(): TimeZone? = zone?.let(::timeZoneOrNull)
 
     companion object {
         /** The reminder time for an all-day task (spec, Quick-add rules). */
@@ -593,9 +592,13 @@ internal class Schedule(
             zone = task.time_zone,
         )
 
-        /** A time in a DST gap resolves forward, kotlinx-datetime's default (D6). */
+        /**
+         * A time in a DST gap resolves forward, kotlinx-datetime's default (D6).
+         * [minutes] can be any synced value, so it's a Duration, which saturates
+         * instead of wrapping round to some other time.
+         */
         @OptIn(ExperimentalTime::class)
         fun offsetReminder(date: LocalDate, time: LocalTime?, minutes: Long, zone: TimeZone): Long =
-            LocalDateTime(date, time ?: ALL_DAY_REMINDER).toInstant(zone).toEpochMilliseconds() - minutes * 60_000
+            (LocalDateTime(date, time ?: ALL_DAY_REMINDER).toInstant(zone) - minutes.minutes).toEpochMilliseconds()
     }
 }
