@@ -2,11 +2,18 @@ import AppKit
 import BackLogCore
 import Observation
 
-/// Today and Planned. So far only the sidebar's counts; 2.2 adds the rows.
+/// Today, Planned, and the date they're computed for. The shared core moves
+/// all three at midnight (D10).
 @MainActor @Observable
 final class DateViewsModel {
-    private(set) var todayCount = 0
-    private(set) var plannedCount = 0
+    private(set) var today: [DueSection] = []
+    private(set) var planned: [DueSection] = []
+    /// Nil until the first emission, a moment after `start()`.
+    private(set) var currentDate: Kotlinx_datetimeLocalDate?
+
+    /// Derived, so a badge always matches its view.
+    var todayCount: Int { today.reduce(0) { $0 + $1.tasks.count } }
+    var plannedCount: Int { planned.reduce(0) { $0 + $1.tasks.count } }
 
     private let repository: DateViewRepository
     private var observations: [Task<Void, Never>] = []
@@ -19,8 +26,9 @@ final class DateViewsModel {
     func start() {
         guard observations.isEmpty else { return }
         observations = [
-            observe(repository.todayCount(), for: self) { $0.todayCount = $1.intValue },
-            observe(repository.planned(), for: self) { $0.plannedCount = $1.reduce(0) { $0 + $1.tasks.count } },
+            observe(repository.currentDate, for: self) { $0.currentDate = $1 },
+            observe(repository.today(), for: self) { $0.today = $1 },
+            observe(repository.planned(), for: self) { $0.planned = $1 },
         ]
         forwardTimeChanges()
     }

@@ -61,6 +61,54 @@ struct DateViewsModelTests {
         try await eventually { model.todayCount == 1 && model.plannedCount == 2 }
         model.stop()
     }
+
+    /// The shared clock crosses midnight while the models keep running.
+    @Test func midnightMovesTasksBetweenGroups() async throws {
+        // Local wall times, in whichever zone this Mac is in.
+        let calendar = Calendar(identifier: .gregorian)
+        func millis(_ day: Int, _ hour: Int, _ minute: Int) throws -> Int64 {
+            let date = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute)))
+            return Int64(date.timeIntervalSince1970 * 1000)
+        }
+        func date(_ day: Int32) -> Kotlinx_datetimeLocalDate { Kotlinx_datetimeLocalDate(year: 2026, month: 12, day: day) }
+
+        let clock = ManualClock(epochMillis: try millis(2, 23, 59))
+        let data = try await TestDatabase().open(clock: clock)
+        let model = DateViewsModel(repository: data.dates)
+        model.start()
+        let tasks = TasksModel(repository: data.tasks)
+        let inbox = try await data.tasks.createFromQuickAdd(
+            result: QuickAddParser.shared.parse(text: "Undated", ctx: AppSettings(defaults: scratchDefaults()).quickAddContext(lists: [])),
+            fallbackListId: nil
+        )
+        let listId = try #require(try await first(data.tasks.detail(taskId: inbox.id))).task.listId
+        for day: Int32 in [1, 2, 3, 4] {
+            await tasks.create(title: "\(day)", listId: listId, dueDate: date(day))
+        }
+        func titles(_ group: DueGroup, in sections: [DueSection]) -> [String] {
+            sections.first { $0.group == group }?.tasks.map(\.task.title) ?? []
+        }
+        try await eventually { model.plannedCount == 4 }
+        #expect(model.currentDate == date(2))
+        #expect(titles(.overdue, in: model.today) == ["1"])
+        #expect(titles(.today, in: model.today) == ["2"])
+        #expect(titles(.tomorrow, in: model.planned) == ["3"])
+
+        clock.set(epochMillis: try millis(3, 0, 0))
+        data.dates.timeChanged()
+        try await eventually { model.todayCount == 3 && titles(.tomorrow, in: model.planned) == ["4"] }
+        #expect(model.currentDate == date(3))
+        #expect(titles(.overdue, in: model.today) == ["1", "2"])
+        #expect(titles(.today, in: model.today) == ["3"])
+        #expect(titles(.overdue, in: model.planned) == ["1", "2"])
+        #expect(titles(.today, in: model.planned) == ["3"])
+        model.stop()
+    }
+
+    private func first(_ flow: SkieSwiftOptionalFlow<TaskDetail>) async throws -> TaskDetail? {
+        for await value in flow { return value }
+        return nil
+    }
 }
 
 @MainActor
@@ -83,6 +131,15 @@ struct AppModelTests {
         let ready = try #require(app.ready)
         try await eventually { ready.lists.lists.map(\.name) == ["Inbox"] }
         #expect(ready.navigation.selection == .today)
+    }
+
+    @Test func choosingAnotherViewDropsTheSelectedTask() {
+        let navigation = NavigationModel()
+        navigation.selectedTaskId = "task"
+        navigation.selection = .today
+        #expect(navigation.selectedTaskId == "task")
+        navigation.selection = .planned
+        #expect(navigation.selectedTaskId == nil)
     }
 
     @Test func aDatabaseThatWontOpenSaysWhyAndCanBeRetried() async throws {

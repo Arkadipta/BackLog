@@ -24,6 +24,11 @@ final class TestDatabase: Sendable {
     func open() async throws -> LocalData {
         try await openLocalData(directory: directory.path(percentEncoded: false))
     }
+
+    /// The database on a clock the test moves.
+    func open(clock: ManualClock) async throws -> LocalData {
+        try await openLocalData(directory: directory.path(percentEncoded: false), clock: clock)
+    }
 }
 
 struct TimedOut: Error {}

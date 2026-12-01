@@ -8,6 +8,8 @@ import BackLogCore
 // The open database (2.1): immutable references to the repositories below,
 // returned from the async `openLocalData` to the main actor.
 extension LocalData: @retroactive @unchecked Sendable {}
+// The tests' clock (2.2): one atomic value.
+extension ManualClock: @retroactive @unchecked Sendable {}
 
 // Repositories (1.4): every write runs under one lock in the shared core, so
 // they're safe to call from any actor. Their inputs and results are immutable.
