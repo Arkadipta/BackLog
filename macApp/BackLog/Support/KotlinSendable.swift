@@ -5,8 +5,9 @@ import BackLogCore
 // receiver or result) is a "sending risks data race" error. Declare the
 // thread-safe and immutable shared types here, one line per type.
 
-// An immutable data class, returned from an async function to the main actor.
-extension DatabaseStatus: @retroactive @unchecked Sendable {}
+// The open database (2.1): immutable references to the repositories below,
+// returned from the async `openLocalData` to the main actor.
+extension LocalData: @retroactive @unchecked Sendable {}
 
 // Repositories (1.4): every write runs under one lock in the shared core, so
 // they're safe to call from any actor. Their inputs and results are immutable.

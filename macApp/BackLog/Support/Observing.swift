@@ -1,0 +1,18 @@
+import BackLogCore
+
+/// Runs `body` for every value of a Kotlin Flow until the returned task is
+/// cancelled or `owner` goes away. It's concrete on SKIE's Flow type, because
+/// iterating a generic `AsyncSequence` on the main actor isn't data-race safe.
+@MainActor
+func observe<Owner: AnyObject & Sendable, Value>(
+    _ flow: SkieSwiftFlow<Value>,
+    for owner: Owner,
+    _ body: @escaping @MainActor (Owner, Value) -> Void
+) -> Task<Void, Never> {
+    Task { @MainActor [weak owner] in
+        for await value in flow {
+            guard let owner else { return }
+            body(owner, value)
+        }
+    }
+}

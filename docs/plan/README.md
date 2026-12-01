@@ -71,7 +71,7 @@ Gate (spec): `commonTest` is green, including 100+ parser cases, recurrence case
 
 | ID | Task | Depends on | Status |
 | --- | --- | --- | --- |
-| 2.1 | Mac app shell and lists | 1.5 | todo |
+| 2.1 | Mac app shell and lists | 1.5 | done |
 | 2.2 | Task list, sub-tasks, Today and Planned | 2.1 | todo |
 | 2.3 | Inspector, notes and search | 2.2, 1.6 | todo |
 | 2.4 | Keyboard map, command palette, undo | 2.3, 1.8 | todo |
