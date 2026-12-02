@@ -1,0 +1,372 @@
+import AppKit
+import BackLogCore
+import Foundation
+
+/// Everything the main window's keys do (spec, Main window keys). The keys,
+/// the menus and the command palette all run these, so they behave alike.
+enum Command: Hashable {
+    case newTask, newList
+    case complete, rename, addSubtask
+    case indent, outdent
+    case field(FieldKind)
+    case moveUp, moveDown
+    case delete
+    case undo, redo
+    case toggleInspector, search
+    case go(SidebarItem)
+
+    /// In the palette's order. The lists come separately.
+    static let all: [Command] = [
+        .newTask, .complete, .rename, .addSubtask, .field(.due), .field(.reminder), .field(.repeats),
+        .field(.priority), .field(.list), .indent, .outdent, .moveUp, .moveDown, .delete,
+        .undo, .redo, .newList, .search, .toggleInspector, .go(.today), .go(.planned), .go(.calendar),
+    ]
+
+    /// The keys, as the palette shows them.
+    var shortcut: String? {
+        switch self {
+        case .newTask: "N"
+        case .newList: "⇧⌘N"
+        case .complete: "Space"
+        case .rename: "↩"
+        case .addSubtask: nil
+        case .indent: "⇥"
+        case .outdent: "⇧⇥"
+        case .field(let kind): String(kind.key).uppercased()
+        case .moveUp: "⌘↑"
+        case .moveDown: "⌘↓"
+        case .delete: "⌘⌫"
+        case .undo: "⌘Z"
+        case .redo: "⇧⌘Z"
+        case .toggleInspector: "⌘I"
+        case .search: "⌘F"
+        case .go(.today): "⌘1"
+        case .go(.planned): "⌘2"
+        case .go(.calendar): "⌘3"
+        case .go: nil
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .newTask: "plus"
+        case .newList: "folder.badge.plus"
+        case .complete: "checkmark.circle"
+        case .rename: "pencil"
+        case .addSubtask: "checklist"
+        case .indent: "increase.indent"
+        case .outdent: "decrease.indent"
+        case .field(.due): "calendar"
+        case .field(.reminder): "bell"
+        case .field(.repeats): "repeat"
+        case .field(.priority): "exclamationmark"
+        case .field(.list): "tray.and.arrow.up"
+        case .moveUp: "arrow.up"
+        case .moveDown: "arrow.down"
+        case .delete: "trash"
+        case .undo: "arrow.uturn.backward"
+        case .redo: "arrow.uturn.forward"
+        case .toggleInspector: "sidebar.right"
+        case .search: "magnifyingglass"
+        case .go(.today): "sun.max"
+        case .go(.planned): "calendar.badge.clock"
+        case .go(.calendar): "calendar"
+        case .go: "list.bullet"
+        }
+    }
+}
+
+/// Why Tab didn't indent (1.4's refusals), as the notice says it.
+extension IndentRefusal {
+    var message: String {
+        switch self {
+        case .hasNotes: "A task with notes can’t be a sub-task."
+        case .hasRepeat: "A repeating task can’t be a sub-task."
+        case .hasSubtasks: "This task has sub-tasks, and a sub-task can’t have its own."
+        case .isSubtask: "It’s already a sub-task."
+        case .nothingAbove: "There’s no task above it to go under."
+        }
+    }
+}
+
+extension ReadyModels {
+    // MARK: - What's shown
+
+    /// The middle column's rows, as its list shows them: the open tasks, the
+    /// add field at the cursor and the Completed group if it's open, or
+    /// Today's and Planned's groups one after another.
+    var visibleRows: [TaskRow] {
+        switch navigation.selection {
+        case .list(let id):
+            guard taskList.contents?.list.id == id else { return [] }
+            return taskList.openRows + taskList.completedRows
+        case .today:
+            return TaskRow.rows(for: dateViews.today.flatMap(\.tasks), in: tasks)
+        case .planned:
+            return TaskRow.rows(for: dateViews.planned.flatMap(\.tasks), in: tasks)
+        case .calendar, nil:
+            return []
+        }
+    }
+
+    /// The selected task's row in the middle column. Nil while search is open.
+    var selectedRow: TaskRow? {
+        guard !search.isActive, let id = navigation.selectedTaskId else { return nil }
+        return visibleRows.first { $0.id == id && $0.item != nil }
+    }
+
+    /// What the task commands act on: the selected row, or search's selected result.
+    var currentTask: TaskItem? {
+        search.isActive ? search.selectedHit?.task : selectedRow?.item
+    }
+
+    private var isShowingList: Bool {
+        if case .list = navigation.selection { true } else { false }
+    }
+
+    // MARK: - Availability
+
+    /// What availability depends on, worked out once for a whole menu.
+    struct CommandContext {
+        let selectedRow: TaskRow?
+        let currentTask: TaskItem?
+        let isShowingList: Bool
+    }
+
+    var commandContext: CommandContext {
+        let row = selectedRow
+        return CommandContext(
+            selectedRow: row, currentTask: search.isActive ? search.selectedHit?.task : row?.item,
+            isShowingList: isShowingList
+        )
+    }
+
+    /// Whether the menu and the palette offer the command now.
+    func canPerform(_ command: Command) -> Bool {
+        canPerform(command, in: commandContext)
+    }
+
+    func canPerform(_ command: Command, in context: CommandContext) -> Bool {
+        let selectedRow = context.selectedRow
+        switch command {
+        case .newTask:
+            return !search.isActive && navigation.selection != .calendar && navigation.selection != nil
+        case .newList, .toggleInspector, .search, .go:
+            return true
+        case .complete, .delete:
+            return context.currentTask != nil
+        case .rename, .field:
+            return selectedRow != nil
+        case .addSubtask:
+            if case .task = selectedRow { return true } else { return false }
+        case .indent:
+            if case .task = selectedRow { return context.isShowingList } else { return false }
+        case .outdent:
+            if case .subtask = selectedRow { return true } else { return false }
+        case .moveUp, .moveDown:
+            return context.isShowingList && selectedRow != nil
+        case .undo:
+            return undo.manager?.canUndo == true
+        case .redo:
+            return undo.manager?.canRedo == true
+        }
+    }
+
+    /// The palette's and the menu's name for it, which can depend on the
+    /// selection ("Mark as Not Done") or the undo stack ("Undo Complete").
+    func title(of command: Command) -> String {
+        title(of: command, in: commandContext)
+    }
+
+    func title(of command: Command, in context: CommandContext) -> String {
+        switch command {
+        case .newTask: "New Task"
+        case .newList: "New List…"
+        case .complete: context.currentTask?.isCompleted == true ? "Mark as Not Done" : "Complete"
+        case .rename: "Rename"
+        case .addSubtask: "Add Sub-task"
+        case .indent: "Make Sub-task"
+        case .outdent: "Make Top-level Task"
+        case .field(.due): "Set Due Date…"
+        case .field(.reminder): "Set Reminder…"
+        case .field(.repeats): "Set Repeat…"
+        case .field(.priority): "Set Priority…"
+        case .field(.list): "Move to List…"
+        case .moveUp: "Move Up"
+        case .moveDown: "Move Down"
+        case .delete: "Delete"
+        case .undo: undo.manager?.undoMenuItemTitle ?? "Undo"
+        case .redo: undo.manager?.redoMenuItemTitle ?? "Redo"
+        case .toggleInspector: navigation.showsInspector ? "Hide Inspector" : "Show Inspector"
+        case .search: "Search Tasks…"
+        case .go(.today): "Go to Today"
+        case .go(.planned): "Go to Planned"
+        case .go(.calendar): "Go to Calendar"
+        case .go(.list(let id)): "Go to \(lists.list(id)?.name ?? "List")"
+        }
+    }
+
+    // MARK: - Running one
+
+    /// Does what the key does. One that doesn't apply here says why, or does nothing.
+    func perform(_ command: Command) {
+        switch command {
+        case .newTask: newTask()
+        case .newList: lists.startCreating()
+        case .complete: toggleComplete()
+        case .rename:
+            if let item = selectedRow?.item { tasks.renamingId = item.id }
+        case .addSubtask:
+            if case .task(let summary) = selectedRow { tasks.startAddingSubtask(to: summary.task.id) }
+        case .indent: indent()
+        case .outdent: outdent()
+        case .field(let kind): edit(kind)
+        case .moveUp: moveSelected(by: -1)
+        case .moveDown: moveSelected(by: 1)
+        case .delete: deleteCurrent()
+        case .undo: undo.manager?.undo()
+        case .redo: undo.manager?.redo()
+        case .toggleInspector: navigation.showsInspector.toggle()
+        case .search: search.begin()
+        case .go(let item):
+            search.end()
+            navigation.go(to: item)
+        }
+    }
+
+    /// N: a new task just below the selected one, or at the end with nothing
+    /// selected. A selected sub-task gets a new sub-task under its parent.
+    /// Today and Planned add at the end, due today.
+    private func newTask() {
+        guard canPerform(.newTask) else { return }
+        tasks.renamingId = nil
+        switch selectedRow {
+        case .task(let summary) where isShowingList && !summary.task.isCompleted:
+            tasks.startAdding(after: summary.task.id)
+        case .subtask(_, let parentId) where isShowingList:
+            tasks.startAddingSubtask(to: parentId)
+        default:
+            tasks.adding = .task
+        }
+    }
+
+    /// Space.
+    private func toggleComplete() {
+        guard let task = currentTask else { return }
+        if !task.isCompleted { selectNeighbourWhenGone(task.id) }
+        Task { await tasks.setCompleted(task, !task.isCompleted) }
+    }
+
+    /// Tab, in a list. Today and Planned have no "task above" to go under.
+    private func indent() {
+        guard case .task(let summary) = selectedRow else { return }
+        guard isShowingList else {
+            return navigation.show(notice: "Open the task’s list to make it a sub-task.")
+        }
+        Task {
+            if let refusal = await tasks.indent(summary.task.id) {
+                navigation.show(notice: refusal.message)
+            }
+        }
+    }
+
+    /// Shift+Tab. A top-level task stays as it is.
+    private func outdent() {
+        guard case .subtask(let item, _) = selectedRow else { return }
+        Task { await tasks.outdent(item.id) }
+    }
+
+    /// Cmd+Up and Cmd+Down: one place up or down among the task's siblings,
+    /// in its group (open or Completed) or its checklist.
+    private func moveSelected(by offset: Int) {
+        guard let row = selectedRow, let item = row.item else { return }
+        guard isShowingList else {
+            return navigation.show(notice: "Today and Planned are in due-date order.")
+        }
+        let siblings: [String]
+        switch row {
+        case .task:
+            let contents = taskList.contents
+            let group = item.isCompleted ? contents?.completed : contents?.open
+            siblings = group?.map(\.task.id) ?? []
+        case .subtask(_, let parentId):
+            siblings = tasks.checklists[parentId]?.items.map(\.id) ?? []
+        default:
+            return
+        }
+        guard let index = siblings.firstIndex(of: item.id) else { return }
+        let target = index + offset
+        guard siblings.indices.contains(target) else { return }
+        // Up goes after the one two above (or first); down goes after the next one.
+        let afterId = offset < 0 ? (target > 0 ? siblings[target - 1] : nil) : siblings[target]
+        Task { await tasks.reorder(item.id, after: afterId) }
+    }
+
+    /// Cmd+Backspace. Undo brings it back.
+    private func deleteCurrent() {
+        guard let task = currentTask else { return }
+        selectNeighbourWhenGone(task.id)
+        Task { await tasks.delete(task.id) }
+    }
+
+    /// D, R, E, P and M open a popover on the selected row.
+    private func edit(_ kind: FieldKind) {
+        guard let item = selectedRow?.item else { return }
+        if item.isSubtask {
+            let message = kind == .list
+                ? "A sub-task moves with its parent. Select the parent to move both."
+                : "A sub-task has only a title. Select its parent to set this."
+            return navigation.show(notice: message)
+        }
+        tasks.renamingId = nil
+        navigation.fieldEditor = FieldEditor(kind: kind, taskId: item.id)
+    }
+
+    /// Writes what a popover's text means.
+    func apply(_ fragment: FieldFragment, to task: TaskItem) async {
+        switch fragment {
+        case .due(let date, let time):
+            await tasks.setDue(task.id, date: date, time: time)
+        case .reminder(let choice):
+            await tasks.setReminder(task.id, choice)
+        case .repeats(let rule, let from):
+            await tasks.setRepeat(task, rule: rule, from: from, today: dateViews.currentDate)
+        case .priority(let priority):
+            await tasks.setPriority(task.id, priority)
+        case .list(let list):
+            if case .list = navigation.selection { selectNeighbourWhenGone(task.id) }
+            await tasks.move(task.id, toList: list.id)
+        }
+    }
+
+    /// What a popover's text means, for this task.
+    func parse(_ text: String, as kind: FieldKind, for task: TaskItem) -> FieldFragment.Outcome {
+        let lists = lists.lists
+        return FieldFragment.parse(
+            text, for: kind, task: task, lists: lists, context: settings.quickAddContext(lists: lists)
+        )
+    }
+
+    // MARK: - Selection
+
+    /// J and K, like Down and Up. Stops at either end.
+    func moveSelection(by offset: Int) {
+        let ids = visibleRows.compactMap { $0.item?.id }
+        guard !ids.isEmpty else { return }
+        let index = ids.firstIndex { $0 == navigation.selectedTaskId }.map { $0 + offset }
+            ?? (offset > 0 ? 0 : ids.count - 1)
+        navigation.selectedTaskId = ids[min(max(index, 0), ids.count - 1)]
+    }
+
+    /// The selection moves to the next row (or the one before) once the task
+    /// leaves the list: completed, deleted or moved. Keys can go on from there.
+    private func selectNeighbourWhenGone(_ id: String) {
+        guard !search.isActive else { return }
+        let rows = visibleRows.filter { $0.item != nil }
+        guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
+        // Not its own sub-tasks, which go with it.
+        let after = rows[(index + 1)...].first { if case .subtask(_, id) = $0 { false } else { true } }
+        let before = rows[..<index].last
+        navigation.selectionAfterRemoval = (after ?? before).map { (removed: id, next: $0.id) }
+    }
+}

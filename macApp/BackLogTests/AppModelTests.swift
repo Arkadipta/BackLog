@@ -133,6 +133,24 @@ struct AppModelTests {
         #expect(ready.navigation.selection == .today)
     }
 
+    /// The menu bar can't observe the models itself, so `MenuStore` follows them.
+    @Test func theMenuStateFollowsTheModels() async throws {
+        let app = app(directory: try TestDatabase().directory.appending(path: "new"))
+        #expect(app.menu.state.titles.isEmpty)
+        await app.open()
+        let ready = try #require(app.ready)
+        try await eventually { app.menu.state.enabled.contains(.go(.today)) }
+        try await eventually { app.menu.state.lists.count == 1 }
+        #expect(!app.menu.state.enabled.contains(.delete), "nothing is selected")
+
+        await ready.lists.create(ListDraft(name: "Work", color: .sky, icon: nil))
+        try await eventually { app.menu.state.lists.count == 2 }
+        let work = try #require(ready.lists.lists.last)
+        #expect(app.menu.state.titles[.go(.list(work.id))] == "Go to Work")
+        ready.navigation.showsInspector = true
+        try await eventually { app.menu.state.titles[.toggleInspector] == "Hide Inspector" }
+    }
+
     @Test func choosingAnotherViewDropsTheSelectedTask() {
         let navigation = NavigationModel()
         navigation.selectedTaskId = "task"

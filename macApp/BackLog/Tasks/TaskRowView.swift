@@ -19,6 +19,14 @@ struct TaskRowView: View {
             }
             .padding(.leading, Self.subtaskIndent + RowBackground.inset)
             .frame(height: 44)
+        case .addTask:
+            // N's field, just below the selected task, lined up with the checkboxes.
+            AddField(prompt: "Add a task", target: .cursor, model: models.tasks) { title in
+                guard let listId = models.taskList.contents?.list.id else { return }
+                await models.tasks.createAtCursor(title: title, listId: listId)
+            }
+            .padding(.leading, 28)
+            .frame(height: 44)
         }
     }
 
@@ -51,6 +59,25 @@ struct TaskRowView: View {
             PriorityMark(priority: item.priority)
         }
         .modifier(RowBackground(hovering: $hovering))
+        .popover(item: fieldEditor(for: item.id), arrowEdge: .bottom) { editor in
+            FieldPopover(kind: editor.kind, task: item, models: models)
+        }
+    }
+
+    /// The D/R/E/P/M popover, when it's open on this task.
+    private func fieldEditor(for id: String) -> Binding<FieldEditor?> {
+        let navigation = models.navigation
+        return Binding(
+            get: { navigation.fieldEditor?.taskId == id ? navigation.fieldEditor : nil },
+            set: { editor in
+                if editor == nil, navigation.fieldEditor?.taskId == id {
+                    navigation.fieldEditor = nil
+                    navigation.wantsListFocus = true
+                } else if let editor {
+                    navigation.fieldEditor = editor
+                }
+            }
+        )
     }
 
     private func subtask(_ item: TaskItem) -> some View {
@@ -158,6 +185,12 @@ private struct RenameField: View {
             .textFieldStyle(.plain)
             .focused($focused)
             .onAppear { focused = true }
+            // Return in the list opens this field while the list is still
+            // handling the key, and the list keeps the keyboard; ask again.
+            .task {
+                try? await Task.sleep(for: .milliseconds(50))
+                if model.renamingId == item.id { focused = true }
+            }
             .onSubmit { finish(saving: true) }
             .onExitCommand { finish(saving: false) }
             .onChange(of: focused) { _, isFocused in
