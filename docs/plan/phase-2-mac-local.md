@@ -187,7 +187,52 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac. Write d
 - A scripted walkthrough of the whole key table works with no mouse.
 - Undo and redo of complete, delete, move, indent and list delete each restore the previous state exactly.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | Item | Location |
+  | --- | --- |
+  | `UndoModel`: registers each write's `UndoSet` with the window's `UndoManager`, and applies undo and redo in order | `macApp/BackLog/Undo/UndoModel.swift` |
+  | `Command` (every keyed action, with its shortcut), and `ReadyModels.perform`, `canPerform` and `title(of:)` | `macApp/BackLog/Keys/Commands.swift` |
+  | `FieldKind` and `FieldFragment.parse`: what the D/R/E/P/M popovers accept | `macApp/BackLog/Keys/FieldFragment.swift` |
+  | `FieldPopover` | `macApp/BackLog/Keys/FieldPopover.swift` |
+  | `PaletteModel`, `PaletteView`, `FuzzyMatch` | `macApp/BackLog/Palette/` |
+  | `MenuStore`: the menu bar's titles and enabled items, kept in step with the models | `macApp/BackLog/App/MenuStore.swift` |
+  | `MainCommands`: File, View, Edit, Task and Go menus | `macApp/BackLog/App/BackLogApp.swift` |
+  | Bare-letter keys (`onKeyPress` on the task list) | `macApp/BackLog/Tasks/TaskListView.swift` |
+  | `TaskRepository.allTasks()` (shared): every live task in a live list, open first, in sidebar and list order | `shared/…/repo/TaskRepository.kt`, `View.sq` (`liveTasksInLiveLists`) |
+
+- **Undo (D15).**
+  - Every write in `TasksModel` and `ListsModel` goes through `write("Name") { … }`. The name is the menu's: New Task, New Sub-task, Rename, Complete, Mark as Not Done, Delete, Make Sub-task, Make Top-level Task, Reorder, Set Priority, Set Due Date, Set Reminder, Set Repeat, Edit Notes, Move to List, New List, Edit List, Reorder Lists, Delete List. An empty `UndoSet` (a refused indent, a no-op) registers nothing.
+  - `UndoManager` wants its opposite registered while undo runs, but the write is async. Each step therefore registers at once, holding a pending `Task` for the redo set. Steps run one after another on a `tail` task, so Cmd+Z pressed quickly three times undoes three steps in order. Each registration is its own group (with `groupingLevel == 0`), so steps registered in one run-loop turn don't merge.
+  - Completing a task with open sub-tasks waits for the answer to the offer. Accepting registers the completion and the sub-tasks as one "Complete" step (`then(earlier:)`). Declining, or dismissing the dialog, registers the completion alone.
+  - N at the cursor creates and then reorders; the two sets are joined into one "New Task".
+  - `UndoModel.manager` is the main window's `undoManager`, held weakly. **A write made with no window (2.5's panel, 2.6's notification actions) has no undo manager and isn't undoable.** Decide there whether it should be.
+- **Keys.**
+  - Bare letters (N, J, K, D, R, E, P, M), Space, Tab and Shift+Tab are handled by `onKeyPress` on the focused task `List`. They are ignored while an `NSText` is first responder, so they never steal typing. Menu items with no modifier would steal it, so these have none; the Task menu shows the letters only in its titles.
+  - Everything with Cmd is a menu item, so it shows its shortcut and greys out when it can't run. Cmd+Up, Cmd+Down and Cmd+Backspace forward to the text field (`moveToBeginningOfDocument:`, `moveToEndOfDocument:`, `deleteToBeginningOfLine:`) when one is editing.
+  - Cmd+Up and Cmd+Down reorder within the row's group: top-level tasks, or one parent's sub-tasks. Today and Planned are in date order, so they show a notice instead. So do Tab in those views and field keys on a sub-task (D10).
+  - N with an open task selected opens the add field under it, and each Return adds the next task below the last one. With a sub-task selected it adds a sub-task to the same parent. With nothing selected it opens the field at the end. If undo removes the anchor, the field moves to the end.
+  - Completing or deleting the selected task selects the next row, or else the one before.
+  - A refused indent shows `IndentRefusal.message` in a notice at the bottom of the window for 4 s.
+  - After any popover, sheet, rename or add field closes, the list takes the keyboard back (`NavigationModel.wantsListFocus`).
+- **Popovers.** The text goes through the shared quick-add parser, and only that field's token kinds are accepted; leftover words are invalid. The line under the field says what Return will do, or why it can't.
+  - D: a date, a time, or both. A time alone keeps the task's date.
+  - R: `30m` or `^30m` means before the due date; a time or a date and time is absolute. A time alone is on the due date. Without a due date, "before" is refused.
+  - E: `every mon`, `daily`, `every 2 weeks after done`. A typed date is refused ("Set the date with D").
+  - P: `high` or `!high`. M: a list's name or a fuzzy part of it.
+  - `none`, `never`, `clear`, `no` and `off` clear D, R, E and P. A list can't be cleared.
+- **Palette.** With an empty query it shows the commands that can run now and the lists (⌘4 to ⌘9 on the first six). A query matches commands, lists and up to 50 tasks by fuzzy subsequence. Matching ignores case and diacritics, and favours word starts and runs. Ties go commands, lists, open tasks, then done ones. Return on a task opens it in its list. Return on a command closes the palette, then runs the command on the selection. It reads `allTasks()` only while open.
+- **Pitfall: SwiftUI `Commands` don't follow `@Observable`.** A `Commands` body, and views inside it, aren't re-evaluated when an `@Observable` model they read changes. Menus kept their launch-time titles and enabled state; the Go menu missed lists added later. `MenuStore` is an `ObservableObject`, held with `@ObservedObject`, which works. It recomputes a `MenuState` with `withObservationTracking`.
+- **Pitfall: SwiftUI writes a menu's items only when AppKit asks its delegate**, on opening the menu. A key equivalent is matched against what the menu held when it was last opened. With no menu ever opened, Cmd+K stayed disabled from before the database opened, and Cmd+5 missed lists. `MenuStore` calls each top-level menu's `menuNeedsUpdate` after the state changes.
+- **Pitfall: Return in the list opens the rename field while the list is still handling the key**, and the list keeps the keyboard. The typed letters then reached the list as keys, and E opened the repeat popover. The rename field asks for focus again 50 ms after appearing.
+- **Evidence, 3 Dec 2026.**
+  - `xcodebuild … test`: TEST SUCCEEDED, 92 Swift Testing tests in 14 suites (37 new: `UndoTests` 11, `CommandsTests` 12, `FieldFragmentTests` and `PaletteTests` 13, and `AppModelTests.theMenuStateFollowsTheModels`). `xcodebuild -scheme BackLog build`: BUILD SUCCEEDED in Debug and Release, with no warnings.
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :androidApp:assembleDebug :shared:verifySqlDelightMigration`: BUILD SUCCESSFUL. 272 tests on jvm and the Android host, and 274 on macosArm64, with 0 failures (1 new: `ViewQueriesTest.allTasksListsLiveTasksOpenFirstInSidebarAndListOrder`).
+  - Undo restores state exactly: `UndoTests.checkUndoable` snapshots every list with its counts and every live task with every field, through a second connection to the file. It undoes and redoes twice, comparing the snapshot each time, along with the menu's action name. This covers complete (including a repeating task's next instance, and the sub-task offer as one step), delete with sub-tasks, move to another list, reorder, indent, outdent and list delete with its done and sub-tasks.
+  - **The scripted walkthrough: 53 of 53 steps passed in the real app**, on the scratch profile with no mouse. A temporary Debug-only file, now deleted, posted key events into the app's own queue. They were `CGEvent`s from key codes, turned into `NSEvent`s and posted with `NSApp.postEvent`, which needs no Accessibility permission. It covered Cmd+1/2/3 and Cmd+5; Down, J and K; N at the cursor and in typing order; Enter rename; Space with the selection moving on; Tab, Shift+Tab, and the refusal notice; D `tomorrow 5pm`, R `30m`, E `every mon`, P `high`, and an invalid P staying open; Escape; Cmd+Up and Cmd+Down; M to another list; Cmd+Backspace; Cmd+I; Cmd+K with a task and a command; Cmd+F and Escape; Cmd+Shift+N; and Cmd+Z and Cmd+Shift+Z after complete, move, delete and list delete. It checked Edit › Undo's title at each step ("Undo Complete", "Undo Move to List", "Undo Delete", "Undo Delete List"). Cmd+Backspace in a title field deleted text, not the task. Screenshots of the popover, palette, notice and add-at-cursor field were checked by eye.
+  - **Not exercised:** Option-modified keys, a non-US keyboard layout, and VoiceOver.
+
 
 ---
 
