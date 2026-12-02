@@ -1,7 +1,10 @@
 package com.backlog.recur
 
+import com.backlog.model.RepeatFrom
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 
 /** How often a rule repeats: RRULE's `FREQ`. */
 enum class Frequency(internal val token: String) {
@@ -109,6 +112,20 @@ class RepeatRule(
         if (count != null) add("COUNT=$count")
         if (until != null) add("UNTIL=" + until.toString().replace("-", ""))
     }.joinToString(";")
+
+    /**
+     * The first date on or after [start] that the rule picks: [start] itself
+     * for a plain rule, else the first date its `BYDAY` or `BYMONTHDAY` names.
+     * `INTERVAL`, `COUNT` and `UNTIL` don't matter here, because [start]
+     * becomes the first instance's date. Quick-add and the repeat menus use it
+     * to date a repeating task that has no due date, so both date it alike.
+     */
+    fun firstDateFrom(start: LocalDate): LocalDate {
+        if (isPlain) return start
+        // The days alone decide: with INTERVAL=1, the first match after the day before is the first on or after start.
+        val days = copy(interval = 1, count = null, until = null)
+        return Recurrence.next(days, start.minus(1, DateTimeUnit.DAY), RepeatFrom.DUE) ?: start
+    }
 
     /** A readable summary for the UIs, such as "Every 2 weeks on Mon, Wed". */
     fun describe(): String = Descriptions.describe(this)

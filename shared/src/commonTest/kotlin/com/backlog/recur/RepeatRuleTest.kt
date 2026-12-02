@@ -99,6 +99,25 @@ class RepeatRuleTest {
     }
 
     @Test
+    fun firstDateIsTheFirstDayTheRulePicksFromTheStart() {
+        // Wednesday 2 December 2026.
+        val start = LocalDate(2026, 12, 2)
+        val cases = listOf(
+            "FREQ=DAILY" to start,
+            "FREQ=WEEKLY;INTERVAL=3" to start,
+            "FREQ=YEARLY;COUNT=1" to start,
+            "FREQ=WEEKLY;BYDAY=WE" to start,
+            "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR" to LocalDate(2026, 12, 4),
+            "FREQ=MONTHLY;BYMONTHDAY=1" to LocalDate(2027, 1, 1),
+            "FREQ=MONTHLY;BYMONTHDAY=-1" to LocalDate(2026, 12, 31),
+            "FREQ=MONTHLY;BYDAY=-1FR;COUNT=1" to LocalDate(2026, 12, 25),
+            "FREQ=MONTHLY;BYDAY=1WE;UNTIL=20261201" to LocalDate(2026, 12, 2),
+            "FREQ=MONTHLY;BYDAY=1TU" to LocalDate(2027, 1, 5),
+        )
+        for ((text, expected) in cases) assertEquals(expected, RepeatRule.parse(text).firstDateFrom(start), text)
+    }
+
+    @Test
     fun suggestionsFollowTheDueDate() {
         // Wednesday 25 November 2026: the 4th Wednesday, and also the last.
         assertEquals(

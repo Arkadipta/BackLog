@@ -4,14 +4,12 @@ import com.backlog.model.Priority
 import com.backlog.model.RepeatFrom
 import com.backlog.model.TextSpan
 import com.backlog.recur.Frequency
-import com.backlog.recur.Recurrence
 import com.backlog.recur.RepeatRule
 import com.backlog.recur.WeekdayRule
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.isoDayNumber
-import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.ExperimentalTime
@@ -199,10 +197,7 @@ internal class Parse(private val text: String, private val ctx: QuickAddContext)
      */
     private fun firstOccurrence(piece: RepeatPiece, time: LocalTime?, env: Env): LocalDate {
         val start = if (time != null && time <= env.now) env.today.plus(1, DateTimeUnit.DAY) else env.today
-        if (piece.rule.isPlain) return start
-        // The days alone decide: with INTERVAL=1, the first match after the day before is the first on or after start.
-        val days = piece.rule.copy(interval = 1)
-        return Recurrence.next(days, start.minus(1, DateTimeUnit.DAY), RepeatFrom.DUE) ?: start
+        return piece.rule.firstDateFrom(start)
     }
 
     /**
