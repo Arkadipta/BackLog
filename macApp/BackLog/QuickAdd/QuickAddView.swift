@@ -1,0 +1,214 @@
+import AppKit
+import SwiftUI
+
+/// The quick-add panel's content: the field, its chips, a status line and the
+/// keys (spec, Quick-add panel keys).
+struct QuickAddView: View {
+    let model: QuickAddModel
+    let onKey: (QuickAddKey) -> Void
+    @State private var fieldHeight = QuickAddField.lineHeight
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let width: CGFloat = 640
+    /// Room around the card for its shadow.
+    static let margin: CGFloat = 28
+
+    var body: some View {
+        let chips = model.chips
+        VStack(alignment: .leading, spacing: 12) {
+            // The field has no baseline SwiftUI can see, so both align at the
+            // top, the icon centred on the first line.
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 20))
+                    .foregroundStyle(.tint)
+                    .frame(height: QuickAddField.lineHeight)
+                    .accessibilityHidden(true)
+                QuickAddField(
+                    text: model.text,
+                    chips: chips,
+                    height: $fieldHeight,
+                    onChange: { text, edit in model.update(text: text, edit: edit) },
+                    onKey: onKey,
+                    onBackspace: { model.revertChip(endingAt: $0) }
+                )
+                .frame(height: fieldHeight)
+                .overlay(alignment: .topLeading) {
+                    if model.text.isEmpty {
+                        Text("Call bank tomorrow 5pm !high @finance")
+                            .font(.system(size: 20))
+                            .foregroundStyle(.tertiary)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            if !chips.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(chips) { chip in
+                        ChipView(chip: chip)
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                    }
+                }
+                .padding(.leading, 30)
+                .animation(chipAnimation, value: chips.map(\.id))
+            }
+            StatusLine(model: model, onKey: onKey)
+                .padding(.leading, 30)
+            Divider()
+            KeyHints()
+        }
+        .padding(16)
+        .frame(width: Self.width)
+        .background {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.background.opacity(0.35))
+                .background(VisualEffect().clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.separator)
+        }
+        .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
+        .padding(Self.margin)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Chips pop in on a spring as tokens are recognised; a fade with Reduce Motion.
+    private var chipAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.62)
+    }
+}
+
+private struct ChipView: View {
+    let chip: QuickAddChip
+
+    var body: some View {
+        Label(chip.label, systemImage: chip.symbol)
+            .font(.callout)
+            .monospacedDigit()
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .foregroundStyle(chip.tint.color)
+            .background(chip.tint.color.opacity(0.14), in: .capsule)
+    }
+}
+
+/// What the last save did, why it couldn't, or the "Create list" offer.
+private struct StatusLine: View {
+    let model: QuickAddModel
+    let onKey: (QuickAddKey) -> Void
+
+    var body: some View {
+        if let name = model.unknownListName, let proposed = model.proposedListName {
+            HStack(spacing: 8) {
+                Text("No list starts with “\(name)”, so this goes to your default list.")
+                    .foregroundStyle(.secondary)
+                Button("Create “\(proposed)” ⌘L") { onKey(.createList) }
+                    .controlSize(.small)
+            }
+            .font(.callout)
+        } else if let status = model.status {
+            switch status {
+            case .added(let title, let listName):
+                Label("Added “\(title)” to \(listName)", systemImage: "checkmark.circle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.green)
+            case .problem(let message):
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+            }
+        }
+    }
+}
+
+private struct KeyHints: View {
+    var body: some View {
+        HStack(spacing: 14) {
+            hint("↩", "Add")
+            hint("⌘↩", "Add and Show")
+            hint("⌥↩", "Add Another")
+            hint("⇧↩", "New Line")
+            Spacer(minLength: 0)
+            hint("esc", "Close")
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+
+    private func hint(_ key: String, _ action: String) -> some View {
+        HStack(spacing: 4) {
+            Text(key).fontWeight(.semibold)
+            Text(action)
+        }
+    }
+}
+
+/// The panel's translucent background. It stays active when BackLog isn't,
+/// which is most of the time the panel is open.
+private struct VisualEffect: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .popover
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+/// Lays its views out in rows, wrapping when a row is full.
+struct FlowLayout: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = rows(for: subviews, width: proposal.width ?? .infinity)
+        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
+        let width = rows.map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(for: subviews, width: bounds.width) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = Self.size(of: subviews[index], width: bounds.width)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    /// Its natural size, but no wider than a row: a long chip truncates.
+    private static func size(of subview: LayoutSubview, width: CGFloat) -> CGSize {
+        subview.sizeThatFits(ProposedViewSize(width: width.isFinite ? width : nil, height: nil))
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func rows(for subviews: Subviews, width: CGFloat) -> [Row] {
+        var rows: [Row] = []
+        var row = Row()
+        for index in subviews.indices {
+            let size = Self.size(of: subviews[index], width: width)
+            let needed = row.indices.isEmpty ? size.width : row.width + spacing + size.width
+            if needed > width, !row.indices.isEmpty {
+                rows.append(row)
+                row = Row()
+            }
+            row.width = row.indices.isEmpty ? size.width : row.width + spacing + size.width
+            row.height = max(row.height, size.height)
+            row.indices.append(index)
+        }
+        if !row.indices.isEmpty { rows.append(row) }
+        return rows
+    }
+}

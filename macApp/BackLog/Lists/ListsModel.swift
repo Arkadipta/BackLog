@@ -94,13 +94,18 @@ final class ListsModel {
 
     // MARK: - Writes
 
-    /// Creates the list after the others and shows it.
-    func create(_ draft: ListDraft) async {
+    /// Creates the list after the others, and shows it unless `selecting` is
+    /// false (quick-add's "Create list"). Returns its id.
+    @discardableResult
+    func create(_ draft: ListDraft, selecting: Bool = true) async -> String? {
+        var id: String?
         await write("New List") {
             let created = try await self.repository.create(name: draft.trimmedName, color: draft.color, icon: draft.icon)
-            self.navigation.selection = .list(created.id)
+            id = created.id
+            if selecting { self.navigation.selection = .list(created.id) }
             return created.undo
         }
+        return id
     }
 
     /// Writes only what differs from the stored list.

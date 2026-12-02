@@ -126,6 +126,15 @@ final class TasksModel {
         cursorAnchor = id
     }
 
+    /// Creates the task a quick-add describes, with its sub-tasks, as one
+    /// "New Task" step. Unlike the other writes, a failure is thrown rather
+    /// than shown in the main window, because the panel shows it.
+    func createFromQuickAdd(_ result: ParseResult, fallbackListId: String?) async throws -> String {
+        let created = try await repository.createFromQuickAdd(result: result, fallbackListId: fallbackListId)
+        undo?.register(created.undo, named: "New Task")
+        return created.id
+    }
+
     func createSubtask(of id: String, title: String) async {
         let title = title.trimmed
         guard !title.isEmpty else { return }
