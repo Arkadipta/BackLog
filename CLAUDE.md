@@ -70,6 +70,7 @@ During macOS linking, Kotlin/Native prints many `warning: could not open …/std
 - The app links SQLite itself (`OTHER_LDFLAGS: -framework BackLogCore -lsqlite3`). It needs `DEAD_CODE_STRIPPING: YES`, because sqliter references `sqlite3_load_extension`, which the macOS SDK doesn't export. Without stripping, the link fails with undefined symbols.
 - `ARCHS` is `arm64` only, because the framework is built for macosArm64 only.
 - Signing uses the Personal Team `8WUD8HUYH5` with automatic signing. The Mac Development certificate was created in 0.2. If it's ever missing, build once with `-allowProvisioningUpdates`.
+- Swift packages are declared under `packages:` in `project.yml`, each with an `exactVersion`, and their dependencies are pinned the same way, because the generated `Package.resolved` is gitignored. 2.3 added MarkdownUI for the notes preview.
 - Swift 6 language mode. Kotlin classes are non-`Sendable` in Swift, so every thread-safe shared type that Swift calls `async` methods on needs a line in `macApp/BackLog/Support/KotlinSendable.swift`.
 - `BackLogTests` is hosted in the app and must not link its own BackLogCore, or there'd be two Kotlin runtimes. `-disable-autolink-framework BackLogCore` stops that, and in Debug the app `-force_load`s the framework so tests can call shared API the app doesn't use yet.
 - The sandboxed app keeps its database at `~/Library/Containers/com.backlog.app/Data/Library/Application Support/BackLog/backlog.db`.
