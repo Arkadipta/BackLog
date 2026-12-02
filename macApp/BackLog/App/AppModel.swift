@@ -1,5 +1,7 @@
+import AppKit
 import BackLogCore
 import Foundation
+import KeyboardShortcuts
 import Observation
 
 /// Opens the database once per launch and owns every feature model, so they
@@ -16,6 +18,9 @@ final class AppModel {
     let settings: AppSettings
     /// The menu bar's titles and enabled items, kept current.
     @ObservationIgnored let menu = MenuStore()
+    /// Brings the main window forward; the main window sets it once it's shown.
+    @ObservationIgnored var openMainWindow: (() -> Void)?
+    @ObservationIgnored private var quickAddPanel: QuickAddPanelController?
     private let environment: AppEnvironment
 
     init(environment: AppEnvironment = .current) {
@@ -24,7 +29,33 @@ final class AppModel {
         menu.track(self)
         if environment.opensDatabaseAtLaunch {
             Task { await open() }
+            registerHotkeys()
         }
+    }
+
+    /// The global hotkeys (spec, Mac app › Global hotkeys). The hosted tests
+    /// don't register them.
+    private func registerHotkeys() {
+        KeyboardShortcuts.onKeyDown(for: .quickAdd) { [weak self] in self?.toggleQuickAdd() }
+        KeyboardShortcuts.onKeyDown(for: .showMainWindow) { [weak self] in self?.showMainWindow() }
+    }
+
+    /// Opens the quick-add panel without activating the app, or closes it.
+    func toggleQuickAdd() {
+        guard let ready else { return }
+        if quickAddPanel == nil {
+            quickAddPanel = QuickAddPanelController(model: ready.quickAdd) { [weak self] saved in
+                self?.showMainWindow()
+                ready.open(taskId: saved.taskId, listId: saved.listId, parentId: nil)
+            }
+        }
+        quickAddPanel?.toggle()
+    }
+
+    /// Activates the app and brings the main window forward.
+    func showMainWindow() {
+        NSApp.activate()
+        openMainWindow?()
     }
 
     var ready: ReadyModels? {
@@ -62,6 +93,7 @@ final class ReadyModels {
     let inspector: InspectorModel
     let search: SearchModel
     let palette: PaletteModel
+    let quickAdd: QuickAddModel
 
     init(data: LocalData, settings: AppSettings) {
         self.settings = settings
@@ -74,6 +106,7 @@ final class ReadyModels {
         inspector = InspectorModel(repository: data.tasks, tasks: tasks)
         search = SearchModel(repository: data.tasks)
         palette = PaletteModel(repository: data.tasks)
+        quickAdd = QuickAddModel(tasks: tasks, lists: lists, settings: settings)
         lists.start()
         dateViews.start()
     }
@@ -82,13 +115,19 @@ final class ReadyModels {
     /// sub-task under its expanded parent, a completed one in the open
     /// Completed group. Search results and the palette's tasks open this way.
     func open(_ task: TaskItem, showingInspector: Bool = true) {
+        open(taskId: task.id, listId: task.listId, parentId: task.parentId, showingInspector: showingInspector)
+    }
+
+    /// The same, for a task that may not have reached the list's Flow yet,
+    /// such as one quick-add has just saved.
+    func open(taskId: String, listId: String, parentId: String?, showingInspector: Bool = true) {
         search.end()
-        navigation.selection = .list(task.listId)
-        taskList.show(task.listId)
-        if let parentId = task.parentId { tasks.expand(parentId) }
-        taskList.reveal(task.id, parentId: task.parentId)
-        navigation.selectedTaskId = task.id
-        navigation.revealTaskId = task.id
+        navigation.selection = .list(listId)
+        taskList.show(listId)
+        if let parentId { tasks.expand(parentId) }
+        taskList.reveal(taskId, parentId: parentId)
+        navigation.selectedTaskId = taskId
+        navigation.revealTaskId = taskId
         if showingInspector { navigation.showsInspector = true }
     }
 }

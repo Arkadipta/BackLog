@@ -32,9 +32,14 @@ struct DueLabel: Equatable {
 
     private static func join(_ day: String, _ time: Kotlinx_datetimeLocalTime?, _ locale: Locale) -> String {
         guard let time else { return day }
+        return "\(day) \(text(time, locale: locale))"
+    }
+
+    /// A wall time in the locale's style, such as `17:00` or `5:00 PM`.
+    static func text(_ time: Kotlinx_datetimeLocalTime, locale: Locale = .autoupdatingCurrent) -> String {
         let seconds = TimeInterval(time.hour * 3600 + time.minute * 60)
         let style = Date.FormatStyle(locale: locale, timeZone: .gmt).hour().minute()
-        return "\(day) \(Date(timeIntervalSince1970: seconds).formatted(style))"
+        return Date(timeIntervalSince1970: seconds).formatted(style)
     }
 }
 

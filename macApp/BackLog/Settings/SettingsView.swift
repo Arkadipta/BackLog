@@ -1,7 +1,8 @@
 import BackLogCore
+import KeyboardShortcuts
 import SwiftUI
 
-/// The Settings window. 2.5 adds hotkeys, 2.6 launch at login and data, 3.5 sync.
+/// The Settings window. 2.6 adds launch at login and data, 3.5 sync.
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
 
@@ -31,6 +32,11 @@ private struct GeneralSettings: View {
                     }
                 }
                 .disabled(lists.isEmpty)
+            }
+            // Global, so they work in any app (spec, Mac app › Global hotkeys).
+            Section("Keyboard shortcuts") {
+                KeyboardShortcuts.Recorder("Quick add", name: .quickAdd)
+                KeyboardShortcuts.Recorder("Show main window", name: .showMainWindow)
             }
         }
         .formStyle(.grouped)

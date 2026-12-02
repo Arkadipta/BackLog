@@ -1,0 +1,245 @@
+import AppKit
+import BackLogCore
+import SwiftUI
+
+/// What a key does in the quick-add field (spec, Quick-add panel keys).
+enum QuickAddKey: Equatable {
+    case submit(QuickAddModel.Submit)
+    /// Shift+Return: a new line, for sub-tasks (` - `) or notes.
+    case newLine
+    /// Escape or Cmd+W: close without saving.
+    case cancel
+    /// Cmd+L: take the "Create list" offer.
+    case createList
+
+    private static let returnKey: UInt16 = 36
+    private static let enterKey: UInt16 = 76
+    private static let escapeKey: UInt16 = 53
+
+    /// Nil for a key the text view handles itself.
+    static func action(keyCode: UInt16, modifiers: NSEvent.ModifierFlags, characters: String?) -> QuickAddKey? {
+        let modifiers = modifiers.intersection([.shift, .control, .option, .command])
+        switch keyCode {
+        case returnKey, enterKey:
+            if modifiers == .shift { return .newLine }
+            if modifiers == .command { return .submit(.show) }
+            if modifiers == .option { return .submit(.keepOpen) }
+            return modifiers.isEmpty ? .submit(.close) : nil
+        case escapeKey:
+            return modifiers.isEmpty ? .cancel : nil
+        default:
+            guard modifiers == .command else { return nil }
+            switch characters?.lowercased() {
+            case "w": return .cancel
+            case "l": return .createList
+            default: return nil
+            }
+        }
+    }
+}
+
+/// The multi-line field, with each recognised token coloured in place.
+/// SwiftUI's `TextField` can't colour a range or see Backspace at a
+/// particular spot, so this wraps an `NSTextView`.
+struct QuickAddField: NSViewRepresentable {
+    let text: String
+    let chips: [QuickAddChip]
+    /// The height the text needs, up to a limit; then it scrolls.
+    @Binding var height: CGFloat
+    let onChange: (String, (range: TextSpan, length: Int)?) -> Void
+    let onKey: (QuickAddKey) -> Void
+    /// Backspace at this UTF-16 offset; true if a chip took it.
+    let onBackspace: (Int) -> Bool
+
+    static let font = NSFont.systemFont(ofSize: 20)
+    static let maxLines: CGFloat = 8
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        // TextKit 1, for the layout manager's temporary attributes, which
+        // colour text without touching the text, its undo or typing attributes.
+        let textView = QuickAddTextView(usingTextLayoutManager: false)
+        textView.delegate = context.coordinator
+        textView.coordinator = context.coordinator
+        textView.font = Self.font
+        textView.textColor = .labelColor
+        textView.insertionPointColor = .controlAccentColor
+        textView.drawsBackground = false
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.allowsUndo = true
+        textView.usesFindBar = false
+        // Quick-add syntax must reach the parser as typed: smart quotes would
+        // break `@"Home admin"`, and a dash or a correction would change words.
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isAutomaticTextCompletionEnabled = false
+        textView.isAutomaticLinkDetectionEnabled = false
+        textView.isAutomaticDataDetectionEnabled = false
+        textView.isContinuousSpellCheckingEnabled = false
+        textView.isGrammarCheckingEnabled = false
+        textView.smartInsertDeleteEnabled = false
+        textView.inlinePredictionType = .no
+        if #available(macOS 15.0, *) { textView.writingToolsBehavior = .none }
+        textView.textContainerInset = .zero
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.textContainer?.widthTracksTextView = true
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        textView.setAccessibilityLabel("New task")
+        textView.string = text
+
+        let scrollView = NSScrollView()
+        scrollView.documentView = textView
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        context.coordinator.textView = textView
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.field = self
+        guard let textView = context.coordinator.textView else { return }
+        // Text set from outside: cleared after a save, or after a minute.
+        if textView.string != text, !textView.hasMarkedText() {
+            textView.string = text
+            textView.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+        }
+        context.coordinator.paint()
+        context.coordinator.fitHeight()
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        fileprivate var field: QuickAddField
+        fileprivate weak var textView: QuickAddTextView?
+        /// The edit `shouldChangeTextIn` announced, for `textDidChange`.
+        private var pendingEdit: (range: TextSpan, length: Int)?
+
+        init(_ field: QuickAddField) { self.field = field }
+
+        func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
+            pendingEdit = (
+                TextSpan(start: Int32(range.location), end: Int32(NSMaxRange(range))),
+                (replacementString as NSString?)?.length ?? 0
+            )
+            return true
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard let textView else { return }
+            let edit = pendingEdit
+            pendingEdit = nil
+            field.onChange(textView.string, edit)
+        }
+
+        func key(_ key: QuickAddKey) { field.onKey(key) }
+
+        func backspace(at offset: Int) -> Bool { field.onBackspace(offset) }
+
+        /// Colours each chip's text in the chip's colour.
+        func paint() {
+            guard let textView, let layoutManager = textView.layoutManager else { return }
+            let length = (textView.string as NSString).length
+            let all = NSRange(location: 0, length: length)
+            for key in [NSAttributedString.Key.foregroundColor, .backgroundColor, .underlineStyle, .underlineColor] {
+                layoutManager.removeTemporaryAttribute(key, forCharacterRange: all)
+            }
+            // During IME composition the ranges are about to change.
+            guard !textView.hasMarkedText() else { return }
+            for chip in field.chips {
+                let start = Int(chip.range.start), end = min(Int(chip.range.end), length)
+                guard start < end else { continue }
+                let color = NSColor(chip.tint.color)
+                var attributes: [NSAttributedString.Key: Any] = [
+                    .foregroundColor: color,
+                    .backgroundColor: color.withAlphaComponent(0.14),
+                ]
+                if chip.tint == .warning {
+                    attributes[.underlineStyle] = NSUnderlineStyle([.single, .patternDot]).rawValue
+                    attributes[.underlineColor] = color
+                }
+                layoutManager.addTemporaryAttributes(attributes, forCharacterRange: NSRange(location: start, length: end - start))
+            }
+        }
+
+        /// One line when empty, growing to `maxLines`, then scrolling.
+        func fitHeight() {
+            guard let textView, let layoutManager = textView.layoutManager, let container = textView.textContainer else { return }
+            layoutManager.ensureLayout(for: container)
+            let line = layoutManager.defaultLineHeight(for: QuickAddField.font)
+            var used = layoutManager.usedRect(for: container).height
+            // A trailing newline's empty line isn't in the used rect.
+            if textView.string.hasSuffix("\n") { used += line }
+            let height = min(max(used, line), line * QuickAddField.maxLines).rounded(.up)
+            guard abs(height - field.height) > 0.5 else { return }
+            let binding = field.$height
+            DispatchQueue.main.async { binding.wrappedValue = height }
+        }
+    }
+}
+
+/// Return, Escape and Backspace mean what the quick-add keys say, except
+/// while an input method is composing, when they're the input method's.
+final class QuickAddTextView: NSTextView {
+    weak var coordinator: QuickAddField.Coordinator?
+
+    override func keyDown(with event: NSEvent) {
+        if handle(event) { return }
+        super.keyDown(with: event)
+    }
+
+    /// Cmd+Return, Cmd+L and Cmd+W arrive as key equivalents.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self, handle(event) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private func handle(_ event: NSEvent) -> Bool {
+        guard !hasMarkedText(), let coordinator,
+              let key = QuickAddKey.action(
+                  keyCode: event.keyCode, modifiers: event.modifierFlags, characters: event.charactersIgnoringModifiers
+              )
+        else { return false }
+        if key == .newLine {
+            insertNewline(nil)
+        } else {
+            coordinator.key(key)
+        }
+        return true
+    }
+
+    override func deleteBackward(_ sender: Any?) {
+        let selection = selectedRange()
+        if selection.length == 0, !hasMarkedText(), coordinator?.backspace(at: selection.location) == true { return }
+        super.deleteBackward(sender)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.initialFirstResponder = self
+        window?.makeFirstResponder(self)
+    }
+}
+
+extension QuickAddChip.Tint {
+    var color: Color {
+        switch self {
+        case .list(let color): color.color
+        case .date: .blue
+        case .priority: .red
+        case .repeats: .purple
+        case .reminder: .pink
+        case .notes: .secondary
+        case .subtask: .teal
+        case .warning: .orange
+        }
+    }
+}

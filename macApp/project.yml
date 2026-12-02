@@ -31,6 +31,11 @@ packages:
   swift-cmark:
     url: https://github.com/swiftlang/swift-cmark
     exactVersion: 0.9.0
+  # The global hotkeys and their recorders in Settings (2.5). Carbon hotkeys,
+  # so they work in the sandbox without Accessibility. No dependencies.
+  KeyboardShortcuts:
+    url: https://github.com/sindresorhus/KeyboardShortcuts
+    exactVersion: 3.1.0
 
 targets:
   BackLog:
@@ -40,6 +45,7 @@ targets:
       - path: BackLog
     dependencies:
       - package: MarkdownUI
+      - package: KeyboardShortcuts
     entitlements:
       path: BackLog/BackLog.entitlements
       properties:
