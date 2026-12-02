@@ -64,7 +64,12 @@ final class TaskListModel {
 
     var openRows: [TaskRow] {
         guard let contents else { return [] }
-        return TaskRow.rows(for: contents.open, in: tasks)
+        let cursor = tasks.adding == .cursor ? tasks.cursorAnchor : nil
+        let rows = TaskRow.rows(for: contents.open, in: tasks, cursor: cursor)
+        // An anchor that's gone (undone, or deleted elsewhere) leaves the
+        // field at the end, where the next task then goes.
+        if cursor != nil, !rows.contains(.addTask) { return rows + [.addTask] }
+        return rows
     }
 
     var completedRows: [TaskRow] {

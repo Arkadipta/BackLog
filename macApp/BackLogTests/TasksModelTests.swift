@@ -144,7 +144,7 @@ struct TasksModelTests {
         await model.setCompleted(one, true)
         await model.setCompleted(a, true)
         let offer = try #require(model.subtaskOffer)
-        #expect(offer == .init(taskId: a.id, title: "A", openCount: 2))
+        #expect((offer.taskId, offer.title, offer.openCount) == (a.id, "A", 2))
         // Left alone unless the offer is taken.
         try await eventually { completedTitles == ["A"] }
         #expect(list.contents?.completed.first?.progress == SubtaskProgress(done: 1, total: 3))

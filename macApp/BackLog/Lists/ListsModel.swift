@@ -45,11 +45,14 @@ final class ListsModel {
 
     private let repository: ListRepository
     private let navigation: NavigationModel
+    private let undo: UndoModel?
     private var observation: Task<Void, Never>?
 
-    init(repository: ListRepository, navigation: NavigationModel) {
+    /// Without `undo`, writes can't be undone.
+    init(repository: ListRepository, navigation: NavigationModel, undo: UndoModel? = nil) {
         self.repository = repository
         self.navigation = navigation
+        self.undo = undo
     }
 
     func start() {
@@ -93,7 +96,7 @@ final class ListsModel {
 
     /// Creates the list after the others and shows it.
     func create(_ draft: ListDraft) async {
-        await write {
+        await write("New List") {
             let created = try await self.repository.create(name: draft.trimmedName, color: draft.color, icon: draft.icon)
             self.navigation.selection = .list(created.id)
             return created.undo
@@ -103,7 +106,7 @@ final class ListsModel {
     /// Writes only what differs from the stored list.
     func update(_ id: String, to draft: ListDraft) async {
         guard let list = list(id) else { return }
-        await write {
+        await write("Edit List") {
             var undo = UndoSet.companion.EMPTY
             if draft.trimmedName != list.name {
                 undo = try await self.repository.rename(listId: id, name: draft.trimmedName).then(earlier: undo)
@@ -124,7 +127,7 @@ final class ListsModel {
         guard let move = ListMove(ids: summaries.map(\.list.id), from: source, to: destination) else { return }
         let before = summaries
         summaries = move.order.compactMap { id in before.first { $0.list.id == id } }
-        let saved = await write {
+        let saved = await write("Reorder Lists") {
             try await self.repository.reorder(listId: move.id, afterListId: move.afterId)
         }
         // Nothing was written, so the Flow won't emit the old order again.
@@ -139,15 +142,16 @@ final class ListsModel {
 
     /// Deletes the list and its tasks.
     func delete(_ id: String) async {
-        await write { try await self.repository.delete(listId: id) }
+        await write("Delete List") { try await self.repository.delete(listId: id) }
     }
 
-    /// Every write goes through here, so 2.4 can hand its inverse (D15) to
-    /// `UndoManager` in one place.
+    /// Every write goes through here, and its inverse (D15) goes to Undo
+    /// under `name`.
     @discardableResult
-    private func write(_ body: () async throws -> UndoSet) async -> Bool {
+    private func write(_ name: String, _ body: () async throws -> UndoSet) async -> Bool {
         do {
-            _ = try await body()
+            let inverse = try await body()
+            undo?.register(inverse, named: name)
             return true
         } catch {
             errorMessage = error.localizedDescription

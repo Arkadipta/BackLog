@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 @main
@@ -11,31 +12,86 @@ struct BackLogApp: App {
                 .frame(minWidth: 720, minHeight: 420)
         }
         .defaultSize(width: 1080, height: 680)
-        .commands {
-            SidebarCommands()
-            CommandGroup(after: .sidebar) {
-                // In place of InspectorCommands, whose shortcut is Ctrl+Cmd+I (spec: Cmd+I).
-                Button(app.ready?.navigation.showsInspector == true ? "Hide Inspector" : "Show Inspector") {
-                    app.ready?.navigation.showsInspector.toggle()
-                }
-                .keyboardShortcut("i")
-                .disabled(app.ready == nil)
-            }
-            CommandGroup(after: .textEditing) {
-                Button("Search Tasks…") { app.ready?.search.begin() }
-                    .keyboardShortcut("f")
-                    .disabled(app.ready == nil)
-            }
-            CommandGroup(replacing: .newItem) {
-                Button("New List…") { app.ready?.lists.startCreating() }
-                    .keyboardShortcut("n", modifiers: [.command, .shift])
-                    .disabled(app.ready == nil)
-            }
-        }
+        .commands { MainCommands(app: app, store: app.menu) }
 
         Settings {
             SettingsView()
                 .environment(app)
+        }
+    }
+}
+
+/// The menu bar's commands (spec, Main window keys). Keys without Cmd (N,
+/// Space, Tab, D, R, E, P, M, J, K) are handled by the task list, since a
+/// menu key equivalent would take them from text fields too; their items
+/// are here without a key, and the palette shows every key.
+private struct MainCommands: Commands {
+    let app: AppModel
+    @ObservedObject var store: MenuStore
+
+    private var models: ReadyModels? { app.ready }
+    private var menu: MenuState { store.state }
+
+    var body: some Commands {
+        SidebarCommands()
+        CommandGroup(after: .sidebar) {
+            // In place of InspectorCommands, whose shortcut is Ctrl+Cmd+I (spec: Cmd+I).
+            item(.toggleInspector, key: "i")
+            Button("Command Palette…") { models?.navigation.showsPalette = true }
+                .keyboardShortcut("k")
+                .disabled(models == nil)
+        }
+        CommandGroup(after: .textEditing) {
+            item(.search, key: "f")
+        }
+        CommandGroup(replacing: .newItem) {
+            item(.newTask)
+            item(.newList, key: "n", modifiers: [.command, .shift])
+        }
+        CommandMenu("Task") {
+            item(.complete)
+            item(.rename)
+            item(.addSubtask)
+            Divider()
+            ForEach(FieldKind.allCases) { kind in item(.field(kind)) }
+            Divider()
+            item(.indent)
+            item(.outdent)
+            // Cmd+Up, Cmd+Down and Cmd+Backspace also edit text, so in a text
+            // field they do that instead.
+            item(.moveUp, key: .upArrow, text: #selector(NSResponder.moveToBeginningOfDocument(_:)))
+            item(.moveDown, key: .downArrow, text: #selector(NSResponder.moveToEndOfDocument(_:)))
+            Divider()
+            item(.delete, key: .delete, text: #selector(NSResponder.deleteToBeginningOfLine(_:)))
+        }
+        CommandMenu("Go") {
+            item(.go(.today), key: "1")
+            item(.go(.planned), key: "2")
+            item(.go(.calendar), key: "3")
+            if !menu.lists.isEmpty {
+                Divider()
+                ForEach(Array(menu.lists.enumerated()), id: \.offset) { index, command in
+                    item(command, key: KeyEquivalent(Character(String(index + 4))))
+                }
+            }
+        }
+    }
+
+    /// A command's menu item, enabled when it applies. With `text`, the key
+    /// sends that action instead while a text field is being edited.
+    private func item(
+        _ command: Command, key: KeyEquivalent? = nil, modifiers: EventModifiers = .command, text: Selector? = nil
+    ) -> some View {
+        let button = Button(menu.titles[command] ?? "") {
+            if let text, let editor = NSApp.keyWindow?.firstResponder as? NSText {
+                editor.doCommand(by: text)
+            } else {
+                models?.perform(command)
+            }
+        }
+        .disabled(!menu.enabled.contains(command))
+        return Group {
+            if let key { button.keyboardShortcut(key, modifiers: modifiers) } else { button }
         }
     }
 }

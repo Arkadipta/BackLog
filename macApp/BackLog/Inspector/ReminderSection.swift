@@ -129,7 +129,7 @@ struct ReminderSection: View {
     }
 
     /// "At due time", "30 minutes before", "1 day before".
-    static func offsetLabel(_ minutes: Int) -> String {
+    nonisolated static func offsetLabel(_ minutes: Int) -> String {
         guard minutes > 0 else { return "At due time" }
         let length = Duration.seconds(minutes * 60)
             .formatted(.units(allowed: [.days, .hours, .minutes], width: .wide, maximumUnitCount: 2))

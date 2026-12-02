@@ -3,9 +3,11 @@ import SwiftUI
 /// Sidebar, middle column, and inspector (spec, Mac app › Three surfaces).
 struct MainView: View {
     let models: ReadyModels
+    @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         @Bindable var navigation = models.navigation
+        @Bindable var undo = models.undo
         NavigationSplitView {
             SidebarView(models: models)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 340)
@@ -23,6 +25,14 @@ struct MainView: View {
                     }
                 }
         }
+        .sheet(isPresented: $navigation.showsPalette) { PaletteView(models: models) }
+        // Writes register their inverses with the window's undo manager (D15),
+        // so Edit › Undo names them and text fields keep their own undo.
+        .onChange(of: undoManager, initial: true) { _, manager in models.undo.manager = manager }
+        .onAppear { navigation.wantsListFocus = true }
+        .alert("Couldn’t undo that", isPresented: isPresent($undo.errorMessage), presenting: undo.errorMessage) { _ in
+            Button("OK") {}
+        } message: { Text($0) }
     }
 }
 
@@ -35,6 +45,7 @@ private struct MiddleColumn: View {
         content
             .onChange(of: models.navigation.selection) {
                 tasks.endEditing()
+                models.navigation.fieldEditor = nil
                 models.search.end()
             }
             .toolbar {
@@ -43,15 +54,19 @@ private struct MiddleColumn: View {
                         .help("Search all lists (⌘F)")
                 }
             }
+            .overlay(alignment: .bottom) { NoticeView(navigation: models.navigation) }
             .confirmationDialog(
                 "Complete the sub-tasks too?",
-                isPresented: isPresent($tasks.subtaskOffer),
+                isPresented: Binding(
+                    get: { tasks.subtaskOffer != nil },
+                    set: { if !$0 { tasks.dismissOffer() } }
+                ),
                 presenting: tasks.subtaskOffer
             ) { offer in
                 Button(offer.openCount == 1 ? "Complete Sub-task" : "Complete \(offer.openCount) Sub-tasks") {
-                    Task { await tasks.accept(offer) }
+                    tasks.respond(to: offer, completingSubtasks: true)
                 }
-                Button("Leave Open", role: .cancel) {}
+                Button("Leave Open", role: .cancel) { tasks.respond(to: offer, completingSubtasks: false) }
             } message: { offer in
                 Text(offer.openCount == 1
                     ? "“\(offer.title)” is done, but one of its sub-tasks is still open."
@@ -96,5 +111,25 @@ private struct MiddleColumn: View {
     private func placeholder(_ title: String, systemImage: String, note: String) -> some View {
         ContentUnavailableView(title, systemImage: systemImage, description: Text(note))
             .navigationTitle(title)
+    }
+}
+
+/// Why a key did nothing, for a few seconds.
+private struct NoticeView: View {
+    let navigation: NavigationModel
+
+    var body: some View {
+        if let notice = navigation.notice {
+            Text(notice)
+                .font(.callout)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: .capsule)
+                .overlay(Capsule().strokeBorder(.separator))
+                .padding(.bottom, 16)
+                .onTapGesture { navigation.clearNotice() }
+                .transition(.opacity)
+                .accessibilityAddTraits(.updatesFrequently)
+        }
     }
 }

@@ -12,21 +12,31 @@ final class TasksModel {
         let taskId: String
         let title: String
         let openCount: Int
+        /// The completion's inverse. It goes to Undo once the offer is
+        /// answered, joined with the sub-tasks' if they're completed too.
+        let undo: UndoSet
     }
 
     /// The last write's failure, shown as an alert.
     var errorMessage: String?
-    /// Shown as a question; nil when it's answered.
+    /// Shown as a question; nil once it's answered or dismissed.
     var subtaskOffer: SubtaskOffer?
+    /// The offer whose completion isn't on the undo stack yet.
+    @ObservationIgnored private var unansweredOffer: SubtaskOffer?
     /// The task or sub-task whose title is a text field.
     var renamingId: String?
     /// Where the inline add field is open.
     var adding: AddTarget?
+    /// With `adding == .cursor`, the task the next new one goes after. Each
+    /// new task becomes the next one's anchor, so they stay in typing order.
+    private(set) var cursorAnchor: String?
 
     /// What the inline add field adds.
     enum AddTarget: Hashable {
-        /// A task, in whichever list or view is showing.
+        /// A task, at the end of whichever list or view is showing.
         case task
+        /// A task, just after `cursorAnchor`: N with a task selected.
+        case cursor
         /// A sub-task of this task.
         case subtask(of: String)
         /// A sub-task of this task, from the inspector's checklist.
@@ -39,9 +49,12 @@ final class TasksModel {
     private var expansions: [String: Task<Void, Never>] = [:]
 
     private let repository: TaskRepository
+    private let undo: UndoModel?
 
-    init(repository: TaskRepository) {
+    /// Without `undo`, writes can't be undone.
+    init(repository: TaskRepository, undo: UndoModel? = nil) {
         self.repository = repository
+        self.undo = undo
     }
 
     // MARK: - Row state
@@ -69,6 +82,12 @@ final class TasksModel {
         adding = .subtask(of: id)
     }
 
+    /// Opens an add field just after the task (N, spec: "new task at the cursor").
+    func startAdding(after id: String) {
+        cursorAnchor = id
+        adding = .cursor
+    }
+
     /// Another list or view is showing, so the old one's fields close.
     func endEditing() {
         renamingId = nil
@@ -77,28 +96,47 @@ final class TasksModel {
 
     // MARK: - Writes
 
-    /// Adds the task at the end of the list. A blank title adds nothing.
-    func create(title: String, listId: String, dueDate: Kotlinx_datetimeLocalDate? = nil) async {
+    /// Adds the task at the end of the list, or just after `anchorId`. A
+    /// blank title adds nothing. Returns the new task's id.
+    @discardableResult
+    func create(
+        title: String, listId: String, dueDate: Kotlinx_datetimeLocalDate? = nil, after anchorId: String? = nil
+    ) async -> String? {
         let title = title.trimmed
-        guard !title.isEmpty else { return }
+        guard !title.isEmpty else { return nil }
         let draft = TaskDraft(
             title: title, priority: .none, dueDate: dueDate, dueTime: nil, reminder: nil, rrule: nil,
             repeatFrom: .due, notesMd: nil
         )
-        await write { try await self.repository.create(listId: listId, draft: draft).undo }
+        var id: String?
+        await write("New Task") {
+            let created = try await self.repository.create(listId: listId, draft: draft)
+            id = created.id
+            guard let anchorId else { return created.undo }
+            // The anchor may have gone since N; then the task stays at the end.
+            let placed = try? await self.repository.reorder(taskId: created.id, afterTaskId: anchorId)
+            return placed.map { $0.then(earlier: created.undo) } ?? created.undo
+        }
+        return id
+    }
+
+    /// The cursor's add field: adds after the anchor, which the new task then becomes.
+    func createAtCursor(title: String, listId: String) async {
+        guard let id = await create(title: title, listId: listId, after: cursorAnchor) else { return }
+        cursorAnchor = id
     }
 
     func createSubtask(of id: String, title: String) async {
         let title = title.trimmed
         guard !title.isEmpty else { return }
-        await write { try await self.repository.createSubtask(parentId: id, title: title).undo }
+        await write("New Sub-task") { try await self.repository.createSubtask(parentId: id, title: title).undo }
     }
 
     /// A blank title keeps the old one.
     func rename(_ task: TaskItem, to title: String) async {
         let title = title.trimmed
         guard !title.isEmpty, title != task.title else { return }
-        await write { try await self.repository.setTitle(taskId: task.id, title: title) }
+        await write("Rename") { try await self.repository.setTitle(taskId: task.id, title: title) }
     }
 
     func setCompleted(_ task: TaskItem, _ completed: Bool) async {
@@ -106,29 +144,91 @@ final class TasksModel {
     }
 
     private func complete(_ task: TaskItem) async {
-        await write {
+        await write("Complete") {
             let completion = try await self.repository.complete(taskId: task.id, includeSubtasks: false)
             let open = completion.openSubtaskIds.count
-            if open > 0 {
-                self.subtaskOffer = SubtaskOffer(taskId: task.id, title: task.title, openCount: open)
-            }
-            return completion.undo
+            guard open > 0 else { return completion.undo }
+            // Undo waits for the answer, so one step covers both writes.
+            let offer = SubtaskOffer(taskId: task.id, title: task.title, openCount: open, undo: completion.undo)
+            self.subtaskOffer = offer
+            self.unansweredOffer = offer
+            return .companion.EMPTY
         }
     }
 
     private func uncomplete(_ task: TaskItem) async {
-        await write { try await self.repository.uncomplete(taskId: task.id) }
+        await write("Mark as Not Done") { try await self.repository.uncomplete(taskId: task.id) }
     }
 
     /// Completes the offer's sub-tasks too. The task itself is already done.
+    /// One undo step covers both writes.
     func accept(_ offer: SubtaskOffer) async {
+        await completeSubtasks(of: offer, after: answer(offer))
+    }
+
+    /// The dialog's answer. It takes the offer at once, so a dismissal that
+    /// SwiftUI reports around the button's action can't answer it again.
+    func respond(to offer: SubtaskOffer, completingSubtasks: Bool) {
+        guard completingSubtasks else { return decline(offer) }
+        let completion = answer(offer)
+        Task { await completeSubtasks(of: offer, after: completion) }
+    }
+
+    private func completeSubtasks(of offer: SubtaskOffer, after completion: UndoSet) async {
+        let saved = await write("Complete") {
+            try await self.repository.complete(taskId: offer.taskId, includeSubtasks: true).undo.then(earlier: completion)
+        }
+        if !saved { undo?.register(completion, named: "Complete") }
+    }
+
+    /// Leaves the sub-tasks open: Undo then undoes the completion alone.
+    /// An offer that's already answered is left alone.
+    func decline(_ offer: SubtaskOffer) {
+        undo?.register(answer(offer), named: "Complete")
+    }
+
+    /// The dialog went away, by Escape or a button. Declines once the
+    /// button's action, if there was one, has run.
+    func dismissOffer() {
+        guard let offer = subtaskOffer else { return }
         subtaskOffer = nil
-        await write { try await self.repository.complete(taskId: offer.taskId, includeSubtasks: true).undo }
+        DispatchQueue.main.async { self.decline(offer) }
+    }
+
+    /// Closes the offer, and returns its completion's inverse if it hasn't
+    /// gone to Undo yet: the first answer gets it.
+    private func answer(_ offer: SubtaskOffer) -> UndoSet {
+        if subtaskOffer == offer { subtaskOffer = nil }
+        guard unansweredOffer == offer else { return .companion.EMPTY }
+        unansweredOffer = nil
+        return offer.undo
     }
 
     /// Deletes the task and its sub-tasks.
     func delete(_ id: String) async {
-        if await write({ try await self.repository.delete(taskId: id) }) { collapse(id) }
+        if await write("Delete", { try await self.repository.delete(taskId: id) }) { collapse(id) }
+    }
+
+    /// Tab: makes the task the last sub-task of the task above it. Returns
+    /// why it can't be, if it can't; then nothing is written.
+    func indent(_ id: String) async -> IndentRefusal? {
+        var refusal: IndentRefusal?
+        await write("Make Sub-task") {
+            switch onEnum(of: try await self.repository.indent(taskId: id)) {
+            case .indented(let indented):
+                self.expand(indented.parentId)
+                return indented.undo
+            case .refused(let refused):
+                refusal = refused.reason
+                return .companion.EMPTY
+            }
+        }
+        return refusal
+    }
+
+    /// Shift+Tab: makes the sub-task a top-level task, just below its parent.
+    func outdent(_ id: String) async {
+        await write("Make Top-level Task") { try await self.repository.outdent(taskId: id) }
     }
 
     /// Moves the sub-task to just after another, or to the top. The new order
@@ -143,19 +243,21 @@ final class TasksModel {
 
     /// `TaskListModel` shows a dragged task's new place; this writes it.
     func reorder(_ id: String, after afterId: String?) async -> Bool {
-        await write { try await self.repository.reorder(taskId: id, afterTaskId: afterId) }
+        await write("Reorder") { try await self.repository.reorder(taskId: id, afterTaskId: afterId) }
     }
 
     // MARK: - Fields (the inspector)
 
     func setPriority(_ id: String, _ priority: Priority) async {
-        await write { try await self.repository.setPriority(taskId: id, priority: priority) }
+        await write("Set Priority") { try await self.repository.setPriority(taskId: id, priority: priority) }
     }
 
     /// Sets or clears the due date; a time needs a date. An offset reminder
     /// follows (D7).
     func setDue(_ id: String, date: Kotlinx_datetimeLocalDate?, time: Kotlinx_datetimeLocalTime?) async {
-        await write { try await self.repository.setDue(taskId: id, date: date, time: date == nil ? nil : time) }
+        await write("Set Due Date") {
+            try await self.repository.setDue(taskId: id, date: date, time: date == nil ? nil : time)
+        }
     }
 
     /// How a reminder is set (D7), as a Swift value: `ReminderSpec` is a
@@ -176,7 +278,7 @@ final class TasksModel {
 
     /// Sets or clears the reminder. The device's zone is stored with it (D6).
     func setReminder(_ id: String, _ reminder: ReminderChoice?) async {
-        await write { try await self.repository.setReminder(taskId: id, reminder: reminder?.spec) }
+        await write("Set Reminder") { try await self.repository.setReminder(taskId: id, reminder: reminder?.spec) }
     }
 
     /// Sets or clears the repeat rule. A task with no due date also gets the
@@ -187,7 +289,7 @@ final class TasksModel {
     ) async {
         let id = task.id
         let firstDate = task.dueDate == nil ? today.flatMap { rule?.firstDateFrom(start: $0) } : nil
-        await write {
+        await write("Set Repeat") {
             var dated: UndoSet?
             if let firstDate { dated = try await self.repository.setDue(taskId: id, date: firstDate, time: nil) }
             let repeated = try await self.repository.setRepeat(taskId: id, rrule: rule?.toRRule(), repeatFrom: from)
@@ -197,20 +299,21 @@ final class TasksModel {
 
     /// Empty text clears the notes.
     func setNotes(_ id: String, _ notes: String) async {
-        await write { try await self.repository.setNotes(taskId: id, notesMd: notes.isEmpty ? nil : notes) }
+        await write("Edit Notes") { try await self.repository.setNotes(taskId: id, notesMd: notes.isEmpty ? nil : notes) }
     }
 
     /// Moves the task, with its sub-tasks, to the end of another list.
     func move(_ id: String, toList listId: String) async {
-        await write { try await self.repository.move(taskId: id, listId: listId) }
+        await write("Move to List") { try await self.repository.move(taskId: id, listId: listId) }
     }
 
-    /// Every task write goes through here, so 2.4 can hand its inverse (D15)
-    /// to `UndoManager` in one place.
+    /// Every task write goes through here, and its inverse (D15) goes to
+    /// Undo under `name`, the menu's "Undo Complete".
     @discardableResult
-    private func write(_ body: () async throws -> UndoSet) async -> Bool {
+    private func write(_ name: String, _ body: () async throws -> UndoSet) async -> Bool {
         do {
-            _ = try await body()
+            let inverse = try await body()
+            undo?.register(inverse, named: name)
             return true
         } catch {
             errorMessage = error.localizedDescription

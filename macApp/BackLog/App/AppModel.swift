@@ -14,11 +14,14 @@ final class AppModel {
 
     private(set) var phase: Phase = .opening
     let settings: AppSettings
+    /// The menu bar's titles and enabled items, kept current.
+    @ObservationIgnored let menu = MenuStore()
     private let environment: AppEnvironment
 
     init(environment: AppEnvironment = .current) {
         self.environment = environment
         settings = AppSettings(defaults: environment.defaults)
+        menu.track(self)
         if environment.opensDatabaseAtLaunch {
             Task { await open() }
         }
@@ -51,30 +54,34 @@ final class AppModel {
 final class ReadyModels {
     let settings: AppSettings
     let navigation: NavigationModel
+    let undo: UndoModel
     let lists: ListsModel
     let dateViews: DateViewsModel
     let tasks: TasksModel
     let taskList: TaskListModel
     let inspector: InspectorModel
     let search: SearchModel
+    let palette: PaletteModel
 
     init(data: LocalData, settings: AppSettings) {
         self.settings = settings
         navigation = NavigationModel()
-        lists = ListsModel(repository: data.lists, navigation: navigation)
+        undo = UndoModel(repository: data.undo)
+        lists = ListsModel(repository: data.lists, navigation: navigation, undo: undo)
         dateViews = DateViewsModel(repository: data.dates)
-        tasks = TasksModel(repository: data.tasks)
+        tasks = TasksModel(repository: data.tasks, undo: undo)
         taskList = TaskListModel(repository: data.tasks, tasks: tasks)
         inspector = InspectorModel(repository: data.tasks, tasks: tasks)
         search = SearchModel(repository: data.tasks)
+        palette = PaletteModel(repository: data.tasks)
         lists.start()
         dateViews.start()
     }
 
     /// Shows the task selected in its list, with the inspector open: a
     /// sub-task under its expanded parent, a completed one in the open
-    /// Completed group. Search results open this way.
-    func open(_ task: TaskItem) {
+    /// Completed group. Search results and the palette's tasks open this way.
+    func open(_ task: TaskItem, showingInspector: Bool = true) {
         search.end()
         navigation.selection = .list(task.listId)
         taskList.show(task.listId)
@@ -82,6 +89,6 @@ final class ReadyModels {
         taskList.reveal(task.id, parentId: task.parentId)
         navigation.selectedTaskId = task.id
         navigation.revealTaskId = task.id
-        navigation.showsInspector = true
+        if showingInspector { navigation.showsInspector = true }
     }
 }

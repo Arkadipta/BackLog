@@ -100,12 +100,13 @@ extension DueGroup {
     }
 }
 
-/// What every task list shares: the selection, the row menu, and renaming on
-/// double-click or Return.
+/// What every task list shares: the selection, the row menu, renaming on
+/// double-click or Return, and the main window's keys (spec, Main window keys).
 private struct TaskListContainer<Content: View>: View {
     let models: ReadyModels
     let rows: [TaskRow]
     @ViewBuilder let content: Content
+    @FocusState private var focused: Bool
 
     var body: some View {
         @Bindable var navigation = models.navigation
@@ -116,18 +117,80 @@ private struct TaskListContainer<Content: View>: View {
             }
             .listStyle(.inset)
             .environment(\.defaultMinListRowHeight, 44)
+            .focused($focused)
+            .onKeyPress(phases: .down, action: handle)
             .contextMenu(forSelectionType: String.self) { ids in
                 if let row = row(ids) { menu(for: row) }
             } primaryAction: { ids in
                 if let item = row(ids)?.item { tasks.renamingId = item.id }
             }
-            // A task opened from search scrolls into view once its row exists.
             .onChange(of: rows.map(\.id), initial: true) { _, ids in
-                guard let id = navigation.revealTaskId, ids.contains(id) else { return }
-                navigation.revealTaskId = nil
-                proxy.scrollTo(id, anchor: .center)
+                // A task opened from search scrolls into view once its row exists.
+                if let id = navigation.revealTaskId, ids.contains(id) {
+                    navigation.revealTaskId = nil
+                    proxy.scrollTo(id, anchor: .center)
+                }
+                selectNeighbourIfGone(ids)
+            }
+            // J and K, and Cmd+Up and Down, keep the selection in view.
+            .onChange(of: navigation.selectedTaskId) { _, id in
+                if let id { proxy.scrollTo(id) }
             }
         }
+        .onChange(of: navigation.wantsListFocus, initial: true) { takeFocusIfWanted() }
+        // Once a field or popover closes, the keys work on the list again.
+        .onChange(of: tasks.adding) { _, adding in if adding == nil { navigation.wantsListFocus = true } }
+        .onChange(of: tasks.renamingId) { _, id in if id == nil { navigation.wantsListFocus = true } }
+    }
+
+    private func takeFocusIfWanted() {
+        guard models.navigation.wantsListFocus else { return }
+        models.navigation.wantsListFocus = false
+        focused = true
+    }
+
+    private func selectNeighbourIfGone(_ ids: [String]) {
+        let navigation = models.navigation
+        guard let pending = navigation.selectionAfterRemoval else { return }
+        guard !ids.contains(pending.removed) else { return }
+        navigation.selectionAfterRemoval = nil
+        if navigation.selectedTaskId == pending.removed || navigation.selectedTaskId == nil, ids.contains(pending.next) {
+            navigation.selectedTaskId = pending.next
+        }
+    }
+
+    /// The keys without Cmd. Those with it are menu items, so they also work
+    /// from the inspector and show in the menu bar.
+    private func handle(_ press: KeyPress) -> KeyPress.Result {
+        // Typing in a row's title or add field is typing.
+        if NSApp.keyWindow?.firstResponder is NSText { return .ignored }
+        let modifiers = press.modifiers.intersection([.command, .control, .option])
+        // Shift+Tab arrives as a back-tab character.
+        if press.key == .tab || press.characters == "\u{19}" {
+            guard modifiers.isEmpty else { return .ignored }
+            let back = press.modifiers.contains(.shift) || press.characters == "\u{19}"
+            return run(back ? .outdent : .indent)
+        }
+        guard modifiers.isEmpty else { return .ignored }
+        if press.key == .space { return run(.complete) }
+        switch press.characters.lowercased() {
+        case "n": return run(.newTask)
+        case "j": models.moveSelection(by: 1); return .handled
+        case "k": models.moveSelection(by: -1); return .handled
+        case "d": return run(.field(.due))
+        case "r": return run(.field(.reminder))
+        case "e": return run(.field(.repeats))
+        case "p": return run(.field(.priority))
+        case "m": return run(.field(.list))
+        default: return .ignored
+        }
+    }
+
+    /// Handled even when it doesn't apply, so the letter doesn't jump the
+    /// selection to a title starting with it.
+    private func run(_ command: Command) -> KeyPress.Result {
+        models.perform(command)
+        return .handled
     }
 
     private func row(_ ids: Set<String>) -> TaskRow? {

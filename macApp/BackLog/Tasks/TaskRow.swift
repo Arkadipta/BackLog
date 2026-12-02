@@ -2,18 +2,21 @@ import BackLogCore
 import Foundation
 
 /// One row of a task list: a task, or under an expanded task its sub-tasks
-/// and the field that adds one. The list is flat, because `onMove` needs all
-/// the rows it moves among in one `ForEach`.
+/// and the field that adds one, or the field N opens after a task. The list is
+/// flat, because `onMove` needs all the rows it moves among in one `ForEach`.
 enum TaskRow: Identifiable, Equatable {
     case task(TaskSummary)
     case subtask(TaskItem, parentId: String)
     case addSubtask(parentId: String)
+    /// The add field at the cursor (`TasksModel.AddTarget.cursor`).
+    case addTask
 
     var id: String {
         switch self {
         case .task(let summary): summary.task.id
         case .subtask(let item, _): item.id
         case .addSubtask(let parentId): "add:" + parentId
+        case .addTask: "add:cursor"
         }
     }
 
@@ -22,17 +25,23 @@ enum TaskRow: Identifiable, Equatable {
         switch self {
         case .task(let summary): summary.task
         case .subtask(let item, _): item
-        case .addSubtask: nil
+        case .addSubtask, .addTask: nil
         }
     }
 
+    /// - Parameter cursor: the task after whose rows the cursor's add field
+    ///   goes, if it's open.
     @MainActor
-    static func rows(for tasks: [TaskSummary], in model: TasksModel) -> [TaskRow] {
+    static func rows(for tasks: [TaskSummary], in model: TasksModel, cursor: String? = nil) -> [TaskRow] {
         tasks.flatMap { summary -> [TaskRow] in
             let id = summary.task.id
-            guard model.isExpanded(id) else { return [.task(summary)] }
-            let items = model.checklists[id]?.items ?? []
-            return [.task(summary)] + items.map { .subtask($0, parentId: id) } + [.addSubtask(parentId: id)]
+            var rows: [TaskRow] = [.task(summary)]
+            if model.isExpanded(id) {
+                let items = model.checklists[id]?.items ?? []
+                rows += items.map { .subtask($0, parentId: id) } + [.addSubtask(parentId: id)]
+            }
+            if id == cursor { rows.append(.addTask) }
+            return rows
         }
     }
 }
@@ -64,7 +73,7 @@ enum RowMove: Equatable {
                   })
             else { return nil }
             self = .subtask(move, parentId: parentId)
-        case .addSubtask:
+        case .addSubtask, .addTask:
             return nil
         }
     }
