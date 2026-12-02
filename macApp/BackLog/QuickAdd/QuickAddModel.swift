@@ -46,13 +46,10 @@ final class QuickAddModel {
     private(set) var literalRanges: [TextSpan] = []
     private(set) var status: Status?
     private(set) var isSaving = false
-    /// Whether the panel shows its content. The panel sets it, animated, so
-    /// the open animation runs.
-    var isPresented = false
 
     /// Lists made from the "Create list" offer, by lowercased name. A save
     /// that comes before the list's Flow catches up still files the task there.
-    private var createdLists: [String: String] = [:]
+    private var createdLists: [String: (id: String, name: String)] = [:]
     /// When text left with Escape is cleared, if the panel hasn't opened by then.
     @ObservationIgnored private var keptUntil: Date?
 
@@ -94,6 +91,15 @@ final class QuickAddModel {
         return createdLists[unknown.name.lowercased()] == nil ? unknown.name : nil
     }
 
+    /// What "Create list" names it: as typed, with a capital first letter if
+    /// it was typed all in lower case (`@finance` makes "Finance"). `@name`
+    /// ignores case, so the typed name still matches it.
+    var proposedListName: String? {
+        guard let name = unknownListName else { return nil }
+        guard name == name.lowercased() else { return name }
+        return name.prefix(1).uppercased() + name.dropFirst()
+    }
+
     // MARK: - Editing
 
     /// The field's text changed. `edit` is the UTF-16 range of the old text
@@ -114,9 +120,19 @@ final class QuickAddModel {
     /// Backspace with the caret at UTF-16 offset `offset` and nothing
     /// selected. A chip that ends there turns back into plain title text
     /// (spec: "a one-key fix for a wrong guess"); then the key deletes
-    /// nothing. Returns false when no chip ends there.
+    /// nothing. Returns false when no chip ends there, so the key deletes.
+    ///
+    /// Only a change to the parse counts. A reverted sub-task line is still
+    /// a line, which the parser reads as notes, ending at the same place; a
+    /// second Backspace there must delete, not revert the line again.
     func revertChip(endingAt offset: Int) -> Bool {
-        guard offset > 0, let token = result.tokens.last(where: { Int($0.range.end) == offset }) else { return false }
+        guard offset > 0 else { return false }
+        let before = result
+        guard let token = before.tokens.last(where: { Int($0.range.end) == offset }),
+              !literalRanges.contains(token.range)
+        else { return false }
+        let context = settings.quickAddContext(lists: lists.lists, literalRanges: literalRanges + [token.range])
+        guard QuickAddParser.shared.parse(text: text, ctx: context) != before else { return false }
         literalRanges.append(token.range)
         status = nil
         return true
@@ -197,7 +213,7 @@ final class QuickAddModel {
             case .found(let found):
                 if let list = all.first(where: { $0.name == found.name }) { return (list.id, list.name) }
             case .unknown(let unknown):
-                if let id = createdLists[unknown.name.lowercased()] { return (id, unknown.name) }
+                if let created = createdLists[unknown.name.lowercased()] { return created }
             }
         }
         return settings.defaultList(in: all).map { ($0.id, $0.name) }
@@ -206,13 +222,13 @@ final class QuickAddModel {
     /// The "Create list" offer: makes the list `@name` named, with the next
     /// unused colour, and leaves the main window's selection alone.
     func createList() async {
-        guard let name = unknownListName else { return }
+        guard let typed = unknownListName, let name = proposedListName else { return }
         let draft = ListDraft(name: name, color: lists.newDraft.color)
         guard let id = await lists.create(draft, selecting: false) else {
             status = .problem("Couldn’t create the list “\(name)”.")
             return
         }
-        createdLists[name.lowercased()] = id
+        createdLists[typed.lowercased()] = (id, name)
     }
 }
 

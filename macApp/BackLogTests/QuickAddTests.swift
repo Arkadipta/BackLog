@@ -196,6 +196,17 @@ struct QuickAddTests {
         #expect(quickAdd.result.dueDate != nil)
     }
 
+    @Test func backspaceAfterARevertedSubtaskLineDeletes() {
+        type("Plan trip\n- book hotel")
+        let end = quickAdd.text.utf16.count
+        #expect(quickAdd.result.subtasks == ["book hotel"])
+        #expect(quickAdd.revertChip(endingAt: end))
+        // The line is plain text now, which the parser reads as notes, ending
+        // at the same place. The next Backspace deletes a character.
+        #expect(quickAdd.result.subtasks.isEmpty)
+        #expect(!quickAdd.revertChip(endingAt: end))
+    }
+
     @Test func literalRangesFollowEdits() {
         func span(_ start: Int, _ end: Int) -> TextSpan { TextSpan(start: Int32(start), end: Int32(end)) }
         let ranges = [span(4, 12)]
@@ -223,19 +234,25 @@ struct QuickAddTests {
         models.navigation.selection = .planned
         type("Renew passport @travel")
         #expect(quickAdd.unknownListName == "travel")
+        #expect(quickAdd.proposedListName == "Travel")
 
         await quickAdd.createList()
         #expect(quickAdd.unknownListName == nil)
         // Saved before the lists' Flow has caught up, it still goes to the new list.
         let saved = try #require(await quickAdd.save())
-        #expect(saved.listName == "travel")
+        #expect(saved.listName == "Travel")
         let lists = models.lists
-        try await eventually { lists.lists.contains { $0.name == "travel" } }
-        let travel = try #require(lists.lists.first { $0.name == "travel" })
+        try await eventually { lists.lists.contains { $0.name == "Travel" } }
+        let travel = try #require(lists.lists.first { $0.name == "Travel" })
         #expect(saved.listId == travel.id)
         #expect(travel.color != .mint && travel.color != .rose)
         #expect(models.navigation.selection == .planned)
         #expect(try await stored(saved.taskId).task.listId == travel.id)
+        // Now `@travel` finds it, and a name typed with capitals is kept as typed.
+        type("Pack @travel")
+        #expect(quickAdd.unknownListName == nil)
+        quickAdd.update(text: "Pack @iPad")
+        #expect(quickAdd.proposedListName == "iPad")
     }
 
     @Test func anUnknownListLeftAloneGoesToTheDefaultList() async throws {

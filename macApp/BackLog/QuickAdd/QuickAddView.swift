@@ -6,7 +6,7 @@ import SwiftUI
 struct QuickAddView: View {
     let model: QuickAddModel
     let onKey: (QuickAddKey) -> Void
-    @State private var fieldHeight: CGFloat = 24
+    @State private var fieldHeight = QuickAddField.lineHeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let width: CGFloat = 640
@@ -16,10 +16,13 @@ struct QuickAddView: View {
     var body: some View {
         let chips = model.chips
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            // The field has no baseline SwiftUI can see, so both align at the
+            // top, the icon centred on the first line.
+            HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: 20))
                     .foregroundStyle(.tint)
+                    .frame(height: QuickAddField.lineHeight)
                     .accessibilityHidden(true)
                 QuickAddField(
                     text: model.text,
@@ -66,10 +69,6 @@ struct QuickAddView: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.separator)
         }
         .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
-        // The open animation (spec, Animated moments): scale 0.96 to 1 with a
-        // fade; only the fade with Reduce Motion.
-        .scaleEffect(model.isPresented || reduceMotion ? 1 : 0.96)
-        .opacity(model.isPresented ? 1 : 0)
         .padding(Self.margin)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -101,11 +100,11 @@ private struct StatusLine: View {
     let onKey: (QuickAddKey) -> Void
 
     var body: some View {
-        if let name = model.unknownListName {
+        if let name = model.unknownListName, let proposed = model.proposedListName {
             HStack(spacing: 8) {
                 Text("No list starts with “\(name)”, so this goes to your default list.")
                     .foregroundStyle(.secondary)
-                Button("Create “\(name)” ⌘L") { onKey(.createList) }
+                Button("Create “\(proposed)” ⌘L") { onKey(.createList) }
                     .controlSize(.small)
             }
             .font(.callout)

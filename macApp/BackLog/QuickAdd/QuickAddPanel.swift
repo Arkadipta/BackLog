@@ -8,7 +8,7 @@ import SwiftUI
 final class QuickAddPanel: NSPanel {
     init() {
         // `.nonactivatingPanel` only works when it's in the style mask from the start.
-        super.init(contentRect: .zero, styleMask: [.nonactivatingPanel], backing: .buffered, defer: true)
+        super.init(contentRect: .zero, styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
         isFloatingPanel = true
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -88,20 +88,50 @@ final class QuickAddPanelController: NSObject, NSWindowDelegate {
     func show() {
         let panel = self.panel ?? makePanel()
         model.willShow()
-        if !panel.isVisible {
-            model.isPresented = false
-            let size = panel.contentView?.fittingSize ?? NSSize(width: QuickAddView.width, height: 160)
+        let opening = !panel.isVisible
+        if opening {
+            // The size it had last; `fit(height:)` corrects it once the content
+            // is laid out. Asking the hosting view for its fitting size here,
+            // before it's on screen, left its first open drawn but invisible.
+            let size = panel.frame.height > 0
+                ? panel.frame.size
+                : NSSize(width: QuickAddView.width + 2 * QuickAddView.margin, height: 168)
             let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
             let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
             top = (visible.midY + size.height / 2).rounded()
             panel.setFrame(NSRect(x: (visible.midX - size.width / 2).rounded(), y: top - size.height, width: size.width, height: size.height), display: true)
         }
+        if opening { panel.alphaValue = 0 }
         panel.makeKeyAndOrderFront(nil)
         if let field = panel.initialFirstResponder { panel.makeFirstResponder(field) }
-        // Next turn, so the first frame is the closed state.
-        DispatchQueue.main.async {
-            withAnimation(.easeOut(duration: 0.12)) { self.model.isPresented = true }
+        if opening { animateOpen(panel) }
+    }
+
+    /// Scale 0.96 to 1 with a fade, 120 ms (spec, Animated moments); only the
+    /// fade with Reduce Motion. Done in AppKit: a SwiftUI animation started as
+    /// a new panel first shows never ran, which left the panel invisible.
+    private func animateOpen(_ panel: NSPanel) {
+        let timing = CAMediaTimingFunction(name: .easeOut)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            context.timingFunction = timing
+            panel.animator().alphaValue = 1
         }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer = panel.contentView?.layer else { return }
+        // Scale about the centre, whatever the layer's anchor point.
+        let bounds = layer.bounds
+        let pivot = CGPoint(
+            x: bounds.midX - layer.anchorPoint.x * bounds.width, y: bounds.midY - layer.anchorPoint.y * bounds.height
+        )
+        var from = CATransform3DMakeTranslation(pivot.x, pivot.y, 0)
+        from = CATransform3DScale(from, 0.96, 0.96, 1)
+        from = CATransform3DTranslate(from, -pivot.x, -pivot.y, 0)
+        let animation = CABasicAnimation(keyPath: "transform")
+        animation.fromValue = NSValue(caTransform3D: from)
+        animation.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        animation.duration = 0.12
+        animation.timingFunction = timing
+        layer.add(animation, forKey: "open")
     }
 
     /// Escape or a click elsewhere: closes, keeping the text for a minute.
@@ -114,7 +144,6 @@ final class QuickAddPanelController: NSObject, NSWindowDelegate {
         guard let panel, panel.isVisible else { return }
         isHiding = true
         panel.orderOut(nil)
-        model.isPresented = false
         isHiding = false
     }
 
@@ -132,8 +161,11 @@ final class QuickAddPanelController: NSObject, NSWindowDelegate {
                 case .stay: break
                 case .close: hide()
                 case .show(let saved):
-                    hide()
+                    // Activate while the panel still has the keyboard: once it
+                    // closes, the app before it gets the keyboard back, and
+                    // macOS may then refuse BackLog's request to activate.
                     showTask(saved)
+                    hide()
                 }
             }
         }
@@ -158,6 +190,7 @@ final class QuickAddPanelController: NSObject, NSWindowDelegate {
             }
         let hosting = NSHostingView(rootView: root)
         hosting.sizingOptions = []
+        hosting.wantsLayer = true
         panel.contentView = hosting
         self.panel = panel
         return panel

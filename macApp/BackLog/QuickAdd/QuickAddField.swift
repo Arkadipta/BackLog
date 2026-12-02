@@ -53,6 +53,7 @@ struct QuickAddField: NSViewRepresentable {
 
     static let font = NSFont.systemFont(ofSize: 20)
     static let maxLines: CGFloat = 8
+    @MainActor static let lineHeight = NSLayoutManager().defaultLineHeight(for: font).rounded(.up)
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -90,6 +91,7 @@ struct QuickAddField: NSViewRepresentable {
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
+        textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         textView.setAccessibilityLabel("New task")
         textView.string = text
@@ -98,8 +100,10 @@ struct QuickAddField: NSViewRepresentable {
         scrollView.documentView = textView
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
-        scrollView.hasVerticalScroller = true
+        // Only past `maxLines`; `fitHeight` turns it on.
+        scrollView.hasVerticalScroller = false
         scrollView.autohidesScrollers = true
+        scrollView.verticalScrollElasticity = .none
         context.coordinator.textView = textView
         return scrollView
     }
@@ -174,11 +178,17 @@ struct QuickAddField: NSViewRepresentable {
         func fitHeight() {
             guard let textView, let layoutManager = textView.layoutManager, let container = textView.textContainer else { return }
             layoutManager.ensureLayout(for: container)
-            let line = layoutManager.defaultLineHeight(for: QuickAddField.font)
+            let line = QuickAddField.lineHeight
             var used = layoutManager.usedRect(for: container).height
             // A trailing newline's empty line isn't in the used rect.
             if textView.string.hasSuffix("\n") { used += line }
-            let height = min(max(used, line), line * QuickAddField.maxLines).rounded(.up)
+            let limit = line * QuickAddField.maxLines
+            let scrolls = used > limit + 0.5
+            if let scrollView = textView.enclosingScrollView, scrollView.hasVerticalScroller != scrolls {
+                scrollView.hasVerticalScroller = scrolls
+                scrollView.verticalScrollElasticity = scrolls ? .automatic : .none
+            }
+            let height = min(max(used, line), limit).rounded(.up)
             guard abs(height - field.height) > 0.5 else { return }
             let binding = field.$height
             DispatchQueue.main.async { binding.wrappedValue = height }
