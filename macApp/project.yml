@@ -16,12 +16,30 @@ settings:
     DEVELOPMENT_TEAM: 8WUD8HUYH5 # Personal Team
     CODE_SIGN_STYLE: Automatic
 
+# Swift packages. The resolved versions live in the generated project, which
+# is gitignored, so every package is pinned exactly, its dependencies included.
+packages:
+  # The notes preview (2.3). Renders GitHub-flavoured markdown, task lists
+  # included, on macOS 12+; its successor, Textual, needs macOS 15.
+  MarkdownUI:
+    url: https://github.com/gonzalezreal/swift-markdown-ui
+    exactVersion: 2.4.1
+  # MarkdownUI's own dependencies, pinned here only; nothing links them directly.
+  NetworkImage:
+    url: https://github.com/gonzalezreal/NetworkImage
+    exactVersion: 6.0.1
+  swift-cmark:
+    url: https://github.com/swiftlang/swift-cmark
+    exactVersion: 0.9.0
+
 targets:
   BackLog:
     type: application
     platform: macOS
     sources:
       - path: BackLog
+    dependencies:
+      - package: MarkdownUI
     entitlements:
       path: BackLog/BackLog.entitlements
       properties:

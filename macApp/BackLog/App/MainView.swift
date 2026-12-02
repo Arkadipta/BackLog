@@ -13,9 +13,9 @@ struct MainView: View {
             MiddleColumn(models: models)
         }
         .inspector(isPresented: $navigation.showsInspector) {
-            // The inspector is task 2.3.
-            ContentUnavailableView("No task selected", systemImage: "sidebar.right")
-                .inspectorColumnWidth(min: 240, ideal: 300, max: 460)
+            InspectorView(models: models)
+                // Wide enough by default for the notes preview to sit beside the editor.
+                .inspectorColumnWidth(min: 260, ideal: 420, max: 720)
                 .toolbar {
                     ToolbarItem {
                         Button("Inspector", systemImage: "sidebar.right") { navigation.showsInspector.toggle() }
@@ -33,7 +33,16 @@ private struct MiddleColumn: View {
     var body: some View {
         @Bindable var tasks = models.tasks
         content
-            .onChange(of: models.navigation.selection) { tasks.endEditing() }
+            .onChange(of: models.navigation.selection) {
+                tasks.endEditing()
+                models.search.end()
+            }
+            .toolbar {
+                ToolbarItem {
+                    Button("Search", systemImage: "magnifyingglass") { models.search.begin() }
+                        .help("Search all lists (⌘F)")
+                }
+            }
             .confirmationDialog(
                 "Complete the sub-tasks too?",
                 isPresented: isPresent($tasks.subtaskOffer),
@@ -55,6 +64,15 @@ private struct MiddleColumn: View {
 
     @ViewBuilder
     private var content: some View {
+        if models.search.isActive {
+            SearchView(models: models)
+        } else {
+            selectedView
+        }
+    }
+
+    @ViewBuilder
+    private var selectedView: some View {
         switch models.navigation.selection {
         case .today:
             DateTasksView(kind: .today, models: models)

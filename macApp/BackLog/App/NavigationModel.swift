@@ -18,4 +18,6 @@ final class NavigationModel {
     /// The selected row of the middle column: a task or a sub-task.
     var selectedTaskId: String?
     var showsInspector = false
+    /// A row to scroll to once it's shown; the task list clears it.
+    var revealTaskId: String?
 }

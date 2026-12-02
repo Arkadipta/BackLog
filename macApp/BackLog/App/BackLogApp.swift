@@ -13,7 +13,19 @@ struct BackLogApp: App {
         .defaultSize(width: 1080, height: 680)
         .commands {
             SidebarCommands()
-            InspectorCommands()
+            CommandGroup(after: .sidebar) {
+                // In place of InspectorCommands, whose shortcut is Ctrl+Cmd+I (spec: Cmd+I).
+                Button(app.ready?.navigation.showsInspector == true ? "Hide Inspector" : "Show Inspector") {
+                    app.ready?.navigation.showsInspector.toggle()
+                }
+                .keyboardShortcut("i")
+                .disabled(app.ready == nil)
+            }
+            CommandGroup(after: .textEditing) {
+                Button("Search Tasks…") { app.ready?.search.begin() }
+                    .keyboardShortcut("f")
+                    .disabled(app.ready == nil)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New List…") { app.ready?.lists.startCreating() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
