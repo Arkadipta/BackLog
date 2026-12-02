@@ -55,6 +55,8 @@ final class ReadyModels {
     let dateViews: DateViewsModel
     let tasks: TasksModel
     let taskList: TaskListModel
+    let inspector: InspectorModel
+    let search: SearchModel
 
     init(data: LocalData, settings: AppSettings) {
         self.settings = settings
@@ -63,7 +65,23 @@ final class ReadyModels {
         dateViews = DateViewsModel(repository: data.dates)
         tasks = TasksModel(repository: data.tasks)
         taskList = TaskListModel(repository: data.tasks, tasks: tasks)
+        inspector = InspectorModel(repository: data.tasks, tasks: tasks)
+        search = SearchModel(repository: data.tasks)
         lists.start()
         dateViews.start()
+    }
+
+    /// Shows the task selected in its list, with the inspector open: a
+    /// sub-task under its expanded parent, a completed one in the open
+    /// Completed group. Search results open this way.
+    func open(_ task: TaskItem) {
+        search.end()
+        navigation.selection = .list(task.listId)
+        taskList.show(task.listId)
+        if let parentId = task.parentId { tasks.expand(parentId) }
+        taskList.reveal(task.id, parentId: task.parentId)
+        navigation.selectedTaskId = task.id
+        navigation.revealTaskId = task.id
+        navigation.showsInspector = true
     }
 }

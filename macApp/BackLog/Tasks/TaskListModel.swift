@@ -11,6 +11,8 @@ final class TaskListModel {
     var showsCompleted = false
 
     @ObservationIgnored private var listId: String?
+    /// A task to make visible once the list has been read: see `reveal`.
+    @ObservationIgnored private var pendingReveal: Set<String> = []
     private let repository: TaskRepository
     private let tasks: TasksModel
     private var observation: Task<Void, Never>?
@@ -25,7 +27,31 @@ final class TaskListModel {
         guard id != listId else { return }
         stop()
         listId = id
-        observation = observe(repository.listContents(listId: id), for: self) { $0.contents = $1 }
+        observation = observe(repository.listContents(listId: id), for: self) { $0.receive($1) }
+    }
+
+    /// Opens the Completed group if the task, or the parent of a sub-task,
+    /// is in it. Waits for the list to be read if it hasn't been.
+    func reveal(_ id: String, parentId: String?) {
+        pendingReveal = Set([id, parentId].compactMap(\.self))
+        applyReveal()
+    }
+
+    private func receive(_ contents: ListContents?) {
+        self.contents = contents
+        applyReveal()
+    }
+
+    private func applyReveal() {
+        guard !pendingReveal.isEmpty, let contents else { return }
+        let ids = pendingReveal
+        if contents.completed.contains(where: { ids.contains($0.task.id) }) {
+            showsCompleted = true
+        } else if !contents.open.contains(where: { ids.contains($0.task.id) }) {
+            // Not here yet, or in another list.
+            return
+        }
+        pendingReveal = []
     }
 
     func stop() {
@@ -33,6 +59,7 @@ final class TaskListModel {
         observation = nil
         listId = nil
         contents = nil
+        pendingReveal = []
     }
 
     var openRows: [TaskRow] {

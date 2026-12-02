@@ -29,6 +29,8 @@ final class TasksModel {
         case task
         /// A sub-task of this task.
         case subtask(of: String)
+        /// A sub-task of this task, from the inspector's checklist.
+        case inspectorSubtask(of: String)
     }
 
     /// The sub-tasks of every expanded task. Missing until they've been read.
@@ -142,6 +144,65 @@ final class TasksModel {
     /// `TaskListModel` shows a dragged task's new place; this writes it.
     func reorder(_ id: String, after afterId: String?) async -> Bool {
         await write { try await self.repository.reorder(taskId: id, afterTaskId: afterId) }
+    }
+
+    // MARK: - Fields (the inspector)
+
+    func setPriority(_ id: String, _ priority: Priority) async {
+        await write { try await self.repository.setPriority(taskId: id, priority: priority) }
+    }
+
+    /// Sets or clears the due date; a time needs a date. An offset reminder
+    /// follows (D7).
+    func setDue(_ id: String, date: Kotlinx_datetimeLocalDate?, time: Kotlinx_datetimeLocalTime?) async {
+        await write { try await self.repository.setDue(taskId: id, date: date, time: date == nil ? nil : time) }
+    }
+
+    /// How a reminder is set (D7), as a Swift value: `ReminderSpec` is a
+    /// Kotlin interface, which Swift can't send to an async write.
+    enum ReminderChoice: Equatable, Sendable {
+        /// A fixed instant, UTC epoch ms.
+        case at(millis: Int64)
+        /// Before the due time, or before 09:00 on an all-day task.
+        case beforeDue(minutes: Int)
+
+        fileprivate var spec: ReminderSpec {
+            switch self {
+            case .at(let millis): ReminderSpecAt(atMillis: millis)
+            case .beforeDue(let minutes): ReminderSpecBeforeDue(minutes: Int32(minutes))
+            }
+        }
+    }
+
+    /// Sets or clears the reminder. The device's zone is stored with it (D6).
+    func setReminder(_ id: String, _ reminder: ReminderChoice?) async {
+        await write { try await self.repository.setReminder(taskId: id, reminder: reminder?.spec) }
+    }
+
+    /// Sets or clears the repeat rule. A task with no due date also gets the
+    /// rule's first date from `today`, as quick-add dates `every mon`, in the
+    /// same undo step.
+    func setRepeat(
+        _ task: TaskItem, rule: RepeatRule?, from: RepeatFrom, today: Kotlinx_datetimeLocalDate?
+    ) async {
+        let id = task.id
+        let firstDate = task.dueDate == nil ? today.flatMap { rule?.firstDateFrom(start: $0) } : nil
+        await write {
+            var dated: UndoSet?
+            if let firstDate { dated = try await self.repository.setDue(taskId: id, date: firstDate, time: nil) }
+            let repeated = try await self.repository.setRepeat(taskId: id, rrule: rule?.toRRule(), repeatFrom: from)
+            return dated.map { repeated.then(earlier: $0) } ?? repeated
+        }
+    }
+
+    /// Empty text clears the notes.
+    func setNotes(_ id: String, _ notes: String) async {
+        await write { try await self.repository.setNotes(taskId: id, notesMd: notes.isEmpty ? nil : notes) }
+    }
+
+    /// Moves the task, with its sub-tasks, to the end of another list.
+    func move(_ id: String, toList listId: String) async {
+        await write { try await self.repository.move(taskId: id, listId: listId) }
     }
 
     /// Every task write goes through here, so 2.4 can hand its inverse (D15)

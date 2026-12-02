@@ -137,7 +137,39 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac. Write d
 - Every field round-trips through the database.
 - A repeat set in the inspector reads the same as the equivalent quick-add phrase does.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | Item | Location |
+  | --- | --- |
+  | `InspectorModel`: follows one task's `detail` Flow, and holds the notes draft (saved 0.7 s after typing stops, when the editor loses focus, and before another task shows) | `macApp/BackLog/Inspector/InspectorModel.swift` |
+  | `InspectorView` (title, list, priority, due, sub-tasks), `ReminderSection`, `RepeatSection` with `RepeatBuilder`, `NotesEditor` with `NotesLinks` | `macApp/BackLog/Inspector/` |
+  | `RepeatDraft` (the custom builder's state, as Swift values) and `Weekday` | `macApp/BackLog/Inspector/RepeatDraft.swift` |
+  | `PickerDates`: floating dates and times (D6) to and from `Date` for SwiftUI's pickers | `macApp/BackLog/Inspector/PickerDates.swift` |
+  | `SearchModel`, `SearchView`, `Highlights` | `macApp/BackLog/Search/` |
+  | `ReadyModels.open(_:)`: shows a task in its list, selected and scrolled to, with the inspector open | `macApp/BackLog/App/AppModel.swift` |
+  | `RepeatRule.firstDateFrom(start:)` (shared): the first date a rule picks from a start date | `shared/…/recur/RepeatRule.kt` |
+
+- **Markdown renderer: MarkdownUI 2.4.1** (`gonzalezreal/swift-markdown-ui`), added as a Swift package in `project.yml`. It renders GitHub-flavoured markdown, task lists included, on macOS 12+. It's in maintenance mode: its author now develops Textual. Textual was rejected because it needs macOS 15 (the spec targets 14) and doesn't render task lists at all, so `- [ ]` would show as literal brackets. If the minimum ever moves to macOS 15, look at Textual again. The generated project's `Package.resolved` is gitignored, so `project.yml` pins MarkdownUI and its two dependencies (NetworkImage 6.0.1, swift-cmark 0.9.0) to exact versions. Known quirk: in a list that mixes `- [ ]` and plain `- ` items, MarkdownUI draws an empty box for the plain ones too.
+- **Notes.** The preview sits to the right of the editor when the inspector is wide enough for two 150 pt columns, which it is at the default 420 pt width, and under it when narrower. The choice depends on the width only, never on the text. Boxes from `- [ ]` are drawn, not clickable. Only `http`, `https` and `mailto` links open, in their default apps; `file:` and other schemes do nothing. Notes are hidden for sub-tasks.
+- **Fields.**
+  - The due date's "on" is today (the shared `currentDate`); the time's is 09:00.
+  - Reminder: "At a time" defaults to the due time (or 09:00 on the due date) if that's ahead, else the next whole hour. "Before due" defaults to 30 minutes, and is offered only with a due date. Offsets go from "At due time" to "1 week before"; another offset, such as quick-add's `^45m`, is added to the menu. The footer says when it rings.
+  - Repeat: the menu lists `RepeatPreset.suggestions` for the due date, or for today on an undated task. It includes "Monthly on the last day" when the date is the month's last day; the builder has "The last day" always. **Repeating an undated task also dates it**, to `firstDateFrom(today)`, as quick-add dates `every mon`. That's one undo step (`then(earlier:)`).
+  - The builder covers every unit and interval, weekly days, monthly by day / nth weekday / last day / "the due date's day" (a plain rule, which counts from completion when repeating from completion), and ends after a count or on a date. A rule it can't show exactly (several month days, `FREQ=DAILY;BYDAY=…`) opens with a warning, and saving replaces it. Kotlin constructors aren't `@Throws`, so a `RepeatRuleException` from `RepeatRule(…)` would crash Swift. `RepeatRule.Companion.make` builds RRULE text and goes through `parse(text:)`, which throws safely. **Use it for any rule built from user input.**
+  - Sub-tasks: tick, rename (Return or leaving the field) and delete in the inspector. Reordering stays in the list (2.2). A selected sub-task shows only its title and a link to its parent; there's no due date, per D10.
+  - Moving a task to another list leaves it selected, and the inspector keeps showing it.
+- **Search** (Cmd+F, or the toolbar's magnifying glass) replaces the middle column; the inspector shows the selected result. Up and Down move the selection from the field. Return or a double-click opens the result: in its list, selected and scrolled to, with a sub-task's parent expanded, and the Completed group opened if the task or its parent is done. Escape, Done or choosing another sidebar item closes search, and the query stays for next time.
+- **Menus.** Cmd+I is View › Show/Hide Inspector, which replaces `InspectorCommands` (Ctrl+Cmd+I). Cmd+F is Edit › Search Tasks…. A dump of the main menu found no other item on either key.
+- **For 2.4.** Every inspector write goes through `TasksModel` (`setPriority`, `setDue`, `setReminder`, `setRepeat`, `setNotes`, `move`), so each one's `UndoSet` comes through `write`. `ReminderSpec` is a Kotlin interface that can't be sent to an async call, so `TasksModel.ReminderChoice` stands in for it. A notes save is one undo step per pause in typing. The inspector's add field is `AddTarget.inspectorSubtask(of:)`, separate from the row's.
+- **Pitfall found:** a debounced save that calls a method which cancels the debounce task cancels itself, and SKIE then cancels the Kotlin write. `InspectorModel` clears the handle before saving.
+- **Evidence, 2 Dec 2026.**
+  - `xcodebuild … test`: TEST SUCCEEDED, 55 Swift Testing tests (20 new: `InspectorTests` 8, `RepeatTests` 6, `SearchTests` 6). `xcodebuild -scheme BackLog build`: BUILD SUCCEEDED in Debug and Release.
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :androidApp:assembleDebug :shared:verifySqlDelightMigration`: BUILD SUCCESSFUL. 271 tests on jvm and the Android host, and 273 on macosArm64, with 0 failures (1 new: `RepeatRuleTest.firstDateIsTheFirstDayTheRulePicksFromTheStart`).
+  - Every field round-trips: `InspectorTests` writes title, list, priority, due date and time, both kinds of reminder (an offset following a new due time), repeat and repeat-from, notes and sub-tasks through the models. It reads each back through the inspector's Flow, and through a second connection to the file, which is what a relaunch sees.
+  - Repeat matches quick-add: `RepeatTests.theInspectorStoresWhatQuickAddStores` runs 20 phrases. Each is quick-added on a fixed date and also set from the inspector's menu, by the label it shows, or from the builder. The stored RRULE, repeat-from, due date and the menu's text are equal every time, covering `daily`, `every weekday`, `weekly`, `monthly`, `every last fri`, `every month on last day`, `every 2 weeks on mon wed`, `every 2nd tue`, `every 3 days after done`, `monthly after done` and more.
+  - A temporary hosted test put `MainView` in a window and captured the real window with `screencapture -l` (`cacheDisplay` draws the sidebar and inspector materials blank). Captured in dark and light: the inspector with every section and the rendered notes; search results with highlights; an opened result; and the builder. Real key events drove search: typing, Down/Up, Return opening the result, and Escape closing search.
+  - **Not exercised by hand:** clicking a link in the preview, choosing from the inspector's menus and pickers with the mouse, typing in the title and notes fields, and the sheet opening from "Custom…". The models behind them are tested. Check these the first time you use the app.
 
 ---
 

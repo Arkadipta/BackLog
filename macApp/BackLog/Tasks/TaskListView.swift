@@ -110,15 +110,23 @@ private struct TaskListContainer<Content: View>: View {
     var body: some View {
         @Bindable var navigation = models.navigation
         let tasks = models.tasks
-        List(selection: $navigation.selectedTaskId) {
-            content
-        }
-        .listStyle(.inset)
-        .environment(\.defaultMinListRowHeight, 44)
-        .contextMenu(forSelectionType: String.self) { ids in
-            if let row = row(ids) { menu(for: row) }
-        } primaryAction: { ids in
-            if let item = row(ids)?.item { tasks.renamingId = item.id }
+        ScrollViewReader { proxy in
+            List(selection: $navigation.selectedTaskId) {
+                content
+            }
+            .listStyle(.inset)
+            .environment(\.defaultMinListRowHeight, 44)
+            .contextMenu(forSelectionType: String.self) { ids in
+                if let row = row(ids) { menu(for: row) }
+            } primaryAction: { ids in
+                if let item = row(ids)?.item { tasks.renamingId = item.id }
+            }
+            // A task opened from search scrolls into view once its row exists.
+            .onChange(of: rows.map(\.id), initial: true) { _, ids in
+                guard let id = navigation.revealTaskId, ids.contains(id) else { return }
+                navigation.revealTaskId = nil
+                proxy.scrollTo(id, anchor: .center)
+            }
         }
     }
 

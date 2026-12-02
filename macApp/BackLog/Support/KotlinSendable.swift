@@ -37,6 +37,11 @@ extension SearchHit: @retroactive @unchecked Sendable {}
 extension Snippet: @retroactive @unchecked Sendable {}
 extension TextSpan: @retroactive @unchecked Sendable {}
 
+// kotlinx-datetime values (2.3): immutable. The inspector passes due dates and
+// times to async writes.
+extension Kotlinx_datetimeLocalDate: @retroactive @unchecked Sendable {}
+extension Kotlinx_datetimeLocalTime: @retroactive @unchecked Sendable {}
+
 // Repeat rules (1.6): immutable, so the inspector can hold one across actors.
 extension RepeatRule: @retroactive @unchecked Sendable {}
 extension WeekdayRule: @retroactive @unchecked Sendable {}
