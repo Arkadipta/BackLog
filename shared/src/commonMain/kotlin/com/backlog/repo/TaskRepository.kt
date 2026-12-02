@@ -11,6 +11,7 @@ import com.backlog.model.Priority
 import com.backlog.model.RepeatFrom
 import com.backlog.model.SearchHit
 import com.backlog.model.TaskDetail
+import com.backlog.model.TaskItem
 import com.backlog.order.FractionalIndex
 import com.backlog.parse.ListMatch
 import com.backlog.parse.ParseResult
@@ -83,6 +84,16 @@ class TaskRepository internal constructor(private val store: Store) {
                 if (task.isSubtask) emptyList() else views.childrenOf(taskId).executeAsList().map { it.toModel() },
             ),
         )
+    }
+
+    /**
+     * Every live task and sub-task, open ones first, then in the sidebar's
+     * list order and each list's own order. Sub-tasks aren't grouped under
+     * their parents. For the Mac command palette's fuzzy search by title
+     * (2.4), which ranks them itself.
+     */
+    fun allTasks(): Flow<List<TaskItem>> = store.observe(Tables.LIST, Tables.TASK) {
+        views.liveTasksInLiveLists().executeAsList().map { it.toModel() }
     }
 
     /**

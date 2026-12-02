@@ -69,6 +69,20 @@ ORDER BY sort_key, id;
 liveTaskById:
 SELECT * FROM task WHERE id = ? AND deleted_at IS NULL;
 
+-- Every live task and sub-task in a live list, for the Mac command palette's
+-- fuzzy search (2.4): open ones first, then in the sidebar's list order, then
+-- each list's own order. A sub-task is always in its parent's list.
+liveTasksInLiveLists:
+SELECT * FROM task
+WHERE deleted_at IS NULL
+  AND list_id IN (SELECT id FROM list WHERE deleted_at IS NULL)
+ORDER BY
+    completed_at IS NOT NULL,
+    (SELECT list.sort_key FROM list WHERE list.id = task.list_id),
+    list_id,
+    sort_key,
+    id;
+
 -- Open, dated, live top-level tasks due on or before :last_day, for Today
 -- (last_day = today) and Planned (no bound: '9'). due_date is YYYY-MM-DD, so
 -- text order is date order. The comparison also leaves out NULL dates, and

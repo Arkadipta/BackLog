@@ -67,6 +67,31 @@ class ViewQueriesTest {
     }
 
     @Test
+    fun allTasksListsLiveTasksOpenFirstInSidebarAndListOrder() = runTest {
+        val f = RepoFixture()
+        val work = f.lists.create("Work").id
+        val home = f.lists.create("Home").id
+        val laundry = f.tasks.create(home, TaskDraft("Laundry")).id
+        val report = f.tasks.create(work, TaskDraft("Report")).id
+        val draft = f.tasks.createSubtask(report, "Draft").id
+        val slides = f.tasks.create(work, TaskDraft("Slides")).id
+        val idea = f.tasks.create(inbox, TaskDraft("Idea")).id
+        f.tasks.complete(slides)
+        f.tasks.delete(f.tasks.create(work, TaskDraft("Deleted")).id)
+        val gone = f.lists.create("Gone").id
+        f.tasks.create(gone, TaskDraft("In a deleted list"))
+        f.lists.delete(gone)
+
+        val all = record(f.tasks.allTasks())
+        assertEquals(listOf(idea, report, draft, laundry, slides), all.last.map { it.id })
+
+        f.lists.reorder(home, null)
+        assertEquals(listOf(laundry, idea, report, draft, slides), all.last.map { it.id }, "re-emits after a list write")
+        f.tasks.setTitle(laundry, "Wash")
+        assertEquals("Wash", all.last.first().title, "re-emits after a task write")
+    }
+
+    @Test
     fun equalSortKeysOrderById() = runTest {
         // Two devices inserting at the same spot can generate the same key
         // (D8). The rows go in out of id order, so only the id can sort them.
