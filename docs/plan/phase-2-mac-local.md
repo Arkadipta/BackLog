@@ -317,4 +317,64 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac. Write d
 - Launch at login survives a reboot.
 - An export imports back cleanly.
 
+**Notes:**
+- **Where things are.**
+
+  | Item | Location |
+  | --- | --- |
+  | `ReminderScheduler`: follows `plans(cap: 60)` and applies each diff, one plan at a time; `NotificationScheduling`, the protocol it schedules through | `macApp/BackLog/Reminders/ReminderScheduler.swift` |
+  | `ReminderAction` (open, Complete, Snooze 10 min / 1 hour) and the notification ids | same file |
+  | `RemindersModel`: owns the scheduler and runs Complete and Snooze; `task(_:)` reads one task | `macApp/BackLog/Reminders/RemindersModel.swift` |
+  | `SystemNotifications` (the real Notification Centre, the category, each request) and `NotificationDelegate` | `macApp/BackLog/Reminders/SystemNotifications.swift` |
+  | `AppDelegate`: owns `AppModel`, sets the notification delegate before launch finishes, keeps the app running with no window, reopens the main window from the Dock | `macApp/BackLog/App/AppDelegate.swift` |
+  | `AppModel.handleReminder`, `whenReady()`, `usesSystemServices` | `macApp/BackLog/App/AppModel.swift` |
+  | `MenuBarLabel`, `MenuBarView` (field, sub-task offer, Today, footer) | `macApp/BackLog/MenuBar/MenuBarView.swift` |
+  | `QuickAddEditor` (field, chips and status line, shared by the panel and the menu bar) and `QuickAddField.Metrics` | `macApp/BackLog/QuickAdd/` |
+  | `BackupModel` and `LaunchAtLogin`; the Data tab and the login toggle | `macApp/BackLog/Settings/` |
+
+- **Menu bar.** `MenuBarExtra` in window style, 360 pt wide. The icon is `checklist` with the Today view's count beside it (overdue included, `dateViews.todayCount`); with nothing due it's the icon alone. The window has:
+  - The quick-add field at the top, with its own `QuickAddModel` (`menuBarQuickAdd`), so its text is separate from the panel's. It shows the same chips and status line at 15 pt (`QuickAddField.Metrics.menuBar`). The keys are the panel's: Return saves and closes, Cmd+Return also shows the task in the main window, Option+Return keeps the window open, Escape closes. The text is kept for 60 s, and the field takes the keyboard each time the window opens. Tasks get no default date, as in the panel.
+  - Today's Overdue and Today groups, with checkboxes. A time or an earlier day shows as a chip; an all-day task due today shows none. Clicking a row opens the task in the main window. The list scrolls past 420 pt.
+  - Open BackLog, Settings and Quit at the bottom.
+- **Sub-task offer.** `TasksModel.SubtaskOffer` now records its `Surface` (`.main` or `.menuBar`). Ticking a parent that still has open sub-tasks in the menu bar asks inside the menu bar window, and the main window's dialog shows only `.main` offers. Closing the menu bar window unanswered leaves the sub-tasks open, as declining does.
+- **App lifetime.** `AppDelegate` returns false from `applicationShouldTerminateAfterLastWindowClosed`, so BackLog keeps running in the menu bar. A Dock click with no window open shows the main window. The main window still opens at every launch, including at login: macOS 14 has no `defaultLaunchBehavior(.suppressed)`. `AppModel` now lives in the delegate (`@NSApplicationDelegateAdaptor`), not in `@State`.
+- **Reminders.**
+  - `ReminderScheduler` collects `ReminderRepository.plans(cap: 60)` (D25). `plans` already re-emits after writes, at the rollover and after `timeChanged()`, which `DateViewsModel` calls on wake, on clock and zone changes, and at a day change. So the scheduler needs no signals of its own.
+  - **Launch.** Nothing stores the last plan, so the first plan of a launch removes every waiting `reminder:` request and schedules the whole plan. A notification on screen stays only if its task is still open and the plan still has that reminder; one for a task completed or deleted while BackLog wasn't running is removed. Requests that aren't reminders are left alone.
+  - **Triggers** are `UNCalendarNotificationTrigger`s pinned to UTC. A floating trigger would move by itself on a zone change, and a fixed-instant reminder (D6, no `time_zone`) must not. Wall-time reminders move because the planner re-plans them and the diff reschedules them.
+  - **Permission** is asked the first time a plan has an upcoming reminder. macOS 27 asks with a notification-style banner, and until it's answered the status reads *denied* and `add` fails. Found in the real app: the first version marked the failed reminders as scheduled and never retried them. Now a reminder that fails to schedule stays out of `applied`, and any older request under its id is removed so it can't ring at the old time. Failed reminders are retried once permission is granted, or whenever BackLog becomes active (it may have been allowed in System Settings meanwhile). The request isn't awaited inside the plan loop.
+  - The content is the title, with "Due today 17:00" (from `DueLabel`) when there's a due date, and the default sound. Reminders show as banners while BackLog is in front too (`willPresent`).
+- **Actions.** Category `reminder`: Complete, Snooze 10 min and Snooze 1 hour. None of them brings BackLog forward. A click on the notification itself shows the main window with the task selected and the inspector open.
+  - `NotificationDelegate` is set in `applicationWillFinishLaunching`, so a button pressed while BackLog wasn't running still arrives. `AppModel.handleReminder` waits for the database (`whenReady()`).
+  - Complete leaves sub-tasks open, since a notification can't ask. It registers "Complete" with Undo when the main window is open; otherwise it isn't undoable. Snooze isn't an undo step, because undoing it would only move the reminder back into the past. Stale notifications do nothing, as 1.9's notes say.
+  - The **X** on a banner only dismisses it, and the app isn't told. The buttons are under **Options**.
+- **Settings.**
+  - General: "Open at login" (`SMAppService.mainApp`) reads its state back from macOS whenever the window becomes active, because it can also be changed in System Settings › General › Login Items. When approval is needed, it says so and links there.
+  - Data: Export… saves `BackLog <local date>.json` through `fileExporter`. Import… merges a file chosen with `fileImporter` and reports "Imported N changes", "Everything in the file was already here, or older", or the `ImportRefusal` in words. Both panels need the `com.apple.security.files.user-selected.read-write` entitlement, now in `project.yml`.
+- **Hosted tests** don't schedule notifications: `ReadyModels(data:settings:notifications:)` takes nil by default, and `AppModel.usesSystemServices` (false under XCTest) gates the delegate, hotkeys and real notifications.
+- **Pitfall: posted events can't open a `MenuBarExtra`.** Its `NSStatusBarButton` has no target, action, cell action, gesture or menu. `performClick`, `sendAction`, `mouseDown(with:)` and mouse events posted with `NSApp.postEvent` all left it shut. Calling `mouseDown(with:)` without a mouse-up already queued hangs the app in the tracking loop. To check its content by script, put `MenuBarView(app:)` in an ordinary `NSWindow`; opening the real one needs a real click.
+- **Pitfall: `Date.ISO8601FormatStyle` formats in UTC** unless given a zone. The first export, saved at 00:07 on 4 Dec in Kolkata, was named "2026-12-03".
+- **Evidence, 4 Dec 2026.**
+  - `xcodebuild … test`: TEST SUCCEEDED, 118 Swift Testing tests in 18 suites (12 new: `RemindersTests` 9, `BackupTests` 2, `MenuBarTests` 1). `xcodebuild -scheme BackLog build`: BUILD SUCCEEDED in Debug and Release, with no warnings. No shared code changed, so Gradle wasn't rerun.
+  - The tests cover: scheduling and following edits, completions and deletions; the fresh start at launch, keeping and removing notifications on screen; a fired reminder staying on screen until its task is done; snoozing; reminders waiting for permission, then scheduled once it's given or on activation; each button against the database, including stale ones; a button pressed during launch waiting for the database; a click opening the task; each request's trigger instant, UTC pin, category and body; export, then import into an empty database through a file on disk, with every list and task equal, a second import applying nothing, and refusals; and the sub-task offer's surface.
+  - **In the real app**, on the scratch profile, with a temporary Debug-only driver (now deleted) that took commands as distributed notifications:
+    - **Reminders fire with the window closed.** Two reminders set 2 minutes out arrived on time with the main window closed and BackLog in the menu bar. Both stayed on screen across a relaunch, since their tasks were open.
+    - **Each action works**, pressed by you on real notifications: Complete completed the task; Snooze 10 min and Snooze 1 hour each rescheduled the reminder that far ahead and took the notification off the screen; clicking a notification reopened the closed main window on the task's list. A tick in the real menu bar window completed a task and removed its old notification, and Escape closed the window.
+    - **Menu bar.** The status item showed the icon with "2", then "3". Quick-add in the real menu bar window created a task due tomorrow. In a hosted copy: the field with chips and the wrapped "Create list" offer at 360 pt, Cmd+L creating Groceries, Return saving and closing, and the new row under Today with its list, time and priority. Its rows moved from Today to Overdue at midnight without a relaunch.
+    - **An export imports back cleanly.** Export through the real save panel wrote every list and task (2 and 8). Importing that file back applied nothing and changed nothing (no new `change_log` rows). Export → import into an empty database matching field for field is `anExportImportsBackCleanly`.
+    - Settings' General and Data tabs were checked in screenshots. The signed app carries the user-selected files entitlement.
+  - **Not done here, moved to 2.6b:** changing the system time zone (it needs an administrator password), and launch at login surviving a reboot.
+  - **Not exercised:** light mode for the menu bar window; VoiceOver; Do Not Disturb or a Focus mode; more than 60 reminders in 14 days in the real app (the cap is the shared planner's, tested in 1.9).
+
+---
+
+### 2.6b Check the time-zone re-plan and launch at login
+**Depends on:** 2.6 · **Decisions:** D6
+
+**Build** nothing new, unless a check fails. These are the two 2.6 Done-when checks that need you at the Mac: one needs an administrator password, the other a reboot.
+
+**Done when**
+- With a reminder set at a wall time (say 09:00 tomorrow) and another set as a fixed instant, changing the zone in System Settings › General › Date & Time (Kolkata → London) reschedules the first one to 09:00 London time and leaves the second at its instant. Check the pending requests before and after, for example with a temporary hook that lists `pendingNotificationRequests()`.
+- With Settings › General › Open at login on, BackLog is running in the menu bar after a reboot. Register it from the build you actually use, not a DerivedData Debug build you may delete later.
+
 **Notes:** _(filled in by the session)_

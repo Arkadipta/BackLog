@@ -42,6 +42,25 @@ enum QuickAddKey: Equatable {
 /// SwiftUI's `TextField` can't colour a range or see Backspace at a
 /// particular spot, so this wraps an `NSTextView`.
 struct QuickAddField: NSViewRepresentable {
+    /// The type size, and how far the field grows before it scrolls.
+    struct Metrics {
+        let font: NSFont
+        let lineHeight: CGFloat
+        let maxLines: CGFloat
+
+        @MainActor init(size: CGFloat, maxLines: CGFloat) {
+            font = .systemFont(ofSize: size)
+            lineHeight = NSLayoutManager().defaultLineHeight(for: font).rounded(.up)
+            self.maxLines = maxLines
+        }
+
+        /// The quick-add panel's.
+        @MainActor static let panel = Metrics(size: 20, maxLines: 8)
+        /// The menu bar window's.
+        @MainActor static let menuBar = Metrics(size: 15, maxLines: 5)
+    }
+
+    var metrics: Metrics = .panel
     let text: String
     let chips: [QuickAddChip]
     /// The height the text needs, up to a limit; then it scrolls.
@@ -51,10 +70,6 @@ struct QuickAddField: NSViewRepresentable {
     /// Backspace at this UTF-16 offset; true if a chip took it.
     let onBackspace: (Int) -> Bool
 
-    static let font = NSFont.systemFont(ofSize: 20)
-    static let maxLines: CGFloat = 8
-    @MainActor static let lineHeight = NSLayoutManager().defaultLineHeight(for: font).rounded(.up)
-
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -63,7 +78,7 @@ struct QuickAddField: NSViewRepresentable {
         let textView = QuickAddTextView(usingTextLayoutManager: false)
         textView.delegate = context.coordinator
         textView.coordinator = context.coordinator
-        textView.font = Self.font
+        textView.font = metrics.font
         textView.textColor = .labelColor
         textView.insertionPointColor = .controlAccentColor
         textView.drawsBackground = false
@@ -178,11 +193,11 @@ struct QuickAddField: NSViewRepresentable {
         func fitHeight() {
             guard let textView, let layoutManager = textView.layoutManager, let container = textView.textContainer else { return }
             layoutManager.ensureLayout(for: container)
-            let line = QuickAddField.lineHeight
+            let line = field.metrics.lineHeight
             var used = layoutManager.usedRect(for: container).height
             // A trailing newline's empty line isn't in the used rect.
             if textView.string.hasSuffix("\n") { used += line }
-            let limit = line * QuickAddField.maxLines
+            let limit = line * field.metrics.maxLines
             let scrolls = used > limit + 0.5
             if let scrollView = textView.enclosingScrollView, scrollView.hasVerticalScroller != scrolls {
                 scrollView.hasVerticalScroller = scrolls

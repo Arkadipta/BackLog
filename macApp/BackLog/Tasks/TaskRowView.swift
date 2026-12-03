@@ -131,12 +131,13 @@ struct Checkbox: View {
     let item: TaskItem
     let color: Color
     let model: TasksModel
+    var surface: TasksModel.Surface = .main
     /// Increased on a selected row, whose accent background would hide colours.
     @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
         Button {
-            Task { await model.setCompleted(item, !item.isCompleted) }
+            Task { await model.setCompleted(item, !item.isCompleted, on: surface) }
         } label: {
             Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 17))

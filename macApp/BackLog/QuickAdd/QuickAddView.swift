@@ -6,55 +6,14 @@ import SwiftUI
 struct QuickAddView: View {
     let model: QuickAddModel
     let onKey: (QuickAddKey) -> Void
-    @State private var fieldHeight = QuickAddField.lineHeight
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let width: CGFloat = 640
     /// Room around the card for its shadow.
     static let margin: CGFloat = 28
 
     var body: some View {
-        let chips = model.chips
         VStack(alignment: .leading, spacing: 12) {
-            // The field has no baseline SwiftUI can see, so both align at the
-            // top, the icon centred on the first line.
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 20))
-                    .foregroundStyle(.tint)
-                    .frame(height: QuickAddField.lineHeight)
-                    .accessibilityHidden(true)
-                QuickAddField(
-                    text: model.text,
-                    chips: chips,
-                    height: $fieldHeight,
-                    onChange: { text, edit in model.update(text: text, edit: edit) },
-                    onKey: onKey,
-                    onBackspace: { model.revertChip(endingAt: $0) }
-                )
-                .frame(height: fieldHeight)
-                .overlay(alignment: .topLeading) {
-                    if model.text.isEmpty {
-                        Text("Call bank tomorrow 5pm !high @finance")
-                            .font(.system(size: 20))
-                            .foregroundStyle(.tertiary)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
-            }
-            if !chips.isEmpty {
-                FlowLayout(spacing: 6) {
-                    ForEach(chips) { chip in
-                        ChipView(chip: chip)
-                            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
-                    }
-                }
-                .padding(.leading, 30)
-                .animation(chipAnimation, value: chips.map(\.id))
-            }
-            StatusLine(model: model, onKey: onKey)
-                .padding(.leading, 30)
+            QuickAddEditor(model: model, metrics: .panel, onKey: onKey)
             Divider()
             KeyHints()
         }
@@ -71,6 +30,65 @@ struct QuickAddView: View {
         .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
         .padding(Self.margin)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The field, its chips and the status line: the panel's, and the menu bar
+/// window's at a smaller size.
+struct QuickAddEditor: View {
+    let model: QuickAddModel
+    let metrics: QuickAddField.Metrics
+    let onKey: (QuickAddKey) -> Void
+    @State private var fieldHeight: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let chips = model.chips
+        let size = metrics.font.pointSize
+        let iconWidth = (size * 1.5).rounded()
+        VStack(alignment: .leading, spacing: (size * 0.6).rounded()) {
+            // The field has no baseline SwiftUI can see, so both align at the
+            // top, the icon centred on the first line.
+            HStack(alignment: .top, spacing: 0) {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: metrics.font.pointSize))
+                    .foregroundStyle(.tint)
+                    .frame(width: iconWidth, height: metrics.lineHeight, alignment: .leading)
+                    .accessibilityHidden(true)
+                QuickAddField(
+                    metrics: metrics,
+                    text: model.text,
+                    chips: chips,
+                    height: Binding(get: { fieldHeight ?? metrics.lineHeight }, set: { fieldHeight = $0 }),
+                    onChange: { text, edit in model.update(text: text, edit: edit) },
+                    onKey: onKey,
+                    onBackspace: { model.revertChip(endingAt: $0) }
+                )
+                .frame(height: fieldHeight ?? metrics.lineHeight)
+                .overlay(alignment: .topLeading) {
+                    if model.text.isEmpty {
+                        Text("Call bank tomorrow 5pm !high @finance")
+                            .font(.system(size: metrics.font.pointSize))
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            if !chips.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(chips) { chip in
+                        ChipView(chip: chip)
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                    }
+                }
+                .padding(.leading, iconWidth)
+                .animation(chipAnimation, value: chips.map(\.id))
+            }
+            StatusLine(model: model, onKey: onKey)
+                .padding(.leading, iconWidth)
+        }
     }
 
     /// Chips pop in on a spring as tokens are recognised; a fade with Reduce Motion.
@@ -101,11 +119,10 @@ private struct StatusLine: View {
 
     var body: some View {
         if let name = model.unknownListName, let proposed = model.proposedListName {
-            HStack(spacing: 8) {
-                Text("No list starts with “\(name)”, so this goes to your default list.")
-                    .foregroundStyle(.secondary)
-                Button("Create “\(proposed)” ⌘L") { onKey(.createList) }
-                    .controlSize(.small)
+            // Side by side in the panel; one under the other in the menu bar.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { offer(name); create(proposed) }
+                VStack(alignment: .leading, spacing: 6) { offer(name); create(proposed) }
             }
             .font(.callout)
         } else if let status = model.status {
@@ -114,12 +131,25 @@ private struct StatusLine: View {
                 Label("Added “\(title)” to \(listName)", systemImage: "checkmark.circle.fill")
                     .font(.callout)
                     .foregroundStyle(.green)
+                    .lineLimit(2)
             case .problem(let message):
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
                     .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private func offer(_ name: String) -> some View {
+        Text("No list starts with “\(name)”, so this goes to your default list.")
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func create(_ proposed: String) -> some View {
+        Button("Create “\(proposed)” ⌘L") { onKey(.createList) }
+            .controlSize(.small)
     }
 }
 

@@ -50,6 +50,8 @@ targets:
       path: BackLog/BackLog.entitlements
       properties:
         com.apple.security.app-sandbox: true
+        # Settings › Data: the save and open panels for export and import (2.6).
+        com.apple.security.files.user-selected.read-write: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.backlog.app
