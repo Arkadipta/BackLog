@@ -46,7 +46,10 @@ struct BackupTests {
 
         let exporter = BackupModel(repository: data.backups)
         let file = try #require(await exporter.exportData())
-        #expect(BackupModel.fileName(on: Date(timeIntervalSince1970: 1_800_000_000)).hasSuffix(".json"))
+        // 00:07 on 4 Dec in Kolkata is still 3 Dec in UTC; the name takes the local date.
+        let justAfterMidnight = Date(timeIntervalSince1970: 1_796_323_020)
+        #expect(BackupModel.fileName(on: justAfterMidnight, in: TimeZone(identifier: "Asia/Kolkata")!) == "BackLog 2026-12-04.json")
+        #expect(BackupModel.fileName(on: justAfterMidnight, in: .gmt) == "BackLog 2026-12-03.json")
 
         // Into an empty database, through a file on disk as the open panel gives it.
         let target = try TestDatabase()

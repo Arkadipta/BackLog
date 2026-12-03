@@ -22,9 +22,10 @@ final class BackupModel {
         self.repository = repository
     }
 
-    /// The export's file name, dated with today: `BackLog 2026-12-03.json`.
-    static func fileName(on date: Date = .now) -> String {
-        "BackLog \(date.formatted(.iso8601.year().month().day())).json"
+    /// The export's file name, dated with today here: `BackLog 2026-12-03.json`.
+    /// (`.iso8601` alone formats in UTC, which is yesterday after midnight in Kolkata.)
+    static func fileName(on date: Date = .now, in zone: TimeZone = .current) -> String {
+        "BackLog \(date.formatted(Date.ISO8601FormatStyle(timeZone: zone).year().month().day())).json"
     }
 
     /// Every list and task, deleted ones included, as UTF-8 JSON. Nil if it
