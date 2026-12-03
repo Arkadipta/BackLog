@@ -3,7 +3,9 @@ import SwiftUI
 
 @main
 struct BackLogApp: App {
-    @State private var app = AppModel()
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+
+    private var app: AppModel { delegate.app }
 
     var body: some Scene {
         Window("BackLog", id: "main") {
@@ -18,6 +20,13 @@ struct BackLogApp: App {
             SettingsView()
                 .environment(app)
         }
+
+        MenuBarExtra {
+            MenuBarView(app: app)
+        } label: {
+            MenuBarLabel(app: app)
+        }
+        .menuBarExtraStyle(.window)
     }
 }
 

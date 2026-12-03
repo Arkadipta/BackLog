@@ -5,7 +5,7 @@ import KeyboardShortcuts
 import Observation
 
 /// Opens the database once per launch and owns every feature model, so they
-/// outlive the main window (the menu bar needs them in 2.6).
+/// outlive the main window: the menu bar and reminders need them with it closed.
 @MainActor @Observable
 final class AppModel {
     enum Phase {
@@ -23,6 +23,10 @@ final class AppModel {
     @ObservationIgnored private var quickAddPanel: QuickAddPanelController?
     private let environment: AppEnvironment
 
+    /// Callers waiting for the database, such as a notification's button
+    /// pressed while BackLog was launching.
+    @ObservationIgnored private var readyWaiters: [CheckedContinuation<ReadyModels?, Never>] = []
+
     init(environment: AppEnvironment = .current) {
         self.environment = environment
         settings = AppSettings(defaults: environment.defaults)
@@ -32,6 +36,9 @@ final class AppModel {
             registerHotkeys()
         }
     }
+
+    /// Notifications, hotkeys and the login item. The hosted tests leave them alone.
+    var usesSystemServices: Bool { environment.opensDatabaseAtLaunch }
 
     /// The global hotkeys (spec, Mac app › Global hotkeys). The hosted tests
     /// don't register them.
@@ -62,6 +69,23 @@ final class AppModel {
         if case .ready(let models) = phase { models } else { nil }
     }
 
+    /// The models once the database is open; nil if it couldn't be.
+    func whenReady() async -> ReadyModels? {
+        switch phase {
+        case .ready(let models): return models
+        case .failed: return nil
+        case .opening: return await withCheckedContinuation { readyWaiters.append($0) }
+        }
+    }
+
+    /// A reminder's notification was clicked, or one of its buttons pressed.
+    func handleReminder(_ action: ReminderAction, taskId: String) async {
+        guard let ready = await whenReady() else { return }
+        guard action == .open else { return await ready.reminders.perform(action, taskId: taskId) }
+        showMainWindow()
+        if let task = await ready.reminders.task(taskId) { ready.open(task) }
+    }
+
     /// Creates, migrates and seeds the database (D5), then starts the models.
     func open() async {
         guard ready == nil else { return }
@@ -72,10 +96,14 @@ final class AppModel {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             }
             let data = try await openLocalData(directory: directory?.path(percentEncoded: false))
-            phase = .ready(ReadyModels(data: data, settings: settings))
+            let notifications: NotificationScheduling? = usesSystemServices ? SystemNotifications() : nil
+            phase = .ready(ReadyModels(data: data, settings: settings, notifications: notifications))
         } catch {
             phase = .failed(error.localizedDescription)
         }
+        let waiters = readyWaiters
+        readyWaiters = []
+        for waiter in waiters { waiter.resume(returning: ready) }
     }
 }
 
@@ -94,8 +122,13 @@ final class ReadyModels {
     let search: SearchModel
     let palette: PaletteModel
     let quickAdd: QuickAddModel
+    /// The menu bar's own field, so its text is apart from the panel's.
+    let menuBarQuickAdd: QuickAddModel
+    let reminders: RemindersModel
+    let backup: BackupModel
 
-    init(data: LocalData, settings: AppSettings) {
+    /// With `notifications`, reminders are scheduled there.
+    init(data: LocalData, settings: AppSettings, notifications: NotificationScheduling? = nil) {
         self.settings = settings
         navigation = NavigationModel()
         undo = UndoModel(repository: data.undo)
@@ -107,8 +140,12 @@ final class ReadyModels {
         search = SearchModel(repository: data.tasks)
         palette = PaletteModel(repository: data.tasks)
         quickAdd = QuickAddModel(tasks: tasks, lists: lists, settings: settings)
+        menuBarQuickAdd = QuickAddModel(tasks: tasks, lists: lists, settings: settings)
+        reminders = RemindersModel(repository: data.reminders, tasks: data.tasks, undo: undo, notifications: notifications)
+        backup = BackupModel(repository: data.backups)
         lists.start()
         dateViews.start()
+        reminders.start()
     }
 
     /// Shows the task selected in its list, with the inspector open: a

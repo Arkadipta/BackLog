@@ -10,6 +10,8 @@ final class TasksModel {
     /// A task was completed while it had open sub-tasks (spec, Integrity rules).
     struct SubtaskOffer: Equatable {
         let taskId: String
+        /// Where the task was ticked, and so where the question shows.
+        let surface: Surface
         let title: String
         let openCount: Int
         /// The completion's inverse. It goes to Undo once the offer is
@@ -30,6 +32,17 @@ final class TasksModel {
     /// With `adding == .cursor`, the task the next new one goes after. Each
     /// new task becomes the next one's anchor, so they stay in typing order.
     private(set) var cursorAnchor: String?
+
+    /// The main window, or the menu bar's window.
+    enum Surface: Equatable {
+        case main
+        case menuBar
+    }
+
+    /// The offer that `surface` shows, if any.
+    func subtaskOffer(on surface: Surface) -> SubtaskOffer? {
+        subtaskOffer?.surface == surface ? subtaskOffer : nil
+    }
 
     /// What the inline add field adds.
     enum AddTarget: Hashable {
@@ -148,17 +161,19 @@ final class TasksModel {
         await write("Rename") { try await self.repository.setTitle(taskId: task.id, title: title) }
     }
 
-    func setCompleted(_ task: TaskItem, _ completed: Bool) async {
-        if completed { await complete(task) } else { await uncomplete(task) }
+    func setCompleted(_ task: TaskItem, _ completed: Bool, on surface: Surface = .main) async {
+        if completed { await complete(task, on: surface) } else { await uncomplete(task) }
     }
 
-    private func complete(_ task: TaskItem) async {
+    private func complete(_ task: TaskItem, on surface: Surface) async {
         await write("Complete") {
             let completion = try await self.repository.complete(taskId: task.id, includeSubtasks: false)
             let open = completion.openSubtaskIds.count
             guard open > 0 else { return completion.undo }
             // Undo waits for the answer, so one step covers both writes.
-            let offer = SubtaskOffer(taskId: task.id, title: task.title, openCount: open, undo: completion.undo)
+            let offer = SubtaskOffer(
+                taskId: task.id, surface: surface, title: task.title, openCount: open, undo: completion.undo
+            )
             self.subtaskOffer = offer
             self.unansweredOffer = offer
             return .companion.EMPTY

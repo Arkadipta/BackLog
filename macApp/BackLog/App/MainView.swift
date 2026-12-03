@@ -58,10 +58,10 @@ private struct MiddleColumn: View {
             .confirmationDialog(
                 "Complete the sub-tasks too?",
                 isPresented: Binding(
-                    get: { tasks.subtaskOffer != nil },
+                    get: { tasks.subtaskOffer(on: .main) != nil },
                     set: { if !$0 { tasks.dismissOffer() } }
                 ),
-                presenting: tasks.subtaskOffer
+                presenting: tasks.subtaskOffer(on: .main)
             ) { offer in
                 Button(offer.openCount == 1 ? "Complete Sub-task" : "Complete \(offer.openCount) Sub-tasks") {
                     tasks.respond(to: offer, completingSubtasks: true)
