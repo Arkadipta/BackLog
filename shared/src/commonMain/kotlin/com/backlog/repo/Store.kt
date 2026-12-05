@@ -21,9 +21,9 @@ import kotlin.coroutines.CoroutineContext
 
 /**
  * What the repositories share: one database, its one [ChangeEngine], and a
- * lock that makes each write's read-check-write atomic. 3.2's sync engine
- * should take [writeLock] around `applyRemote`, so a remote batch never lands
- * between a repository's checks and its write.
+ * lock that makes each write's read-check-write atomic. The sync engine (3.2)
+ * applies remote batches through [transact], under the same lock, so one
+ * never lands between a repository's checks and its write.
  */
 internal class Store(
     val db: LocalDatabase,
@@ -53,6 +53,13 @@ internal class Store(
     suspend fun <T> write(block: WriteScope.() -> T): T = withContext(context) {
         writeLock.withLock {
             db.queries.transactionWithResult { WriteScope(this@Store).block() }
+        }
+    }
+
+    /** Runs [block] in one transaction under [writeLock], on [context]; for work that isn't a repository write. */
+    suspend fun <T> transact(block: () -> T): T = withContext(context) {
+        writeLock.withLock {
+            db.queries.transactionWithResult { block() }
         }
     }
 }

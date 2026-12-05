@@ -41,3 +41,41 @@ ORDER BY id;
 
 repairLists:
 SELECT id, deleted_at FROM list;
+
+-- The sync engine's bookkeeping (3.2) -------------------------------------
+
+-- What the next restamp may keep: every stamp at or below a bound (D17).
+maxClockAtMost:
+SELECT max(hlc) AS hlc FROM field_clock WHERE hlc <= ?;
+
+-- Fields stamped above a bound: a fast clock's edits, to be re-stamped (D17).
+clocksAbove:
+SELECT tbl, row_id, field, hlc FROM field_clock WHERE hlc > ? ORDER BY hlc;
+
+maxChangeSeq:
+SELECT coalesce(max(seq), 0) AS seq FROM change_log;
+
+-- D12: a row goes once every configured transport has pushed past it. With
+-- no transport configured nothing is pruned, and a transport waiting for a
+-- full push (pushed_seq = -1) holds everything back.
+pruneChangeLog:
+DELETE FROM change_log
+WHERE (SELECT count(*) FROM sync_state) > 0
+  AND seq <= (SELECT min(pushed_seq) FROM sync_state);
+
+-- A transport seen for the first time starts with a full push (-1, see
+-- SyncEngine.FULL_PUSH) and no pull cursor, which bootstraps it.
+syncStateInit:
+INSERT OR IGNORE INTO sync_state(transport, pushed_seq, pull_cursor) VALUES (?, -1, NULL);
+
+syncState:
+SELECT pushed_seq, pull_cursor, last_synced_at FROM sync_state WHERE transport = ?;
+
+setPushedSeq:
+UPDATE sync_state SET pushed_seq = ? WHERE transport = ?;
+
+setPullCursor:
+UPDATE sync_state SET pull_cursor = ? WHERE transport = ?;
+
+setLastSyncedAt:
+UPDATE sync_state SET last_synced_at = ? WHERE transport = ?;

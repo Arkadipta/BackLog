@@ -106,7 +106,59 @@ Gate (spec): every scripted scenario converges, and a 7-day soak stays under 5% 
 - coalescing that keeps the earliest `base_hlc`;
 - two in-process engines converging on a scripted edit sequence.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | What | Where |
+  | --- | --- |
+  | `SyncTransport`, `PushResult`, `PullPage`, `ValueCodec`, `SyncFailure` | `shared/…/sync/SyncTransport.kt` |
+  | The D17 cycle, backoff, coalescing of calls | `shared/…/sync/SyncEngine.kt` |
+  | `SyncStatus` (`Idle`, `Syncing`, `Failed`), `SyncErrorKind`, `SyncReport` (public) | `shared/…/sync/SyncStatus.kt` |
+  | API.md on Ktor, status → failure mapping, `ping()` | `shared/…/sync/CloudflareTransport.kt`, bodies in `CloudflareWire.kt` |
+  | Clock offset and re-stamping | `ChangeEngine.observeServerTime` and `restamp`, `HlcClock.reset` |
+  | `sync_state` and pruning queries | `Sync.sq` (bottom) |
+  | The fake Worker (API.md in memory, on Ktor's `MockEngine`) and the test device | `commonTest/…/sync/FakeWorker.kt`, `SyncFixture.kt` |
+
+- **Public API.** `LocalData.cloudflareSync(workerUrl, authToken, maxBackoffMillis)` returns a `SyncEngine` with `suspend fun sync(force = false): SyncReport` and `status: StateFlow<SyncStatus>`. `sync` never throws except to cancel. 3.3 will change the factory to take the master secret. The failed state is `SyncStatus.Failed`, not `Error`, so it doesn't shadow Swift's `Error`.
+  - **3.5:** Swift calls `sync()` async, so `SyncEngine` needs a line in `KotlinSendable.swift`. `CloudflareTransport.ping()` is internal; "Test connection" needs a public wrapper.
+  - **3.4:** `:synctest` sees only public API. It will need a JVM `LocalData` opener with an adjustable clock (only the Mac has `ManualClock`), and a public `dump()`.
+- **Versions.** Ktor 3.6.1 from the catalog: `ktor-client-core` in common, OkHttp on Android and the JVM, Darwin on macOS, `ktor-client-mock` in tests. `shared` now applies the kotlinx-serialization plugin, for the `@Serializable` wire bodies. The Mac app links the static framework with Ktor Darwin without any `project.yml` change.
+  - **4.5:** the Android app's manifest has no `INTERNET` permission yet.
+- **The cycle, as built** (D17 refined, see decisions.md):
+  - **Pull.** Each page is decoded, applied with `repair = false`, and its cursor saved, in one transaction under `Store.writeLock`. The Worker is only ever sent a `since` that's applied. A `local_meta` flag (`sync_repair_pending`) is set by any page that applied something and cleared by the D14 repair at the end of the pull, so a cycle cut short still owes the repair, and the next one runs it even if it pulls nothing new.
+  - **Push.** The outbox is collapsed once (D12), sent in batches of `maxPushBatch`, and `pushed_seq` moves only after the last batch. A failure in batch 2 re-sends batch 1 next time, as `stale`, which is harmless. That's the fix for 1.3's warning about cursors inside a run.
+  - **Full push.** A transport seen for the first time, or after `409 resync_required`, gets `pushed_seq = -1`. It then pushes `snapshot()`: every field the device has, the pulled ones included, without the seeds' zero stamps. A pruned log therefore never loses anything for a new transport (6.2).
+  - **Pruning (D12).** After a successful cycle, `change_log` rows at or below the lowest `pushed_seq` in `sync_state` are deleted. With no transport configured, nothing is pruned. An export (D20) of pruned notes has no `base_hlc` to give, which D20 already allows.
+  - **A failed pull doesn't stop the push**, except on 401, `not_configured` and 429, where the push would fail the same way.
+  - **One cycle at a time.** Calls made while a cycle runs wait, and one more cycle then serves all of them.
+- **Clock skew (D17 refined).**
+  - Every 200 carries `server_time`. The engine compares it with the device clock halfway through the request. A difference over 60 s becomes the HLC's offset; anything less is taken for network delay and sets it to 0, so fixing the device clock undoes it. The offset is kept in `local_meta` (`clock_offset_ms`). Only HLC stamps use it; repository times such as `completed_at` stay on the device clock.
+  - On `clock_skew`, `restamp` gives every `field_clock` stamp past `server_time + 5 min` a new stamp under this device's id, with the field's current value and its notes base, and logs it. That includes imported changes carrying another device's id (1.9's warning). Then the outbox is pushed once more. The new stamps sit at the server's limit, `server_time + 5 min`, not at the corrected now: the server may hold a peer's stamp up to 5 min ahead, and the re-stamped edit has to beat it (`aReStampedEditStillBeatsAPeerWhoseClockIsSlightlyAhead`). Local stamps then share that wall time for up to 5 minutes.
+  - If any refused field wasn't re-stamped, `pushed_seq` stays put; a second refusal ends the cycle as `CLOCK_SKEW`.
+- **Backoff.** It starts at 5 s and doubles per failed cycle, capped at `maxBackoffMillis`, which is the platform's sync interval: 5 min on the Mac, 15 on Android. The wait is half fixed and half random. `PROTOCOL`, `CODEC` and `INTERNAL` wait the cap. `UNAUTHORIZED` and `NOT_CONFIGURED` wait for `sync(force = true)`. `RATE_LIMITED` waits for `retry_at` even when forced. `SyncStatus.Failed.retryAt` says when, so a platform can schedule the retry; calls before then return `ran = false` without a request.
+- **For 3.3.** `ValueCodec.encode/decode(tbl, rowId, field, value)` is applied in the engine, on both sides of the transport. A whole page is decoded before anything is applied, so a `SyncFailure.Codec` applies nothing and saves no cursor. The push still runs. `CODEC` waits the longest backoff.
+- **Costs worth knowing (3.5's soak).**
+  - The Worker returns a device's own accepted changes on its next pull, and the apply ignores them: one extra read per pushed field.
+  - A second device's bootstrap full-pushes what it just pulled, all `stale`: about 3 reads per field, so about 15,000 for 5,000 fields, 0.3% of a day's reads.
+- **Open: a replaced database the client can't detect.** 3.1 noted that `409` only fires while a device's cursor is above the new database's `max_seq`. Once another device's full push has raised `max_seq` past it, that device pulls from its old cursor and silently misses the rows below. `aReplacedServerDatabaseIsRebuiltFromTheDevices` covers the case the contract does detect. A fix is a database epoch: a random id in the Worker's `meta`, returned in every pull, stored with the cursor, and a resync whenever it changes. It's a Worker change, so it belongs before 3.5's deploy, or in 6.1, which reuses the 409.
+- **Evidence, 5 Dec 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :shared:verifySqlDelightMigration`: BUILD SUCCESSFUL. 301 tests on jvm, 301 on the Android host and 303 on macosArm64, 0 failures. The 29 new ones are `SyncEngineTest` 21 and `CloudflareTransportTest` 8.
+  - The Done-when items map to these tests (all in `SyncEngineTest` unless named):
+    - page boundaries: `pullsPageByPageAndSendsOnlyCursorsItHasApplied` (`since` = 0, 3, 6, …), `anExactlyFullLastPageEndsThePull`, `anInterruptedPullResumesFromTheLastAppliedPage`, `repairsRunOnceAfterTheLastPageEvenIfTheCycleIsCutShort`;
+    - push succeeding while pull fails: `aPushStillGoesOutWhileThePullFails`. The reverse: `aPullIsKeptWhileThePushFails`, `aFailedSecondBatchSendsTheWholeOutboxAgain`;
+    - skew re-stamping: `aFastClockIsReStampedAndPushedAgain` (10 min fast; the notes keep their base, and later edits need no re-stamp), `aReStampedEditStillBeatsAPeerWhoseClockIsSlightlyAhead`, `anImportedChangeIsReStampedUnderThisDevicesId`, `aClockSoFarOffThatReStampingFailsIsReported`;
+    - the 429 pause: `theDailyLimitPausesEverythingUntilMidnightUtc` (no request, forced or not, until 00:00 UTC, then a normal cycle), `theDailyLimitOnPushAlsoPauses`, and `CloudflareTransportTest.theDailyLimitCarriesItsRetryTime` (`retry_at`, `Retry-After` as a date or in seconds, `Date`);
+    - coalescing that keeps the earliest `base_hlc`: `coalescingKeepsTheEarliestBaseAcrossBatchesAndRetries` (three notes edits and two title edits, one change per push, the second push failing);
+    - two in-process engines converging: `twoEnginesConvergeOnAScriptedEditSequence`, with different page and batch sizes per device. It covers rename vs complete, a notes conflict, a recurring completion and sub-task vs a list delete, an indent, and delete vs edit. It ends with identical `dump(withClocks)`, integrity holding, and both logs pruned to empty.
+  - Also covered: backoff timing and reset (`networkErrorsBackOffExponentiallyWithJitterUpToTheInterval`), a refused token (`aRefusedTokenStopsUntilForced`), 409 (`aReplacedServerDatabaseIsRebuiltFromTheDevices`), call coalescing (`callsDuringACycleShareOneMoreCycle`), and the wire format against literal API.md bodies (`CloudflareTransportTest`).
+  - To check that the tests can fail, I broke the code five ways, and each break failed tests:
+    - moving `pushed_seq` after each batch: 3 tests;
+    - no repair flag: 1;
+    - ignoring `server_time`: 2;
+    - `force` overriding the 429 pause: 1;
+    - a re-stamp floor at the corrected now instead of the server's limit: 1.
+  - A temporary JVM test, not committed, ran two engines against `npx wrangler dev` with real OkHttp, a page size of 3 and a stamp 10 minutes ahead. The first push stored 17 fields, and the second device bootstrapped them in 6 pages. The fast stamp was refused with `clock_skew`, re-stamped, and accepted. Both dumps ended identical.
+  - `./gradlew :androidApp:assembleDebug`: OK. `xcodebuild -scheme BackLog build`: BUILD SUCCEEDED. `xcodebuild … test`: 118 tests in 18 suites passed.
 
 ---
 

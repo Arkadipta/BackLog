@@ -87,7 +87,7 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac.
 | ID | Task | Depends on | Status |
 | --- | --- | --- | --- |
 | 3.1 | Worker and D1 | 1.1 | done |
-| 3.2 | Sync engine and Cloudflare transport | 1.3, 3.1 | todo |
+| 3.2 | Sync engine and Cloudflare transport | 1.3, 3.1 | done |
 | 3.3 | End-to-end encryption | 3.2 | todo |
 | 3.4 | Two-device test client and conflict scenarios | 3.3, 1.6 | todo |
 | 3.5 | Mac sync, pairing and deploy | 3.4, 2.6 | todo |
