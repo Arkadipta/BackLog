@@ -5,6 +5,8 @@ plugins {
     alias(libs.plugins.android.kmp.library)
     alias(libs.plugins.sqldelight)
     alias(libs.plugins.skie)
+    // The sync wire format (3.2): @Serializable request and response bodies.
+    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
@@ -40,8 +42,10 @@ kotlin {
             api(libs.kotlinx.datetime)
             implementation(libs.sqldelight.runtime)
             implementation(libs.sqldelight.coroutines)
-            // JSON values in change_log and on the wire (1.3). No compiler plugin yet: only JsonElement is used.
+            // JSON values in change_log (1.3) and the Worker's wire format (3.2).
             implementation(libs.kotlinx.serialization.json)
+            // CloudflareTransport (3.2). Each target adds its engine below.
+            implementation(libs.ktor.client.core)
             implementation(libs.cryptography.core)
             // JDK on jvm/Android; CryptoKit + CommonCrypto on macOS.
             implementation(libs.cryptography.provider.optimal)
@@ -49,9 +53,12 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
+            // The fake Worker (3.2) answers CloudflareTransport's requests in memory.
+            implementation(libs.ktor.client.mock)
         }
         androidMain.dependencies {
             implementation(libs.sqldelight.android.driver)
+            implementation(libs.ktor.client.okhttp)
         }
         // The host test runs on a plain JVM, so it uses the JDBC driver, not the Android one.
         getByName("androidHostTest").dependencies {
@@ -59,9 +66,12 @@ kotlin {
         }
         jvmMain.dependencies {
             implementation(libs.sqldelight.sqlite.driver)
+            // The same engine as Android, for tests and 3.4's command-line client.
+            implementation(libs.ktor.client.okhttp)
         }
         macosMain.dependencies {
             implementation(libs.sqldelight.native.driver)
+            implementation(libs.ktor.client.darwin)
         }
     }
 }

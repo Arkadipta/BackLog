@@ -10,6 +10,9 @@ import com.backlog.time.Clock
 import com.backlog.time.SystemClock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.math.abs
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
@@ -27,6 +30,7 @@ import kotlin.time.Instant
  * each commit the engine notifies SQLDelight's listeners for the tables it
  * touched, and query Flows re-run.
  */
+@OptIn(ExperimentalAtomicApi::class)
 internal class ChangeEngine(
     private val db: LocalDatabase,
     private val clock: Clock = SystemClock,
@@ -38,11 +42,44 @@ internal class ChangeEngine(
     private val driver = db.driver
     private val sync = db.queries.syncQueries
 
+    private val meta = db.queries.localMetaQueries
+
+    /**
+     * How far the device clock runs ahead of the sync server's (D17), in ms.
+     * Stamps use the device clock minus this, so a fast clock's edits aren't
+     * refused as `clock_skew` again and again. Kept in `local_meta`, so it
+     * holds across launches.
+     */
+    private val offset = AtomicLong(meta.selectValue(MetaKeys.CLOCK_OFFSET).executeAsOneOrNull()?.toLongOrNull() ?: 0L)
+
+    /** The clock the HLC reads: the device clock corrected by [clockOffsetMillis]. */
+    private val hlcTime = object : Clock {
+        override fun nowMillis(): Long = clock.nowMillis() - offset.load()
+    }
+
     internal val hlc = HlcClock(
         deviceId,
-        clock,
+        hlcTime,
         last = sync.maxClock().executeAsOne().hlc?.let(Hlc::decodeOrNull),
     )
+
+    /** The current correction to the device clock; see [observeServerTime]. */
+    val clockOffsetMillis: Long get() = offset.load()
+
+    /**
+     * Takes in the server's clock from a sync response (D17). [localMillis]
+     * is the device clock at the moment the server read its own, best taken
+     * halfway through the request. A difference within [SKEW_TOLERANCE_MS]
+     * is network noise and leaves stamps on the device clock; anything more
+     * becomes the offset. That also undoes the offset once the device clock
+     * is put right.
+     */
+    fun observeServerTime(localMillis: Long, serverMillis: Long) {
+        val skew = localMillis - serverMillis
+        val next = if (abs(skew) > SKEW_TOLERANCE_MS) skew else 0L
+        if (offset.exchange(next) == next) return
+        if (next == 0L) meta.deleteKey(MetaKeys.CLOCK_OFFSET) else meta.upsert(MetaKeys.CLOCK_OFFSET, next.toString())
+    }
 
     /**
      * Applies local edits in order, in one transaction. Each edit gets its
@@ -124,6 +161,58 @@ internal class ChangeEngine(
 
         val repairs = if (applied > 0 && repair) repairInTransaction(touched) else emptyList()
         ApplyResult(applied, ignored, unknown, merges, repairs)
+    }
+
+    /**
+     * D17's answer to a `clock_skew` result: gives every field stamped more
+     * than [maxAheadMillis] past [serverMillis] a new stamp the server will
+     * take, and logs each as a new local change with the field's current
+     * value. Call it after [observeServerTime] has set the offset, or the
+     * next edit is skewed again.
+     *
+     * The new stamps sit at the server's limit, [serverMillis] +
+     * [maxAheadMillis]: every stamp the server holds for those fields was
+     * accepted at or below its own limit, so the re-stamped edits still win.
+     * Until the corrected clock passes that, later stamps share its wall time
+     * and count up.
+     *
+     * Only this device's fast clock can put a stamp out there, since the
+     * server refuses others' too, so it re-stamps every such field as its own.
+     * That includes imported changes still carrying another device's id
+     * (1.9): they're re-stamped under this device's id, never under theirs.
+     *
+     * @param bases the `base_hlc` each re-stamped `notes_md` change keeps:
+     *   that of the edit it replaces (D13), by (tbl, row, field).
+     * @return the new changes, or none when no stamp was over the limit.
+     */
+    fun restamp(
+        serverMillis: Long,
+        maxAheadMillis: Long,
+        bases: Map<Triple<String, String, String>, Hlc?> = emptyMap(),
+    ): List<Change> = inTransaction { _ ->
+        val limit = serverMillis + maxAheadMillis
+        // The clock is at or above every stored stamp, so if it's within the limit, they are.
+        if (hlc.current().wallMillis <= limit) return@inTransaction emptyList()
+        // An HLC sorts above this exactly when its wall time is above the limit:
+        // the counter can't pass ffff, and '~' sorts after every device id character.
+        val bound = limit.toString().padStart(Hlc.WALL_DIGITS, '0') + "-ffff-~"
+        val skewed = sync.clocksAbove(bound).executeAsList()
+        val kept = sync.maxClockAtMost(bound).executeAsOne().hlc?.let(Hlc::decodeOrNull) ?: Hlc.ZERO
+        if (skewed.isEmpty()) {
+            hlc.reset(kept)
+            return@inTransaction emptyList()
+        }
+        hlc.reset(maxOf(kept, Hlc(limit, 0, deviceId)))
+        skewed.mapNotNull { row ->
+            val spec = FieldRegistry.field(row.tbl, row.field_) ?: return@mapNotNull null
+            val value = readField(spec, row.row_id) ?: return@mapNotNull null
+            val stamp = hlc.tick()
+            val base = if (spec.mergesText) bases[Triple(row.tbl, row.row_id, row.field_)] else null
+            sync.setClock(row.tbl, row.row_id, row.field_, stamp.encode())
+            val change = Change(row.tbl, row.row_id, row.field_, value.toJson(), stamp, base)
+            sync.appendChange(change.tbl, change.rowId, change.field, change.value, stamp.encode(), deviceId, base?.encode())
+            change
+        }
     }
 
     /** Runs the D14 repairs on their own, and returns the local changes they wrote. */
@@ -305,6 +394,9 @@ internal class ChangeEngine(
 
     companion object {
         const val NOTES_FIELD = "notes_md"
+
+        /** A server clock difference up to this is taken for network delay, not skew. */
+        const val SKEW_TOLERANCE_MS = 60_000L
 
         /**
          * Used in the conflict line when `local_meta` has no `device_name` yet.

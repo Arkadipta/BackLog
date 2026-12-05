@@ -1,0 +1,119 @@
+package com.backlog.sync
+
+/**
+ * How changes travel to and from other devices (spec, Architecture › `sync/`).
+ * The merge is the same for every transport; only this part differs. Cloudflare
+ * is the first ([CloudflareTransport]); Syncthing (6.2) and CalDAV (7.2) follow.
+ *
+ * Changes cross this interface as the device stores them: `value` is the
+ * field's JSON text. Encryption ([ValueCodec]) happens in [SyncEngine], on
+ * either side of it.
+ *
+ * Failures are thrown as [SyncFailure]. A transport never retries by itself;
+ * [SyncEngine] decides when to try again.
+ */
+internal interface SyncTransport {
+    /** The key of this transport's row in `sync_state`, such as `cloudflare`. */
+    val id: String
+
+    /** The most changes one [push] may carry. */
+    val maxPushBatch: Int
+
+    /**
+     * How far ahead of the server's clock a stamp may be before [push]
+     * answers [PushResult.CLOCK_SKEW]. The re-stamp after one (D17) stays
+     * within it.
+     */
+    val maxClockAheadMillis: Long
+
+    /** Sends at most [maxPushBatch] changes and says what became of each. */
+    suspend fun push(batch: List<Change>): PushResponse
+
+    /**
+     * Fetches the next page after [cursor]. Cursors are opaque to the engine
+     * and kept per transport in `sync_state`; null means never pulled, which
+     * bootstraps.
+     *
+     * @throws SyncFailure.ResyncRequired when the server can't continue from
+     *   [cursor]; the engine starts again from null and pushes everything.
+     */
+    suspend fun pull(cursor: String?): PullPage
+}
+
+/** What the server did with one pushed change, by position in the batch. */
+internal enum class PushResult {
+    /** Stored: it was newer than what the server had. */
+    ACCEPTED,
+
+    /** Not stored: the server already had this change or a newer one. */
+    STALE,
+
+    /** Not stored: stamped too far ahead of the server's clock (D17). */
+    CLOCK_SKEW,
+}
+
+internal data class PushResponse(
+    /** One per change pushed, in the same order. */
+    val results: List<PushResult>,
+    /** The server's clock as it answered, in UTC ms; null if it didn't say. */
+    val serverTime: Long?,
+)
+
+internal data class PullPage(
+    /** In the server's order. Their `value` is still encoded ([ValueCodec]). */
+    val changes: List<Change>,
+    /** Where the next pull continues: save it once [changes] are applied. */
+    val cursor: String,
+    /** True while there are more changes after this page. */
+    val more: Boolean,
+    /** The server's clock as it answered, in UTC ms; null if it didn't say. */
+    val serverTime: Long?,
+)
+
+/**
+ * Turns a field's JSON text into what the transport carries, and back (D18).
+ * The identity for now; 3.3 seals values with AES-GCM, using the field's
+ * `tbl/row_id/field` as associated data, which is why it's passed in.
+ */
+internal interface ValueCodec {
+    fun encode(tbl: String, rowId: String, field: String, value: String): String
+
+    /** @throws SyncFailure.Codec when [value] can't be decoded. It's never applied. */
+    fun decode(tbl: String, rowId: String, field: String, value: String): String
+
+    object Identity : ValueCodec {
+        override fun encode(tbl: String, rowId: String, field: String, value: String) = value
+
+        override fun decode(tbl: String, rowId: String, field: String, value: String) = value
+    }
+}
+
+/** A failed sync request, sorted by what the engine does next. */
+internal sealed class SyncFailure(val kind: SyncErrorKind, message: String, cause: Throwable? = null) : Exception(message, cause) {
+    /** No answer: offline, DNS, timeout, connection reset. */
+    class Network(message: String, cause: Throwable? = null) : SyncFailure(SyncErrorKind.NETWORK, message, cause)
+
+    /** The server answered with an error that may pass (5xx, `overloaded`). */
+    class Server(message: String) : SyncFailure(SyncErrorKind.SERVER, message)
+
+    /** D1's daily limit is used up; nothing works until [retryAt] (UTC ms). */
+    class RateLimited(val retryAt: Long, message: String) : SyncFailure(SyncErrorKind.RATE_LIMITED, message)
+
+    /** The token was refused. */
+    class Unauthorized(message: String) : SyncFailure(SyncErrorKind.UNAUTHORIZED, message)
+
+    /** The server isn't set up (no `AUTH_TOKEN`). */
+    class NotConfigured(message: String) : SyncFailure(SyncErrorKind.NOT_CONFIGURED, message)
+
+    /** A request or answer that breaks the contract: a bug on one side. */
+    class Protocol(message: String) : SyncFailure(SyncErrorKind.PROTOCOL, message)
+
+    /** A value that can't be decoded (3.3: decryption failed). */
+    class Codec(message: String, cause: Throwable? = null) : SyncFailure(SyncErrorKind.CODEC, message, cause)
+
+    /** Changes still refused for clock skew after re-stamping (D17). */
+    class ClockSkew(message: String) : SyncFailure(SyncErrorKind.CLOCK_SKEW, message)
+
+    /** The server can't continue from the cursor (its database was replaced). Handled by the engine. */
+    class ResyncRequired(message: String) : SyncFailure(SyncErrorKind.PROTOCOL, message)
+}

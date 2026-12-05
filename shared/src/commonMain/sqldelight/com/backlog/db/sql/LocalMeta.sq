@@ -3,3 +3,10 @@ SELECT value FROM local_meta WHERE key = ?;
 
 insertIfAbsent:
 INSERT OR IGNORE INTO local_meta(key, value) VALUES (?, ?);
+
+upsert:
+INSERT INTO local_meta(key, value) VALUES (?, ?)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+
+deleteKey:
+DELETE FROM local_meta WHERE key = ?;

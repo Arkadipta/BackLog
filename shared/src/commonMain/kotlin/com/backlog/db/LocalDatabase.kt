@@ -46,6 +46,18 @@ internal object MetaKeys {
 
     /** Shown in D13 conflict lines. Optional; set by the sync setup (3.5, 4.5). */
     const val DEVICE_NAME = "device_name"
+
+    /**
+     * How far this device's clock runs ahead of the sync server's, in ms
+     * (3.2). The HLC subtracts it. Missing means 0.
+     */
+    const val CLOCK_OFFSET = "clock_offset_ms"
+
+    /**
+     * Set while a pull cycle has applied pages without running the D14
+     * repairs yet (3.2), so a cycle cut short still repairs on the next one.
+     */
+    const val REPAIR_PENDING = "sync_repair_pending"
 }
 
 /**

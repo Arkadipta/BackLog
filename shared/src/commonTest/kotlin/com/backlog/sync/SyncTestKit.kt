@@ -111,10 +111,12 @@ internal fun assertConverged(a: Device, b: Device) {
 }
 
 /** The integrity rules that D14 restores, checked over every live task. */
-internal fun assertIntegrity(d: Device) {
-    val tasks = d.db.queries.syncQueries.repairTasks().executeAsList()
+internal fun assertIntegrity(d: Device) = assertIntegrity(d.name, d.db)
+
+internal fun assertIntegrity(d: String, db: LocalDatabase) {
+    val tasks = db.queries.syncQueries.repairTasks().executeAsList()
     val byId = tasks.associateBy { it.id }
-    val deadLists = d.db.queries.syncQueries.repairLists().executeAsList().filter { it.deleted_at != null }.map { it.id }.toSet()
+    val deadLists = db.queries.syncQueries.repairLists().executeAsList().filter { it.deleted_at != null }.map { it.id }.toSet()
     for (t in tasks.filter { it.deleted_at == null }) {
         assertTrue(t.list_id !in deadLists, "$d: live task ${t.id} is in deleted list ${t.list_id}")
         val parentId = t.parent_id ?: continue

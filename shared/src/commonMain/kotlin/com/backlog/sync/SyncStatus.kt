@@ -1,0 +1,82 @@
+package com.backlog.sync
+
+/**
+ * What the sync engine is doing, for the sync dot (3.5) and Android's
+ * settings (4.5). Times are UTC epoch ms.
+ */
+sealed interface SyncStatus {
+    /** When the last cycle that finished without an error ended; null if none has yet. */
+    val lastSuccessAt: Long?
+
+    /** Not syncing, and the last cycle succeeded (or none has run). */
+    data class Idle(override val lastSuccessAt: Long?) : SyncStatus
+
+    /** A cycle is running. */
+    data class Syncing(override val lastSuccessAt: Long?) : SyncStatus
+
+    /**
+     * The last cycle failed. Named `Failed`, not `Error`, so Swift's `Error` isn't shadowed.
+     *
+     * @property retryAt the earliest time an ordinary [SyncEngine.sync] will
+     *   try again; calls before it return at once. Null means it won't until
+     *   asked with `force` (the token was refused, or the server isn't set up).
+     *   For [SyncErrorKind.RATE_LIMITED] even `force` waits.
+     */
+    data class Failed(
+        val kind: SyncErrorKind,
+        val message: String,
+        val retryAt: Long?,
+        override val lastSuccessAt: Long?,
+    ) : SyncStatus
+}
+
+enum class SyncErrorKind {
+    /** No connection, or no answer in time. Retried with backoff. */
+    NETWORK,
+
+    /** The server failed (5xx, D1 overloaded). Retried with backoff. */
+    SERVER,
+
+    /** D1's free-tier daily limit is used up: paused until 00:00 UTC (D17). */
+    RATE_LIMITED,
+
+    /** The token was refused: pairing needs fixing. Not retried until forced. */
+    UNAUTHORIZED,
+
+    /** The Worker has no `AUTH_TOKEN` secret. Not retried until forced. */
+    NOT_CONFIGURED,
+
+    /** The device's clock is so far off that re-stamping didn't help. Retried with backoff. */
+    CLOCK_SKEW,
+
+    /** A request or answer broke the wire contract. Retried after the longest backoff. */
+    PROTOCOL,
+
+    /** A synced value couldn't be decoded (3.3: decrypted). Retried after the longest backoff. */
+    CODEC,
+
+    /** Anything else, such as a database error. Retried after the longest backoff. */
+    INTERNAL,
+}
+
+/** What one call to [SyncEngine.sync] did. Counts are fields, not tasks. */
+data class SyncReport(
+    /** False when the call returned without syncing: paused or backing off. */
+    val ran: Boolean,
+    /** Changes pulled from the server. */
+    val pulled: Int,
+    /** Pulled changes that won locally and were written. */
+    val applied: Int,
+    /** Changes pushed, after collapsing each field's edits to one (D12). */
+    val pushed: Int,
+    /** Pushed changes the server stored. */
+    val accepted: Int,
+    /** Fields given new stamps after a `clock_skew` (D17). */
+    val restamped: Int,
+    /** The status the call left. */
+    val status: SyncStatus,
+) {
+    internal companion object {
+        fun skipped(status: SyncStatus) = SyncReport(false, 0, 0, 0, 0, 0, status)
+    }
+}

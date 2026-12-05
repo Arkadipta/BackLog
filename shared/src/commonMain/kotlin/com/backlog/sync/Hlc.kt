@@ -104,6 +104,13 @@ internal class HlcClock(
         if (pt > l) pack(pt, 0) else bump(l, c)
     }
 
+    /**
+     * Moves the clock to [to], which may be lower than its current stamp.
+     * Only the clock-skew repair (D17, [ChangeEngine.restamp]) does this,
+     * after lowering every stamp above [to].
+     */
+    fun reset(to: Hlc) = state.store(pack(to.wallMillis, to.counter))
+
     /** Takes in a remote stamp, so later local stamps are higher than it. */
     fun receive(remote: Hlc): Hlc = update { l, c ->
         val pt = clock.nowMillis()
