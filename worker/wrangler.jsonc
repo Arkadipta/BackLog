@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "backlog-sync",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "backlog",
+      // 3.5 sets database_id from `npx wrangler d1 create backlog`.
+      "migrations_dir": "migrations"
+    }
+  ]
+  // Secret, never in this file: AUTH_TOKEN (`npx wrangler secret put AUTH_TOKEN`).
+  // For local runs it comes from .dev.vars (gitignored); see API.md.
+}
