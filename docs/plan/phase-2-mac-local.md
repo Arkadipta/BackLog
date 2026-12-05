@@ -397,3 +397,21 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac. Write d
     The app was running throughout and wasn't touched. Each change was picked up within seconds, through `NSSystemTimeZoneDidChange` → `resetSystemTimeZone()` → `timeChanged()`. Only TZ wall was rescheduled, with a new request under the same id. TZ fixed's request was left alone.
   - **Cleanup.** The scratch app was quit, then relaunched once on an empty database, and its fresh start removed both requests (0 pending). The scratch profile's folder and its `com.backlog.app.uitest` defaults were deleted. The real BackLog was reopened from `/Applications`, and its own fresh start rescheduled its reminders.
   - **Pitfall:** changing the zone by hand means first turning off "Set time zone automatically using your current location", which needs an administrator password. Turning it back on returned to Kolkata within seconds.
+
+---
+
+### 2.7 Trial fixes: quick-add underline, inspector animation, add-field scrolling
+**Depends on:** 2.6 · **Spec:** Mac app › Three surfaces, Main window keys · **Source:** [dogfood.md](dogfood.md) items 2, 3 and 5
+
+**Build**
+- Quick-add: replace the unknown list's dotted underline with something that draws cleanly, or drop it (item 2).
+- Inspector: make opening it as smooth as closing it, without squeezing the sidebar (item 3).
+- Add and rename fields: long text stays inside the row and scrolls, or wraps, so the caret stays visible (item 5).
+
+**Done when**
+- In light and dark mode, an unknown `@list` token shows no broken underline.
+- A screen recording shows the inspector opening without the sidebar shrinking or snapping, with the sidebar shown and hidden.
+- A title longer than the row keeps its end in view while typing, in each of: the end-of-list field, N's field, the sub-task field, rename, and the inspector's sub-task field.
+- The installed copy at `/Applications/BackLog.app` is updated, so the trial continues on the fixed build.
+
+**Notes:**

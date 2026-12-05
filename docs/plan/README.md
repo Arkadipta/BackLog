@@ -78,6 +78,7 @@ Gate (spec): `commonTest` is green, including 100+ parser cases, recurrence case
 | 2.5 | Quick-add panel and global hotkeys | 2.1, 1.8 | done |
 | 2.6 | Menu bar, reminders, export, launch at login | 2.2, 1.9 | done |
 | 2.6b | Check the time-zone re-plan and launch at login | 2.6 | done |
+| 2.7 | Trial fixes: quick-add underline, inspector animation, add-field scrolling | 2.6 | todo |
 
 Gate (spec): you use the app for a week in place of MS To Do on the Mac.
 
