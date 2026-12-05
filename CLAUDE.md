@@ -47,7 +47,8 @@ The shared module uses AGP 9's Android-KMP library plugin (`com.android.kotlin.m
 | Install on a running emulator or device | `./gradlew :androidApp:installDebug` |
 | Mac app | `cd macApp && xcodegen generate && xcodebuild -scheme BackLog build` (app in `~/Library/Developer/Xcode/DerivedData/BackLog-*/Build/Products/Debug/`) |
 | Mac app tests | `cd macApp && xcodegen generate && xcodebuild -scheme BackLog -destination 'platform=macOS,arch=arm64' test` |
-| Worker | Added in task 3.1: `cd worker && npx wrangler …` |
+| Worker tests (vitest in the Workers runtime) and type check | `cd worker && npm test && npm run typecheck` |
+| Worker, served locally | `cd worker && npx wrangler d1 migrations apply backlog --local && npx wrangler dev` (needs `.dev.vars`, below) |
 
 Use the `BackLog_API_36` AVD (8 GB data partition), made in 0.2. `Medium_Phone_API_36` is full and can't install the APK. Start it with `~/Library/Android/sdk/emulator/emulator -avd BackLog_API_36 -no-audio`. `-no-audio` stops macOS asking for microphone access, a prompt that can hang the emulator's boot.
 
@@ -62,7 +63,12 @@ During macOS linking, Kotlin/Native prints many `warning: could not open …/std
   - SKIE hides everything under `com.backlog.db` from Swift, because the generated `Task` and `List` would shadow Swift's `Task` and SwiftUI's `List`. Apps use the models in `com.backlog.model`. Never name a public Kotlin type `Task` or `List`.
 - `androidApp/`: Compose app, `applicationId` `com.backlog.app`, minSdk 31.
 - `macApp/`: `project.yml` is the source of truth, and the generated `.xcodeproj` is gitignored (D3). Never edit `.pbxproj`. Rerun `xcodegen generate` after adding or removing Swift files.
-- `worker/`: from task 3.1.
+- `worker/`: TypeScript Worker on D1, the sync relay. `API.md` is the wire contract that clients implement. Migrations are in `migrations/`; never edit an applied one, add the next number.
+  - Run `npm ci` once after cloning. Versions are pinned exactly in `package.json`. npm only runs the install scripts that `allowScripts` approves. After an upgrade, `npm install-scripts ls` lists new ones to approve.
+  - The test plugin is `@cloudflare/vitest-plugin`, which replaced the deprecated `@cloudflare/vitest-pool-workers`.
+  - Local runs read `worker/.dev.vars` (gitignored). Recreate it with `printf 'AUTH_TOKEN=dev-token\nDEV_MODE=1\n' > worker/.dev.vars`. `DEV_MODE=1` enables `X-BackLog-Dev-Fail`; never set it on the deployed Worker.
+  - Rerun `npx wrangler types` after changing `wrangler.jsonc` or the `.dev.vars` keys.
+  - Nothing is deployed until 3.5, which runs each Cloudflare command with you.
 
 ## Mac app and the shared framework
 

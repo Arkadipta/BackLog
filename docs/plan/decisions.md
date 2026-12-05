@@ -122,6 +122,12 @@ Tasks without a date never appear in either view.
 - `GET /v1/ping` (authenticated), for the setup screen's "Test connection".
 - A push response with a result for each change (`accepted`, `stale` or `clock_skew`) plus the highest `seq`.
 
+*Refined in 3.1* (worker/API.md is the contract):
+- `devices` is written only when the name or `last_pull_seq` changes, or `last_seen_at` is over an hour old, so `last_seen_at` is accurate to an hour. The name comes from an optional `X-BackLog-Device-Name` header, percent-encoded. `last_pull_seq` is the `since` of the device's latest pull: what it has applied.
+- A pull whose `since` is above the highest `seq` ever handed out gets `409 resync_required`. That means the database was recreated; the client bootstraps from 0 and pushes everything again. 6.1 uses the same response for its purge horizon (D27).
+- D1's "overloaded" errors map to `503` with `Retry-After: 10`, which clients treat like a network error (D17).
+- With `DEV_MODE=1`, never set when deployed, `X-BackLog-Dev-Fail` forces D1's daily-limit error, for 3.4's forced 429.
+
 **D17. Sync cycle.** Each cycle pulls every page and applies it, then pushes the change log in batches of 500, then advances the cursors. Only one cycle runs at a time on a device. Errors are handled like this:
 - `clock_skew` result: the client takes the clock offset from the response's `Date` header, re-stamps the rejected changes and their `field_clock` rows with corrected HLCs, and retries once.
 - HTTP 429: pushes and pulls stop until 00:00 UTC, and the sync dot turns amber.

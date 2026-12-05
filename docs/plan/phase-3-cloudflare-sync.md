@@ -39,7 +39,49 @@ Gate (spec): every scripted scenario converges, and a 7-day soak stays under 5% 
 
 **Out of scope:** deploying. That happens in 3.5, together with you.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | What | Where |
+  | --- | --- |
+  | Wire contract for 3.2: shapes, status codes, limits, client rules, D1 cost per request | `worker/API.md` |
+  | Routing, auth, header parsing, request validation, error mapping, `Date` header | `worker/src/index.ts` |
+  | SQL for push, pull and `devices`, and the limits (`MAX_PUSH`, `MAX_PULL`, `MAX_SKEW_MS`) | `worker/src/sync.ts` |
+  | D11 parsing and comparison | `worker/src/hlc.ts` |
+  | D1 error matching, next 00:00 UTC | `worker/src/errors.ts` |
+  | Schema: `state` (`WITHOUT ROWID`), `state_seq` (unique), `meta`, `devices` | `worker/migrations/0001_init.sql` |
+  | Tests and the fetch helpers | `worker/test/` |
+
+- **Versions** (`worker/package.json`, exact pins): wrangler 4.171.0 (workerd 1.20261201.1), `@cloudflare/vitest-plugin` 1.10.3, vitest 5.1.2, TypeScript 7.0.2. `compatibility_date` is 2026-12-01.
+  - **`@cloudflare/vitest-pool-workers` is deprecated**, renamed to `@cloudflare/vitest-plugin`. The new one is a Vite plugin: `cloudflareTest({ wrangler, miniflare })` in `plugins`, plus `readD1Migrations` in `vitest.config.ts` and `applyD1Migrations` from `cloudflare:test`. Tests call the Worker through `exports.default.fetch` from `cloudflare:workers` (`SELF` is deprecated).
+  - npm 11.20 runs no install scripts unless `package.json`'s `allowScripts` approves them. esbuild and workerd are approved (they only check for their platform binary package); fsevents is denied. After a version bump, `npm install-scripts ls` lists what needs approving.
+  - Runtime and binding types come from `npx wrangler types` (`worker-configuration.d.ts`, committed). It reads `.dev.vars` for the secret names, so run it with `.dev.vars` in place.
+  - `wrangler.jsonc` has no `database_id`: local D1 doesn't need one. 3.5 adds it after `npx wrangler d1 create backlog`.
+- **Sequence numbers.** The upsert stamps `seq = max(meta.seq, max(state.seq)) + 1`, and one statement after the last upsert raises `meta.seq`. So within a push each accepted change gets the next number, a stale one takes none, and no `UPDATE meta` runs per change. `max(seq)` reads one `state_seq` entry. `meta.seq` exists so a number is never reused after the newest rows are deleted (6.1's purge); a test deletes the top row and checks.
+- **Acceptance** is `excluded.hlc > state.hlc`, which is D11's order under SQLite's BINARY collation. `RETURNING seq` yields a row only when the change was written, which gives `accepted` vs `stale`. Skewed changes are filtered in JS before the batch. A push is one `db.batch()`: atomic, and one query against the free plan's 50 queries per invocation.
+- **Pull** reads `limit + 1` rows, so `more` is exact: a last page that's exactly full says `more: false`. It also reads `meta.seq` to return `max_seq`.
+- **Added beyond the brief**, each small, recorded in D16 and API.md:
+  - `409 resync_required` when `since` is above `max_seq`, which happens if the Worker's database is ever recreated. Without it a client would pull nothing forever. It can't detect a recreated database that has since passed the client's cursor. 6.1 reuses the same response for its purge horizon.
+  - `503 overloaded` with `Retry-After: 10` for D1's "D1 DB is overloaded" errors.
+  - `X-BackLog-Dev-Fail: d1-daily-read|d1-daily-write`, honoured only with `DEV_MODE=1`, throws D1's real daily-limit message. 3.4's forced 429 uses it: run `npx wrangler dev` with `.dev.vars` holding `DEV_MODE=1`.
+  - `X-BackLog-Device-Name`, percent-encoded, fills `devices.name`.
+  - `server_time` (epoch ms) in every 200 body, more precise than `Date`.
+  - `devices` is written only when the name or `last_pull_seq` changes, or `last_seen_at` is over an hour old. An idle Mac polling every 5 min would otherwise write 288 rows a day.
+- **`last_pull_seq` is the `since` of the device's latest pull**, i.e. what it has applied, not the `next_seq` it was handed. It can go down, when a device bootstraps again from 0. **3.2: send only a `since` you've applied.**
+- **D1's daily-limit error.** Cloudflare's D1 error list (debug-d1 page) and the 1 Sep 2026 changelog give "Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue." and the same with "row write limit". The thrown message may carry a `D1_ERROR: ` prefix and a trailing link, so `errors.ts` matches only `free tier daily row (read|write) limit`, ignoring case. No error code or HTTP status is documented for it. It can't be triggered locally, so the tests use a D1 binding that throws the documented text, plus the dev header. The response is 429 with `Retry-After` as the HTTP date of the next 00:00 UTC and `retry_at` in ms. **3.5: if the real error ever reaches a client as `internal`, check the Worker log and widen the pattern.**
+- **For 3.2.** Every `Change` field maps one-to-one. `value` is the change's JSON text, sent as a JSON string. A device's HLC device ids must fit D11's alphabet and be at most 64 characters (UUIDs are 36). After a `clock_skew` result, `server_time` gives the offset to the millisecond.
+- **Evidence, 5 Dec 2026.**
+  - `cd worker && npm test`: 4 files, 76 tests, all passing. The Done-when items map to:
+    - auth: `auth.test.ts` (right token; missing, wrong, shorter, longer and empty tokens; other and lower-case schemes; `AUTH_TOKEN` unset; `Date` on every status);
+    - HLC comparison: `push.test.ts > HLC comparison`, 6 pairs each sent in both orders, including **equal wall time and counter decided by device id**;
+    - replaying a push: `is idempotent: replaying a push changes nothing and hands out no numbers`;
+    - paging with `more`: `pull.test.ts` (7 rows in pages of 3, an exactly full last page, an empty end page, 2,500 rows bootstrapped in 500s);
+    - skew rejection: `push.test.ts > clock skew` (5.5 min and 24 h ahead refused, 4 min accepted, a skewed change can't overwrite);
+    - the 429 mapping: `limits.test.ts` (both documented messages, prefixed and curly-apostrophe variants, look-alikes that must not match, next midnight across month, leap-day and year ends, 429 on push, pull and ping, the dev header on and off).
+  - To check the tests can fail, I broke the code five ways and each break failed tests: `>=` instead of `>` (the replay test), no look-ahead row (4 paging tests), the skew check off (2), auth always passing (5), and seq from `meta` only (14).
+  - `npm run typecheck` (TypeScript 7.0.2, strict, `noUncheckedIndexedAccess`): no errors, over `src/`, `test/` and `vitest.config.ts`.
+  - `npx wrangler d1 migrations apply backlog --local`, then `npx wrangler dev --port 8799`: "Ready". With curl: ping 200 with `Date`, no token 401 with `WWW-Authenticate`, a push `accepted` then `stale` on replay, a pull returning the row, and `X-BackLog-Dev-Fail: d1-daily-write` giving 429 with `Retry-After: Sun, 06 Dec 2026 00:00:00 GMT`.
+  - `EXPLAIN QUERY PLAN` of the pull query is `SEARCH state USING INDEX state_seq (seq>?)`, both in the vitest runtime (asserted by `walks the seq index`) and in wrangler's local D1 (`npx wrangler d1 execute backlog --local`). No `SCAN` and no temp B-tree for the `ORDER BY`.
 
 ---
 
