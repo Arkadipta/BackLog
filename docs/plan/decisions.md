@@ -87,6 +87,11 @@ Tasks without a date never appear in either view.
 
 *Refined in 1.9:* the fields an import adds (D20) are also logged, with their own stamps and device ids. So a run is one device's edits, and the base also restarts at a change whose device differs from the one before it.
 
+*Refined in 3.2:*
+- A push collapses the outbox once and sends it in batches. `pushed_seq` moves only after the last batch, so no cursor lands inside a run.
+- A transport seen for the first time, or told `resync_required`, pushes every field the device has, the pulled ones included (`pushed_seq = -1`). A pruned log therefore never costs a new transport anything.
+- After a successful cycle, the log is pruned to the lowest `pushed_seq` in `sync_state`. With no transport configured, nothing is pruned.
+
 **D13. Detecting notes conflicts.** The spec's rule ("if two devices edited `notes_md` since their last sync") needs a precise test, because the server keeps only the winning value.
 - Every `notes_md` change carries `base_hlc`: the field's HLC just before the edit.
 - A device may apply an incoming `notes_md` change that wins (it has the higher HLC) while its current value is its own edit and the incoming `base_hlc` differs from its current HLC. In that case the other device edited without seeing this device's text.
@@ -132,6 +137,13 @@ Tasks without a date never appear in either view.
 - `clock_skew` result: the client takes the clock offset from the response's `Date` header, re-stamps the rejected changes and their `field_clock` rows with corrected HLCs, and retries once.
 - HTTP 429: pushes and pulls stop until 00:00 UTC, and the sync dot turns amber.
 - Network errors: retry with exponential backoff and jitter, never waiting longer than the platform's sync interval.
+
+*Refined in 3.2:*
+- The offset comes from `server_time` in every 200 response, compared with the device clock halfway through the request. A difference of 60 s or less counts as network delay and sets the offset to 0. The offset is kept across launches, and only HLC stamps use it.
+- A re-stamp covers every field stamped past the server's limit (`server_time` + 5 min), under this device's id, imported changes included. The new stamps sit at that limit rather than at the corrected time, so they still beat a peer's stamp the server accepted from a clock up to 5 min fast.
+- Each pulled page is applied and its cursor saved in one transaction. The D14 repairs run once after the last page, and a flag in `local_meta` carries an owed repair over a cycle that was cut short.
+- A failed pull doesn't stop the push, unless it was a 401, `not_configured` or a 429.
+- Backoff starts at 5 s, doubles per failed cycle up to the sync interval, and is half random. A refused token waits for a forced sync. Contract and decoding errors wait the full interval. A 429 waits for `retry_at`, even when forced.
 
 **D18. Encryption keys (security fix).** The spec derives the AES key from the pairing secret. But that secret is also the bearer token stored as a Worker secret, so anyone with access to the Worker could derive the key. The plan does this instead:
 - Pairing shares a random 256-bit master secret.
