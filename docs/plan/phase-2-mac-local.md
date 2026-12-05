@@ -377,4 +377,23 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac. Write d
 - With a reminder set at a wall time (say 09:00 tomorrow) and another set as a fixed instant, changing the zone in System Settings › General › Date & Time (Kolkata → London) reschedules the first one to 09:00 London time and leaves the second at its instant. Check the pending requests before and after, for example with a temporary hook that lists `pendingNotificationRequests()`.
 - With Settings › General › Open at login on, BackLog is running in the menu bar after a reboot. Register it from the build you actually use, not a DerivedData Debug build you may delete later.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Launch at login: passes (5 Dec 2026).**
+  - The Release build is installed at `/Applications/BackLog.app` (0.1.0, signed with team `8WUD8HUYH5`). It uses the same container as every other build, so the real tasks carried over. Use this copy day to day. `SMAppService.mainApp` registers the copy it's called from, so a login item registered from DerivedData breaks when Xcode cleans or rebuilds it.
+  - Open at login was turned on from that copy. BackLog was quit before the restart, and "Reopen windows when logging back in" was unticked, so macOS couldn't bring it back on its own.
+  - After the restart, the checklist icon was in the menu bar and the main window was open. `ps` showed `/Applications/BackLog.app/Contents/MacOS/BackLog` started at 12:24:44, about two minutes after boot.
+  - To update the installed app: build Release, quit BackLog, then `ditto` the new `BackLog.app` over `/Applications/BackLog.app`. The login item survives, because the path is the same.
+- **Time-zone re-plan: passes (5 Dec 2026).** Nothing needed fixing; no app code changed.
+  - **Setup.** The Debug build ran in the scratch profile, with the real BackLog quit: every build shares the bundle id, so they share one notification queue, and each launch's fresh start would remove the other's requests. A temporary Debug-only hook (now removed) logged every `pendingNotificationRequests()` after each `schedule` and `remove`, through `os.Logger`, read with `/usr/bin/log show --predicate 'subsystem == "…"'`. (In zsh, a bare `log` is a builtin.)
+  - **The two reminders.** `TZ wall tomorrow ^9am` and `TZ fixed tomorrow ^10am`, typed in the menu bar window. Both were stored with `time_zone` Asia/Kolkata, because every reminder set on the Mac gets a zone (D6). A fixed instant, one with no zone, only arrives through import or sync, so with the app quit, `time_zone` was set to NULL on TZ fixed in the scratch database. The relaunch's fresh start scheduled both again.
+  - **Results**, as each reminder's trigger instant:
+
+    | Step | TZ wall (Kolkata wall time) | TZ fixed (no zone) |
+    | --- | --- | --- |
+    | Kolkata, before | 03:30Z (09:00 IST) | 04:30Z (10:00 IST) |
+    | Changed to London in System Settings | **09:00Z** (09:00 GMT) | 04:30Z (04:30 GMT) |
+    | Changed back to automatic (Kolkata) | 03:30Z (09:00 IST) | 04:30Z (10:00 IST) |
+
+    The app was running throughout and wasn't touched. Each change was picked up within seconds, through `NSSystemTimeZoneDidChange` → `resetSystemTimeZone()` → `timeChanged()`. Only TZ wall was rescheduled, with a new request under the same id. TZ fixed's request was left alone.
+  - **Cleanup.** The scratch app was quit, then relaunched once on an empty database, and its fresh start removed both requests (0 pending). The scratch profile's folder and its `com.backlog.app.uitest` defaults were deleted. The real BackLog was reopened from `/Applications`, and its own fresh start rescheduled its reminders.
+  - **Pitfall:** changing the zone by hand means first turning off "Set time zone automatically using your current location", which needs an administrator password. Turning it back on returned to Kolkata within seconds.
