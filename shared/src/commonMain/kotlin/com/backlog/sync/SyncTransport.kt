@@ -71,21 +71,26 @@ internal data class PullPage(
 )
 
 /**
- * Turns a field's JSON text into what the transport carries, and back (D18).
- * Real sync uses [SealedValueCodec] (AES-GCM, with the field's
- * `tbl/row_id/field` as associated data, which is why it's passed in);
- * [Identity] is for tests that look at plain values.
+ * Turns a change's value, the field's JSON text, into what the transport
+ * carries, and back (D18). It gets the whole change because the seal covers
+ * the rest of it: real sync uses [SealedValueCodec], which binds the value to
+ * its field and its stamps. [Identity] is for tests that look at plain values.
  */
 internal interface ValueCodec {
-    fun encode(tbl: String, rowId: String, field: String, value: String): String
+    /** [change]'s value, ready to send. */
+    fun encode(change: Change): String
 
-    /** @throws SyncFailure.Codec when [value] can't be decoded. It's never applied. */
-    fun decode(tbl: String, rowId: String, field: String, value: String): String
+    /**
+     * The JSON text inside a received [change], whose `value` is still encoded.
+     *
+     * @throws SyncFailure.Codec when it can't be decoded. It's never applied.
+     */
+    fun decode(change: Change): String
 
     object Identity : ValueCodec {
-        override fun encode(tbl: String, rowId: String, field: String, value: String) = value
+        override fun encode(change: Change) = change.value
 
-        override fun decode(tbl: String, rowId: String, field: String, value: String) = value
+        override fun decode(change: Change) = change.value
     }
 }
 

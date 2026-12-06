@@ -182,7 +182,7 @@ class SyncEngine internal constructor(
                 continue
             }
             observe(page.serverTime)
-            val decoded = page.changes.map { c -> c.copy(value = codec.decode(c.tbl, c.rowId, c.field, c.value)) }
+            val decoded = page.changes.map { c -> c.copy(value = codec.decode(c)) }
             val result = db {
                 val r = engine.applyRemote(decoded, repair = false)
                 sync.setPullCursor(page.cursor, transport.id)
@@ -220,7 +220,7 @@ class SyncEngine internal constructor(
             var skewServerTime: Long? = null
             var skewWithoutTime = false
             for (batch in out.changes.chunked(transport.maxPushBatch)) {
-                val encoded = batch.map { c -> c.copy(value = codec.encode(c.tbl, c.rowId, c.field, c.value)) }
+                val encoded = batch.map { c -> c.copy(value = codec.encode(c)) }
                 val response = timed { transport.push(encoded) }
                 observe(response.serverTime)
                 counts.pushed += batch.size
