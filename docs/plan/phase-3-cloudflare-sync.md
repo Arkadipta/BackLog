@@ -253,7 +253,52 @@ Gate (spec): every scripted scenario converges, and a 7-day soak stays under 5% 
 - Every scenario converges. This is the spec's phase 3 gate on scripted scenarios.
 - The run command is in CLAUDE.md.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | What | Where |
+  | --- | --- |
+  | Run script: a throwaway `wrangler dev`, then every scenario | `synctest/run.sh` (the command is in CLAUDE.md) |
+  | The scenarios | `synctest/…/synctest/Scenarios.kt` |
+  | `ScenarioScope`: open devices, `settle`, `converge`, checks | `synctest/…/Scenario.kt` |
+  | A simulated device: its own SQLite file, id, `DeviceClock`, request log, dev-fail header | `synctest/…/Device.kt` |
+  | Dump helpers, the field-by-field diff, the D14 integrity check | `synctest/…/Dumps.kt` |
+  | Command line (`scenarios`, `list`, `device`) and `TEST_SECRET` | `synctest/…/Main.kt` |
+  | jvm-only tooling API in `shared` | `shared/src/jvmMain/…/LocalData.jvm.kt` |
+
+- **API added to `shared`.**
+  - Common and public: `LocalData.dump()`, a suspend function returning `List<DumpedRow>` (`com.backlog.diagnostics`). Each row holds every synced field's JSON value and HLC. It's `ChangeEngine.dumpRows()` read under the write lock; `ChangeEngine.dump()` now prints from the same rows, so the shared tests' dumps didn't change. Swift sees it as `async`, but no app uses it.
+  - jvm only, for tooling: `DeviceClock` (the system clock plus an offset that can change at any time), `openLocalData(path, clock, deviceName, timeZone)`, `LocalData.close()`, `LocalData.deviceId` and `toolingCloudflareSync(…, pageSize, onRequest)`. The last builds the same engine as `cloudflareSync`, with sealed values, plus a Ktor client plugin that calls `onRequest(method, path)` before each request and adds the headers it returns. `LocalData.open` (internal) gained an optional time zone.
+- **How a run works.**
+  - `run.sh` builds the client (`installDist`), starts `wrangler dev` on `127.0.0.1:8790` with `--persist-to` and `--env-file` in a temp folder, waits for `/v1/ping`, runs `synctest scenarios`, then kills wrangler and deletes the folder. `--env-file` supplies `AUTH_TOKEN` (the token of `TEST_SECRET`, bytes `00…1f`, the same secret as `SyncSecretTest.FIXED`) and `DEV_MODE=1`. It replaces `.dev.vars`: the run works while `.dev.vars` still holds `dev-token`, so 3.3's note about changing `.dev.vars` no longer applies. After a run, no `workerd` is left and the port is free.
+  - Each scenario opens new devices whose files are in a temp folder (`--keep` keeps it). A device syncs once on opening, so it starts with everything earlier scenarios left on the Worker. After the script, the runner calls `converge()` over all the scenario's devices. That syncs them in turn until a whole round applies and pushes nothing, then requires equal `dump()`s, values and stamps, and checks the D14 rules over every live task. A difference prints per row and field, labelled with the task's title, with each side's value and stamp.
+  - Scenarios that expect "the later edit wins" wait 5 ms between edits on the two devices. A tie in wall time and counter goes to the device id, which is random.
+  - Because the Worker is shared across scenarios, a bug that leaves bad rows fails every later scenario's integrity check as well. Read the first failure. (Breaking the repairs failed the indent scenario and the four after it, all on the same row.)
+- **The scenarios, and what each checks beyond converging.**
+  - `rename-vs-complete`: a rename on one device and a completion on the other both survive. Each of the two arrival orders uses its own task.
+  - `delete-vs-edit`: a parent with a sub-task, and a plain task, are deleted on the Mac while the phone edits the sub-task's and the task's titles. Nothing comes back, and the edited titles are kept on the tombstones. Then the phone restores the parent, which brings back the sub-task with its edit, and the Mac restores the task.
+  - `notes-conflicts`: each arrival order gets its own task, with two rounds. In round 1 the phone edits last, so the Mac writes the block. Round 2 edits the merged text and the Mac edits last, so the phone writes the block. Every typed line appears exactly once, there are two `--- conflicting edit from …` lines, and each names that round's loser (`Mac`, then `Phone`; `deviceName` sets the names).
+  - `recurring-completed-twice`: the phone's `DeviceClock` runs a day ahead, so the two devices complete on different days. Its first sync learns the offset, so its HLCs stay true. A daily from-due task and a weekly from-completion task, each with a sub-task, are completed offline on both devices. Both devices return the same next-instance id (D21). Exactly those two next instances are open in the list, each with one copied sub-task and the source's series. From due, the next instance is due tomorrow. From completion, the phone's later completion wins: today + 8.
+  - `indents-to-three-levels`: X, Y, Z. The Mac indents Y under X, and the phone indents Z under Y. Z ends up under X.
+  - `list-deleted-while-adding`: the Mac deletes a list while the phone adds a task and a sub-task to it. The list and the task it knew stay deleted. The new task and its sub-task are live in the Inbox, still parent and child.
+  - `clock-10-min-fast`: after the bootstrap, the phone's clock jumps 10 min ahead, and it renames the task. The stamp is about 599 s ahead; the push gets `clock_skew`, re-stamps to about 299 s ahead (`server_time` + 5 min) and is accepted. The phone's next edit needs no re-stamp. The Mac's notes edit and both of the phone's edits all survive.
+  - `forced-429`: the phone sends `X-BackLog-Dev-Fail: d1-daily-write`. Its cycle sends exactly one request, the pull, gets `RATE_LIMITED` with `retryAt` at the next 00:00 UTC, and doesn't push. A forced sync then returns `ran = false` without a request. To stand in for "after midnight", the scenario drops the header and makes a new engine on the same database, because the pause lives only in the engine. The edits both devices made during the limit converge.
+  - `bootstrap-5000-fields`: the Mac creates tasks of 6 stamped fields each until there are at least 5,000 fields (834 tasks), and pushes 5,634 fields in 12 batches. A fresh device pulls everything from `since=0`, at least as many fields as were pushed, in `⌈pulled / 500⌉` or more pages, and converges.
+- **Device mode, for 3.5.** `synctest device --db FILE --url URL --secret S --name N sync|add TITLE|tasks|dump` is one device whose database persists between runs. To check the Mac against the deployed Worker, give it the Mac's master secret (`SyncSecret.encoded`, the QR code's `k`). Never run `scenarios` against the deployed Worker. It writes test data into the real database, spends the D1 budget, and `forced-429` needs `DEV_MODE`, which the deployed Worker must never have.
+- **For 3.5.** The 429 pause isn't persisted, so an app relaunched during the limit spends one more request, gets the 429 again and pauses again. That's harmless, but a platform that schedules work from `retryAt` should keep `retryAt` itself if it matters.
+- **Evidence, 7 Dec 2026.**
+  - `synctest/run.sh`: "All 9 scenarios converged." in about 11 s end to end, including the build and the Worker's start. Three more runs in a row also passed. Each scenario takes 0.2–0.8 s, and the bootstrap 2.8 s. The fresh device pulled 5,794 fields in 12 pages in about 600 ms.
+  - To check that the scenarios can fail, I broke the shared code seven ways, and each break failed the scenario it should:
+    - no D14 repairs: `indents-to-three-levels` ("is three levels deep"), and the four scenarios after it on the same leftover row;
+    - no conflict block (D13): `notes-conflicts`;
+    - a random next-instance id (D21): `recurring-completed-twice` ("next instance ids differ");
+    - a forced sync running during the 429 pause: `forced-429`;
+    - one pull page per cycle: `bootstrap-5000-fields` ("pulled 500, fewer than the 5634 pushed");
+    - no re-stamp after `clock_skew`: `clock-10-min-fast`;
+    - remote titles dropped on about half the rows: 6 scenarios, each printing the differing field, both values and both stamps.
+  - `synctest device`: Alpha added a task and synced, then Beta, a new device, synced and listed it.
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :shared:verifySqlDelightMigration :androidApp:assembleDebug`: BUILD SUCCESSFUL. 336 tests on jvm, 338 on macosArm64 and 336 on the Android host, 0 failures, the same counts as 3.3. The dump refactor changed no test's output.
+  - `xcodebuild … test`: 118 tests in 18 suites passed, with `dump()` exported to Swift.
 
 ---
 

@@ -49,6 +49,7 @@ The shared module uses AGP 9's Android-KMP library plugin (`com.android.kotlin.m
 | Mac app tests | `cd macApp && xcodegen generate && xcodebuild -scheme BackLog -destination 'platform=macOS,arch=arm64' test` |
 | Worker tests (vitest in the Workers runtime) and type check | `cd worker && npm test && npm run typecheck` |
 | Worker, served locally | `cd worker && npx wrangler d1 migrations apply backlog --local && npx wrangler dev` (needs `.dev.vars`, below) |
+| Sync scenarios: simulated devices against a throwaway local Worker (3.4) | `synctest/run.sh`, or `synctest/run.sh --only notes-conflicts,forced-429`. Exits 1 if a scenario fails. Needs `JAVA_HOME` and `npm ci` in `worker/` |
 
 Use the `BackLog_API_36` AVD (8 GB data partition), made in 0.2. `Medium_Phone_API_36` is full and can't install the APK. Start it with `~/Library/Android/sdk/emulator/emulator -avd BackLog_API_36 -no-audio`. `-no-audio` stops macOS asking for microphone access, a prompt that can hang the emulator's boot.
 
@@ -63,6 +64,10 @@ During macOS linking, Kotlin/Native prints many `warning: could not open …/std
   - Sync (3.2) is in `com.backlog.sync`. Its tests run the real `CloudflareTransport` against `FakeWorker` (`commonTest`), worker/API.md in memory on Ktor's `MockEngine`. When API.md changes, change `FakeWorker` and `CloudflareTransportTest`'s literal bodies with it.
   - Encryption (3.3): `SyncSecret` holds the master secret and derives the Worker's token and the data key (D18), and `SealedValueCodec` seals values. Apps sync only through `LocalData.cloudflareSync(workerUrl, secret, …)`, which always seals. A test `SyncDevice` given a `secret` syncs the same way; one without a secret sends plain JSON, so tests can read values on `FakeWorker`.
   - SKIE hides everything under `com.backlog.db` from Swift, because the generated `Task` and `List` would shadow Swift's `Task` and SwiftUI's `List`. Apps use the models in `com.backlog.model`. Never name a public Kotlin type `Task` or `List`.
+- `synctest/`: the two-device sync client (3.4), a JVM app on `:shared`'s jvm target. It uses only public API, plus the jvm target's tooling API in `shared/src/jvmMain/…/LocalData.jvm.kt`: `openLocalData(path, DeviceClock, …)` and `toolingCloudflareSync`, which has a hook for every request. No app uses them.
+  - `run.sh` starts `wrangler dev` on a fresh local D1 in a temp folder on port 8790 (`SYNCTEST_PORT`), runs every scenario, then stops it. It leaves `worker/.dev.vars` and `worker/.wrangler` alone. The Worker gets the token of the client's fixed test secret (`TEST_SECRET` in `Main.kt`), so the token in `.dev.vars` doesn't matter here.
+  - Each scenario opens new devices, which bootstrap from everything earlier scenarios left on the Worker. A scenario passes when every device ends with the same `dump()` (values and stamps) and the D14 rules hold. A difference is printed field by field.
+  - `synctest/build/install/synctest/bin/synctest device --db FILE --url URL [--secret S] sync|add TITLE|tasks|dump` acts as one device that keeps its database between runs (for 3.5). Build it with `./gradlew :synctest:installDist`.
 - `androidApp/`: Compose app, `applicationId` `com.backlog.app`, minSdk 31.
 - `macApp/`: `project.yml` is the source of truth, and the generated `.xcodeproj` is gitignored (D3). Never edit `.pbxproj`. Rerun `xcodegen generate` after adding or removing Swift files.
 - `worker/`: TypeScript Worker on D1, the sync relay. `API.md` is the wire contract that clients implement. Migrations are in `migrations/`; never edit an applied one, add the next number.
