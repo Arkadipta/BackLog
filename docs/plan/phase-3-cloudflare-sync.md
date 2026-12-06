@@ -177,7 +177,51 @@ Gate (spec): every scripted scenario converges, and a 7-day soak stays under 5% 
 - HKDF matches the RFC 5869 test vectors.
 - After a scripted sync, a test checks that the fake server's state holds no plaintext values.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | What | Where |
+  | --- | --- |
+  | `SyncSecret` (generate, parse, derive, save/load/forget), `SecretStore`, `InMemorySecretStore`, `hkdfSha256` | `shared/…/sync/SyncSecret.kt` |
+  | The AES-GCM `ValueCodec` and the `e1.` envelope | `shared/…/sync/SealedValueCodec.kt` |
+  | The app factory, now taking the secret | `LocalData.cloudflareSync(workerUrl, secret, maxBackoffMillis)` |
+  | Tests | `SyncSecretTest` (14), `SealedValueCodecTest` (12), `EncryptedSyncTest` (5), all in `commonTest/…/sync/` |
+
+- **Public API, for 3.5 and 4.5.**
+  - `SyncSecret.companion.generate()` makes a new secret (D19 step 1). `parse(encoded:)` reads one back from a QR code's `k` and throws on anything but 32 bytes of unpadded base64url. `encoded` gives the QR form, and `authToken` gives what to show next to `npx wrangler secret put AUTH_TOKEN`.
+  - `secret.save(store:)`, `SyncSecret.companion.load(store:)` (nil when there's none) and `forget(store:)` (unpairing) store the secret under `sync.secret.v1`.
+  - `SecretStore` is three throwing methods, `read(key:)`, `write(key:value:)` and `delete(key:)`, which Swift implements over the Keychain. A Swift `throw` arrives in Kotlin as an exception. `toString()` never shows the secret.
+  - The data key is internal. Nothing outside the shared module can seal or open a value.
+  - The old `cloudflareSync(workerUrl, authToken, …)` is gone, so an app can't sync without encryption. Nothing called it yet.
+  - **3.5:** `SyncSecret` is immutable. Its two keys are thread-safe `lazy` values. If Swift hands it across actors, it needs a line in `KotlinSendable.swift`.
+- **Providers** (recorded in D18, checked by `theExpectedProvidersImplementAesGcmAndHkdf`, which prints them). The library stays at cryptography-kotlin 0.6.0 with `provider-optimal`, already in the build since 1.1, so no new dependency.
+  - macOS: `CryptographyProvider.Default` is `Composite(CryptoKit,Apple)`. CryptoKit's `CryptoKitAesGcm` and `CryptoKitHkdf` serve both, ahead of CommonCrypto, which has HKDF but no GCM. The prebuilt OpenSSL 3 provider isn't needed. The Mac app links CryptoKit's Swift interop with no `project.yml` change.
+  - JVM and Android: the JDK provider. `JdkAesGcm` uses JCA's `AES/GCM/NoPadding`, and `JdkHkdf` computes HKDF itself over JCA's HMAC, not JDK 24's `javax.crypto.KDF`, which Android lacks. On Android, both run on the platform's Conscrypt.
+  - **4.5:** the Android host tests run on a desktop JVM, so no real Android crypto stack has run this code yet. Run one seal and open on the `BackLog_API_31` emulator when Android sync lands.
+- **Test vectors.** The HKDF tests use RFC 5869's three SHA-256 cases. Case 3 has no salt and no info, so it checks that the no-salt path matches the RFC. The keys derived from the secret `00 01 … 1f` and one envelope with a pinned nonce were computed independently with Node's `crypto` (`hkdfSync`, `aes-256-gcm`), the Worker's runtime family. jvm and macosArm64 seal to that exact string, so the wire format is byte-identical across CryptoKit and the JDK. I checked the RFC values against Node before using them.
+- **Failing closed, as built.**
+  - `decode` refuses a plaintext value, an unknown version (`e2.`, with an "update BackLog" message), bad base64url or padding, anything shorter than nonce + tag, a failed tag check (a flipped byte, another field, row or table, or another key) and text that isn't UTF-8. Each is a `SyncFailure.Codec`. The message names `tbl/row_id/field` and never the value.
+  - As built in 3.2, a whole page is decoded before anything is applied. One bad value therefore keeps that page and its cursor back, and the push still runs.
+  - Recovery needs no special code: once a device writes the field again, the server's row is replaced and every device catches up (`aDamagedValueIsASyncErrorAndNothingOnItsPageIsApplied`). Until then, every device that pulls that row stops at that page, the writer included: its next pull returns its own changes.
+  - A device paired with a different secret also has a different token, so it gets a 401 and can't push values that no one else could open (`aDeviceWithAnotherSecretIsRefusedAndWritesNothing`).
+- **For 3.4.** `npx wrangler dev` reads `AUTH_TOKEN` from `.dev.vars`, which CLAUDE.md sets to `dev-token`. The JVM client must sync with a `SyncSecret`, so `.dev.vars` needs that secret's derived token. The simplest choice is a fixed test secret, such as `SyncSecretTest.FIXED`, whose token is `eQoLPrIsQJMBgbR9FJNa5LGVZcW4cslnwNB-1CJLNiA`. Update CLAUDE.md's `.dev.vars` line when that's chosen.
+- **Open: integrity against a hostile server.** D18 binds a value to its field but not to its `hlc`. A server can't read or forge values. But it could hand a device an old envelope for the same field under a newer stamp, putting back a value the field once had. It could also drop or withhold changes, which no client-side measure prevents. Adding `hlc` (and `base_hlc`) to the associated data would rule out the first: the server never changes those, and a re-stamp re-seals anyway. It's a D18 change, so it's left for you to decide. The threat model so far has been confidentiality: "Cloudflare never stores a plaintext value".
+- **Evidence, 6 Dec 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :shared:verifySqlDelightMigration :androidApp:assembleDebug`: BUILD SUCCESSFUL. 332 tests on jvm, 332 on the Android host and 334 on macosArm64, 0 failures. That's 31 new tests on each.
+  - The Done-when items map to these tests:
+    - round trips: `valuesRoundTrip` (JSON null, empty strings, numbers, dates, an RRULE, non-ASCII text with emoji, a 120 KB note), plus the known-answer `theEnvelopeMatchesAnIndependentImplementation`;
+    - a flipped byte or the wrong associated data fails closed: `anyFlippedByteFailsClosed` (every byte of nonce, ciphertext and tag, three masks each), `theWrongFieldRowOrTableFailsClosed`, `anotherKeyFailsClosed`, `aDamagedOrForeignEnvelopeFailsClosed`, `aSealedValueThatIsNotUtf8FailsClosed`, and in a sync, `aDamagedValueIsASyncErrorAndNothingOnItsPageIsApplied` (tampered, then moved from another field);
+    - HKDF matches RFC 5869: `hkdfMatchesRfc5869Case1`, `Case2` and `Case3`;
+    - no plaintext on the server: `theServerHoldsNoPlaintextAfterAScriptedSync`. Two paired devices, with different page and batch sizes, run a script: a list, a timed task with a reminder, a sub-task, a weekly repeat completed, a rename, a notes conflict with non-ASCII text and an emoji title. They converge. Every one of the 39 stored values is an `e1.` envelope that opens, for its own field, to exactly the value the devices hold, and no typed text of 6 or more characters appears in any stored value.
+  - `theAppsFactoryUsesTheDerivedTokenAndSealsValues` checks the wiring the apps get.
+  - To check that the tests can fail, I broke the code six ways, and each break failed tests:
+    - associated data without the field: 3 tests;
+    - the factory without the codec: 1;
+    - the data key derived with the auth info: 2;
+    - unsealed values passed through: 2;
+    - a decrypt failure swallowed: 6;
+    - lenient UTF-8: 1.
+  - `xcodebuild … test`: 118 tests in 18 suites passed. The framework, now linking CryptoKit's provider for real use, builds into the app unchanged. The generated header exposes `SyncSecret`, `SecretStore` (as a protocol with throwing methods) and `cloudflareSync(workerUrl:secret:maxBackoffMillis:)`.
 
 ---
 

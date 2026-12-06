@@ -152,6 +152,13 @@ Tasks without a date never appear in either view.
 - Values are sealed with AES-GCM, using a random 96-bit nonce and `tbl/row_id/field` as associated data, so a ciphertext can't be moved into another field. The envelope is `e1.` + base64url(nonce ‖ ciphertext ‖ tag).
 - `tbl`, `row_id`, `field`, `hlc`, `device_id` and `base_hlc` stay in plaintext, because the Worker needs the HLC to merge.
 
+*Refined in 3.3:*
+- HKDF has no salt (RFC 5869's HashLen zeros) and gives 32 bytes per key. The master secret is random, so a salt adds nothing.
+- The master secret (the QR code's `k`, and what the `SecretStore` keeps under `sync.secret.v1`), the auth token and the envelope are all base64url without padding. The secret and the token are 43 characters.
+- The associated data is `tbl/row_id/field` in UTF-8. The tag is 128 bits.
+- Opening fails closed, as a `CODEC` sync error, for anything but an intact `e1.` envelope sealed with this key for this field. That covers a plaintext value, a newer envelope version, a damaged envelope, a value moved from another field, another key and text that isn't UTF-8. Nothing on that page is applied and its cursor stays put. A device paired with another secret gets a 401 before it can push.
+- Providers (cryptography-kotlin 0.6.0, `provider-optimal`): CryptoKit does AES-GCM and HKDF on macOS. The JDK provider does them on the JVM and Android, with GCM through JCA's `AES/GCM/NoPadding` and HKDF over JCA's HMAC, so Android doesn't need JDK 24's KDF API.
+
 **D19. Pairing flow.** Mac Settings › Sync › Set up works like this:
 1. The Mac generates the master secret.
 2. It shows the derived auth token with a copy button, next to the exact `npx wrangler secret put AUTH_TOKEN` command to run.

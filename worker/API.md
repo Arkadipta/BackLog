@@ -21,7 +21,7 @@ D11's encoding: `<wall ms, 13 digits>-<counter, 4 lower-case hex digits>-<device
 | Field | Type | Notes |
 | --- | --- | --- |
 | `tbl`, `row_id`, `field` | string, 1–200 characters | Opaque to the Worker. Together they are the key |
-| `value` | string | Opaque. Today it's the field's JSON text (`"\"Buy milk\""`, `"3"`, `"null"` for a cleared field). From 3.3 it's the D18 envelope `e1.…`. Never JSON `null` |
+| `value` | string | Opaque to the Worker. Clients send the D18 envelope: `e1.` + base64url without padding of (96-bit nonce ‖ AES-256-GCM ciphertext ‖ 128-bit tag), sealed with `tbl/row_id/field` as associated data. Inside is the field's JSON text (`"\"Buy milk\""`, `"3"`, `"null"` for a cleared field). The examples here show that JSON text unsealed, for readability. Never JSON `null` |
 | `hlc` | HLC | The device id stored with the row is taken from it |
 | `base_hlc` | HLC or `null` | D13's base for `notes_md`. Optional on push (missing = `null`). Stored and returned as is |
 

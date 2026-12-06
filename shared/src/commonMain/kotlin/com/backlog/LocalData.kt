@@ -13,6 +13,7 @@ import com.backlog.db.MetaKeys
 import com.backlog.sync.ChangeEngine
 import com.backlog.sync.CloudflareTransport
 import com.backlog.sync.SyncEngine
+import com.backlog.sync.SyncSecret
 import com.backlog.time.Clock
 import com.backlog.time.SystemClock
 
@@ -33,20 +34,20 @@ class LocalData internal constructor(internal val store: Store) {
      * A sync engine for the Cloudflare Worker at [workerUrl] (3.2). Make one
      * per configuration and keep it; it runs one cycle at a time.
      *
-     * Values travel as plain JSON until 3.3 adds encryption, which will change
-     * this signature to take the master secret.
+     * [secret] gives both keys (D18): the Worker's bearer token and the data
+     * key that seals every value, so the Worker never holds a plaintext value.
      *
      * @param maxBackoffMillis the longest wait after a failure: the
      *   platform's sync interval (5 min on the Mac, 15 on Android).
      */
-    fun cloudflareSync(workerUrl: String, authToken: String, maxBackoffMillis: Long): SyncEngine {
+    fun cloudflareSync(workerUrl: String, secret: SyncSecret, maxBackoffMillis: Long): SyncEngine {
         val transport = CloudflareTransport(
             baseUrl = workerUrl,
-            authToken = authToken,
+            authToken = secret.authToken,
             deviceId = store.db.deviceId,
             deviceName = { store.db.queries.localMetaQueries.selectValue(MetaKeys.DEVICE_NAME).executeAsOneOrNull() },
         )
-        return SyncEngine(store, transport, maxBackoffMillis = maxBackoffMillis)
+        return SyncEngine(store, transport, codec = secret.codec(), maxBackoffMillis = maxBackoffMillis)
     }
 
     internal companion object {
