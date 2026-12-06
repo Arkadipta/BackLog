@@ -72,8 +72,9 @@ internal data class PullPage(
 
 /**
  * Turns a field's JSON text into what the transport carries, and back (D18).
- * The identity for now; 3.3 seals values with AES-GCM, using the field's
- * `tbl/row_id/field` as associated data, which is why it's passed in.
+ * Real sync uses [SealedValueCodec] (AES-GCM, with the field's
+ * `tbl/row_id/field` as associated data, which is why it's passed in);
+ * [Identity] is for tests that look at plain values.
  */
 internal interface ValueCodec {
     fun encode(tbl: String, rowId: String, field: String, value: String): String
@@ -108,7 +109,7 @@ internal sealed class SyncFailure(val kind: SyncErrorKind, message: String, caus
     /** A request or answer that breaks the contract: a bug on one side. */
     class Protocol(message: String) : SyncFailure(SyncErrorKind.PROTOCOL, message)
 
-    /** A value that can't be decoded (3.3: decryption failed). */
+    /** A value that can't be decoded: not sealed, damaged, or sealed with another key ([SealedValueCodec]). */
     class Codec(message: String, cause: Throwable? = null) : SyncFailure(SyncErrorKind.CODEC, message, cause)
 
     /** Changes still refused for clock skew after re-stamping (D17). */

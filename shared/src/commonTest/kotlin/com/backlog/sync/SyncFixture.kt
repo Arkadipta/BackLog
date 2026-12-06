@@ -17,6 +17,10 @@ import kotlin.test.fail
  * @param pushBatch how many changes one push may carry; small values make
  *   the outbox span several pushes.
  * @param clockAhead how far this device's clock runs ahead of the server's.
+ * @param secret when set, the device is paired the way the apps are (D18):
+ *   it sends [SyncSecret.authToken] and seals values with its data key.
+ *   Otherwise it sends [FakeWorker.token] and values travel as plain JSON, so
+ *   tests can read them on [server].
  */
 internal class SyncDevice(
     val server: FakeWorker,
@@ -24,6 +28,7 @@ internal class SyncDevice(
     pageSize: Int = CloudflareTransport.MAX_BATCH,
     pushBatch: Int = CloudflareTransport.MAX_BATCH,
     clockAhead: Long = 0,
+    secret: SyncSecret? = null,
 ) {
     val f = RepoFixture(TimeZone.UTC)
     val clock get() = f.clock
@@ -34,9 +39,10 @@ internal class SyncDevice(
     init {
         f.db.queries.localMetaQueries.insertIfAbsent(MetaKeys.DEVICE_NAME, name)
         f.clock.set(server.clock.nowMillis() + clockAhead)
-        val cloudflare = server.transport(id, { name }, pageSize)
+        val cloudflare = server.transport(id, { name }, pageSize, secret?.authToken ?: server.token)
         transport = if (pushBatch == cloudflare.maxPushBatch) cloudflare else Batched(cloudflare, pushBatch)
-        engine = SyncEngine(f.store, transport, maxBackoffMillis = MAX_BACKOFF, random = Random(7))
+        val codec = secret?.codec() ?: ValueCodec.Identity
+        engine = SyncEngine(f.store, transport, codec, maxBackoffMillis = MAX_BACKOFF, random = Random(7))
     }
 
     val tasks get() = f.tasks

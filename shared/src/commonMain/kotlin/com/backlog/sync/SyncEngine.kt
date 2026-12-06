@@ -44,8 +44,8 @@ import kotlin.random.Random
 @OptIn(ExperimentalAtomicApi::class)
 class SyncEngine internal constructor(
     private val store: Store,
-    private val transport: SyncTransport,
-    private val codec: ValueCodec = ValueCodec.Identity,
+    internal val transport: SyncTransport,
+    internal val codec: ValueCodec = ValueCodec.Identity,
     /** The longest wait after a failure: the platform's sync interval. */
     private val maxBackoffMillis: Long = DEFAULT_MAX_BACKOFF_MS,
     private val random: Random = Random.Default,

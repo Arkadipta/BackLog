@@ -39,7 +39,7 @@ import kotlinx.serialization.SerializationException
  */
 internal class CloudflareTransport(
     baseUrl: String,
-    private val authToken: String,
+    internal val authToken: String,
     private val deviceId: String,
     private val deviceName: () -> String? = { null },
     private val client: HttpClient = platformHttpClient(::configureClient),

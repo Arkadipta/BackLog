@@ -65,7 +65,7 @@ internal class FakeWorker(
 
     fun client() = HttpClient(engine) { CloudflareTransport.configureClient(this) }
 
-    fun transport(deviceId: String, deviceName: () -> String? = { null }, pageSize: Int = CloudflareTransport.MAX_BATCH) =
+    fun transport(deviceId: String, deviceName: () -> String? = { null }, pageSize: Int = CloudflareTransport.MAX_BATCH, token: String = this.token) =
         CloudflareTransport("https://backlog.test/", token, deviceId, deviceName, client(), pageSize)
 
     /** The database is replaced, as if `wrangler d1` recreated it: everything, `seq` included, starts again. */
