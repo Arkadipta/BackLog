@@ -1,0 +1,162 @@
+package com.backlog.synctest
+
+import com.backlog.repo.TaskDraft
+import com.backlog.sync.SyncSecret
+import com.backlog.sync.SyncStatus
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.nio.file.Files
+import kotlin.system.exitProcess
+
+/**
+ * The secret the scenarios pair with: bytes 00…1f, as in `SyncSecretTest`.
+ * Its auth token, which run.sh gives the throwaway Worker, is
+ * `eQoLPrIsQJMBgbR9FJNa5LGVZcW4cslnwNB-1CJLNiA`. Test use only.
+ */
+const val TEST_SECRET = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+
+private const val USAGE = """
+Usage:
+  synctest scenarios [--url URL] [--secret SECRET] [--only NAME,…] [--keep]
+      Plays the scripted scenarios against the Worker at URL (default
+      http://127.0.0.1:8787), each with new simulated devices. Exits 1 if
+      any device ends a scenario with a different dump. synctest/run.sh starts
+      a throwaway Worker and runs this.
+  synctest list
+      Names the scenarios.
+  synctest device --db FILE [--url URL] [--secret SECRET] [--name NAME] COMMAND
+      One device, kept in FILE between runs, for checking another client
+      (3.5). COMMAND is one of:
+        sync          one sync cycle; prints the report
+        add TITLE     adds a task to the Inbox
+        tasks         prints the live tasks
+        dump          prints every row with values and stamps
+
+SECRET is the master secret, base64url (default: the scenarios' test secret).
+"""
+
+fun main(args: Array<String>) {
+    val code = try {
+        runBlocking { run(args.toList()) }
+    } catch (e: UsageError) {
+        System.err.println(e.message)
+        System.err.println(USAGE.trimIndent())
+        2
+    }
+    // OkHttp's idle threads would keep the JVM alive for a minute.
+    exitProcess(code)
+}
+
+private class UsageError(message: String) : Exception(message)
+
+private class Options(args: List<String>) {
+    val flags = mutableMapOf<String, String>()
+    val switches = mutableSetOf<String>()
+    val positional = mutableListOf<String>()
+
+    init {
+        var i = 0
+        while (i < args.size) {
+            val a = args[i]
+            when {
+                a == "--keep" -> switches += a
+                a.startsWith("--") -> flags[a] = args.getOrNull(++i) ?: throw UsageError("$a needs a value")
+                else -> positional += a
+            }
+            i++
+        }
+    }
+
+    val url get() = flags["--url"] ?: "http://127.0.0.1:8787"
+
+    val secret: SyncSecret get() = try {
+        SyncSecret.parse(flags["--secret"] ?: TEST_SECRET)
+    } catch (e: IllegalArgumentException) {
+        throw UsageError("--secret: ${e.message}")
+    }
+}
+
+private suspend fun run(args: List<String>): Int {
+    val command = args.firstOrNull() ?: "scenarios"
+    val options = Options(args.drop(1))
+    return when (command) {
+        "scenarios" -> runScenarios(options)
+        "list" -> {
+            for (s in scenarios) println("${s.name.padEnd(28)} ${s.summary}")
+            0
+        }
+        "device" -> runDevice(options)
+        "-h", "--help", "help" -> throw UsageError("")
+        else -> throw UsageError("unknown command '$command'")
+    }
+}
+
+private suspend fun runScenarios(options: Options): Int {
+    val only = options.flags["--only"]?.split(',')?.map { it.trim() }?.toSet()
+    val unknown = only.orEmpty() - scenarios.map { it.name }.toSet()
+    if (unknown.isNotEmpty()) throw UsageError("unknown scenario: ${unknown.joinToString()}")
+    val chosen = scenarios.filter { only == null || it.name in only }
+    val dir = Files.createTempDirectory("backlog-synctest").toFile()
+    val env = Env(options.url, options.secret, dir)
+
+    println("BackLog sync scenarios (3.4) against ${options.url}")
+    var failed = 0
+    for (scenario in chosen) {
+        val scope = ScenarioScope(scenario.name, env)
+        val started = System.nanoTime()
+        val error = try {
+            scenario.body(scope)
+            // The rule for every scenario: all its devices end with the same dump.
+            scope.converge()
+            null
+        } catch (e: ScenarioFailure) {
+            e.message
+        } catch (e: Exception) {
+            e.stackTraceToString()
+        } finally {
+            scope.closeAll()
+        }
+        val seconds = "%.1f s".format((System.nanoTime() - started) / 1e9)
+        val mark = if (error == null) "ok  " else "FAIL"
+        println("  $mark ${scenario.name.padEnd(28)} ${seconds.padStart(7)}  ${scope.devices.size} devices")
+        println("       ${scenario.summary}")
+        for (line in scope.notes) println("       · $line")
+        if (error != null) {
+            failed++
+            println(error.prependIndent("       "))
+        }
+    }
+    if (options.switches.contains("--keep")) println("Databases kept in $dir") else dir.deleteRecursively()
+    println(if (failed == 0) "All ${chosen.size} scenarios converged." else "$failed of ${chosen.size} scenarios failed.")
+    return if (failed == 0) 0 else 1
+}
+
+private suspend fun runDevice(options: Options): Int {
+    val db = options.flags["--db"] ?: throw UsageError("device needs --db FILE")
+    val action = options.positional.firstOrNull() ?: throw UsageError("device needs a command")
+    File(db).absoluteFile.parentFile.mkdirs()
+    val device = SimDevice.open(options.flags["--name"] ?: "synctest", File(db), options.url, options.secret)
+    try {
+        when (action) {
+            "sync" -> {
+                val r = device.sync()
+                println(r)
+                if (r.status !is SyncStatus.Idle) return 1
+            }
+            "add" -> {
+                val title = options.positional.drop(1).joinToString(" ").ifBlank { throw UsageError("add needs a title") }
+                val inbox = device.lists.lists().first().first { it.list.isInbox }.list.id
+                println(device.tasks.create(inbox, TaskDraft(title)).id)
+            }
+            "tasks" -> for (t in device.tasks.allTasks().first()) {
+                println("${if (t.isCompleted) "[x]" else "[ ]"} ${if (t.isSubtask) "    " else ""}${t.title}  (${t.id})")
+            }
+            "dump" -> device.dump().forEach(::println)
+            else -> throw UsageError("unknown device command '$action'")
+        }
+    } finally {
+        device.close()
+    }
+    return 0
+}

@@ -6,6 +6,8 @@ import app.cash.sqldelight.db.SqlPreparedStatement
 import com.backlog.db.LocalDatabase
 import com.backlog.db.MetaKeys
 import com.backlog.db.Seeds
+import com.backlog.diagnostics.DumpedField
+import com.backlog.diagnostics.DumpedRow
 import com.backlog.time.Clock
 import com.backlog.time.SystemClock
 import kotlinx.datetime.TimeZone
@@ -260,22 +262,23 @@ internal class ChangeEngine(
      *   undo, which writes the old values with new stamps.
      */
     fun dump(withClocks: Boolean = false): String = buildString {
-        for (table in FieldRegistry.tables) {
-            val clocks = if (withClocks) {
-                sync.clocksOfTable(table.name).executeAsList().associate { (it.row_id to it.field_) to it.hlc }
-            } else {
-                emptyMap()
-            }
-            for ((id, values) in readRows(table)) {
-                val fields = table.fields.zip(values) { spec, value ->
-                    if (withClocks) {
-                        "${spec.name}=${value.toJson()}@${clocks[id to spec.name] ?: Hlc.ZERO.encode()}"
-                    } else {
-                        "${spec.name}=${value.toJson()}"
-                    }
-                }
-                appendLine("${table.name} $id ${fields.joinToString(" ")}")
-            }
+        for (row in dumpRows()) {
+            val fields = row.fields.map { if (withClocks) it.toString() else "${it.name}=${it.json}" }
+            appendLine("${row.table} ${row.id} ${fields.joinToString(" ")}")
+        }
+    }
+
+    /** [dump]'s rows, with every field's JSON value and HLC (missing = [Hlc.ZERO]). */
+    fun dumpRows(): List<DumpedRow> = FieldRegistry.tables.flatMap { table ->
+        val clocks = sync.clocksOfTable(table.name).executeAsList().associate { (it.row_id to it.field_) to it.hlc }
+        readRows(table).map { (id, values) ->
+            DumpedRow(
+                table.name,
+                id,
+                table.fields.zip(values) { spec, value ->
+                    DumpedField(spec.name, value.toJson(), clocks[id to spec.name] ?: Hlc.ZERO.encode())
+                },
+            )
         }
     }
 
