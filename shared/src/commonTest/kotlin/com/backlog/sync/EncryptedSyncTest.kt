@@ -31,9 +31,10 @@ class EncryptedSyncTest {
     fun theAppsFactoryUsesTheDerivedTokenAndSealsValues() {
         val engine = LocalData(RepoFixture().store).cloudflareSync("https://backlog.test", secret, maxBackoffMillis = 60_000)
         assertEquals(secret.authToken, assertIs<CloudflareTransport>(engine.transport).authToken)
-        val sealed = engine.codec.encode("task", "r1", "title", "\"Buy milk\"")
+        val plain = Change("task", "r1", "title", "\"Buy milk\"", Hlc(1_796_457_052_000, 0, "devA"))
+        val sealed = engine.codec.encode(plain)
         assertTrue(sealed.startsWith("e1."), sealed)
-        assertEquals("\"Buy milk\"", secret.codec().decode("task", "r1", "title", sealed))
+        assertEquals("\"Buy milk\"", secret.codec().decode(plain.copy(value = sealed)))
     }
 
     @Test
@@ -69,7 +70,7 @@ class EncryptedSyncTest {
         for ((key, row) in server.state) {
             val stored = row.change.value
             assertTrue(stored.startsWith("e1."), "$key is stored as ${stored.take(12)}…")
-            assertEquals(plain[key], codec.decode(key.first, key.second, key.third, stored), "$key")
+            assertEquals(plain[key], codec.decode(row.change), "$key")
         }
         // And no text the user typed shows anywhere on the server.
         val typed = plain.values.mapNotNull { (Json.parseToJsonElement(it) as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
@@ -115,8 +116,7 @@ class EncryptedSyncTest {
         assertEquals(cursor, b.cursors().second)
         assertEquals(before, b.dump())
         // The push still went out, sealed.
-        val pushed = server.value("task", mine, "title")!!.value
-        assertEquals("\"From the phone\"", secret.codec().decode("task", mine, "title", pushed))
+        assertEquals("\"From the phone\"", secret.codec().decode(server.value("task", mine, "title")!!))
 
         // A value moved from another field fails the same way.
         val moved = server.state.getValue(Triple("task", two, "title")).change.value
@@ -130,11 +130,55 @@ class EncryptedSyncTest {
         tick(server, a, b)
         a.tasks.setTitle(one, "One, fixed")
         assertEquals(SyncErrorKind.CODEC, assertIs<SyncStatus.Failed>(a.sync().status).kind)
-        assertEquals("\"One, fixed\"", secret.codec().decode("task", one, "title", server.state.getValue(key).change.value))
+        assertEquals("\"One, fixed\"", secret.codec().decode(server.state.getValue(key).change))
         settle(a, b)
         assertSynced(a, b)
         assertEquals("One, fixed", b.f.task(one).title)
         assertEquals("Two, renamed", b.f.task(two).title)
+    }
+
+    /**
+     * D18 refined in 3.3: the server keeps an old sealed title and sends it
+     * again under a stamp newer than the rename, to undo it. It doesn't open,
+     * so neither device takes it, the one that renamed included.
+     */
+    @Test
+    fun theServerCantPutBackAnOldValueUnderANewerStamp() = runTest {
+        val a = SyncDevice(server, "Mac", secret = secret)
+        val b = SyncDevice(server, "Phone", secret = secret)
+        val t = a.tasks.create(inbox, TaskDraft("Buy milk")).id
+        settle(a, b)
+        val key = Triple("task", t, "title")
+        val old = server.state.getValue(key).change
+
+        tick(server, a, b)
+        a.tasks.setTitle(t, "Buy oat milk")
+        a.sync()
+        val renamed = server.state.getValue(key)
+        val forged = old.copy(hlc = Hlc(renamed.change.hlc.wallMillis + 60_000, 0, renamed.change.hlc.deviceId))
+        assertTrue(forged.hlc > renamed.change.hlc)
+        server.state[key] = renamed.copy(change = forged)
+
+        val phoneBefore = b.dump()
+        assertEquals(SyncErrorKind.CODEC, assertIs<SyncStatus.Failed>(b.sync().status).kind)
+        assertEquals(phoneBefore, b.dump())
+        // The Mac's next pull returns the row too: its rename stands.
+        assertEquals(SyncErrorKind.CODEC, assertIs<SyncStatus.Failed>(a.sync().status).kind)
+        assertEquals("Buy oat milk", a.f.task(t).title)
+    }
+
+    /** A clock-skew re-stamp (D17) gives a change new stamps, so it's sealed again under them. */
+    @Test
+    fun aReStampedChangeIsSealedUnderItsNewStamp() = runTest {
+        val fast = SyncDevice(server, "Mac", clockAhead = 10 * 60_000L, secret = secret)
+        val b = SyncDevice(server, "Phone", secret = secret)
+        val t = fast.tasks.create(inbox, TaskDraft("Stamped ahead")).id
+        val first = fast.sync()
+        assertIs<SyncStatus.Idle>(first.status)
+        assertTrue(first.restamped > 0, "nothing was re-stamped")
+        settle(fast, b)
+        assertSynced(fast, b)
+        assertEquals("Stamped ahead", b.f.task(t).title)
     }
 
     @Test

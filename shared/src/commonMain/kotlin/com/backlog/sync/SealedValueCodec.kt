@@ -11,12 +11,20 @@ import dev.whyoleg.cryptography.random.CryptographyRandom
  *
  * The envelope is `e1.` + base64url(nonce ‖ ciphertext ‖ tag), without
  * padding: a random 96-bit nonce and a 128-bit tag. The associated data is
- * `tbl/row_id/field` in UTF-8, so a sealed value opens only in the field it
- * was sealed for; moved to another field or row, it fails. The rest of a
- * change (`hlc`, `device_id`, `base_hlc`) stays in plaintext for the Worker.
+ * the rest of the change, `tbl/row_id/field/hlc/base_hlc` in UTF-8 (an empty
+ * last part for no base). So a sealed value opens only in the field it was
+ * sealed for, and only under the stamps it was sealed with:
+ * - moved to another field or row, it fails;
+ * - an old value sent again under a newer `hlc`, to beat a later edit, fails
+ *   (D18 refined in 3.3);
+ * - a changed `base_hlc`, to fake or hide a D13 notes conflict, fails.
+ *
+ * The parts are unambiguous even though `/` separates them: `tbl` and
+ * `field` come from a fixed set, and an HLC's alphabet has no `/`, so only
+ * `row_id` could hold one and it's the part in the middle.
  *
  * [decode] fails closed: anything but an intact envelope sealed with this key
- * for this field throws [SyncFailure.Codec], which the engine reports as a
+ * for this change throws [SyncFailure.Codec], which the engine reports as a
  * sync error without applying anything from that page. Its messages name the
  * field and never quote the value.
  *
@@ -32,15 +40,16 @@ internal class SealedValueCodec(
         .decodeFromByteArrayBlocking(AES.Key.Format.RAW, dataKey.also { require(it.size == KEY_BYTES) { "the data key must be $KEY_BYTES bytes" } })
         .cipher()
 
-    override fun encode(tbl: String, rowId: String, field: String, value: String): String {
+    override fun encode(change: Change): String {
         val nonce = nonces()
         check(nonce.size == NONCE_BYTES) { "a nonce must be $NONCE_BYTES bytes" }
-        val sealed = cipher.encryptWithIvBlocking(nonce, value.encodeToByteArray(), associatedData(tbl, rowId, field))
+        val sealed = cipher.encryptWithIvBlocking(nonce, change.value.encodeToByteArray(), associatedData(change))
         return PREFIX + SyncSecret.BASE64URL.encode(nonce + sealed)
     }
 
-    override fun decode(tbl: String, rowId: String, field: String, value: String): String {
-        val where = "$tbl/$rowId/$field"
+    override fun decode(change: Change): String {
+        val value = change.value
+        val where = "${change.tbl}/${change.rowId}/${change.field}"
         if (!value.startsWith(PREFIX)) {
             val version = value.substringBefore('.', missingDelimiterValue = "")
             throw SyncFailure.Codec(
@@ -58,11 +67,14 @@ internal class SealedValueCodec(
             cipher.decryptWithIvBlocking(
                 bytes.copyOfRange(0, NONCE_BYTES),
                 bytes.copyOfRange(NONCE_BYTES, bytes.size),
-                associatedData(tbl, rowId, field),
+                associatedData(change),
             )
         } catch (e: Exception) {
-            // A wrong key, a changed byte or another field's value: GCM can't tell which.
-            throw SyncFailure.Codec("$where doesn't decrypt: it was changed, moved from another field, or sealed with another key", e)
+            // GCM can't tell which of these it was.
+            throw SyncFailure.Codec(
+                "$where doesn't decrypt: it was changed, moved from another field, sent with stamps it wasn't sealed with, or sealed with another key",
+                e,
+            )
         }
         return try {
             plain.decodeToString(throwOnInvalidSequence = true)
@@ -70,8 +82,6 @@ internal class SealedValueCodec(
             throw SyncFailure.Codec("$where decrypts to text that isn't UTF-8", e)
         }
     }
-
-    private fun associatedData(tbl: String, rowId: String, field: String) = "$tbl/$rowId/$field".encodeToByteArray()
 
     internal companion object {
         const val PREFIX = "e1."
@@ -81,5 +91,9 @@ internal class SealedValueCodec(
 
         /** What an envelope version looks like, so a newer one gets its own message. */
         private val VERSION = Regex("e[0-9]+")
+
+        /** `tbl/row_id/field/hlc/base_hlc`, with an empty last part for no base. */
+        fun associatedData(change: Change): ByteArray =
+            "${change.tbl}/${change.rowId}/${change.field}/${change.hlc}/${change.baseHlc ?: ""}".encodeToByteArray()
     }
 }
