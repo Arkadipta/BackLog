@@ -324,4 +324,41 @@ Gate (spec): every scripted scenario converges, and a 7-day soak stays under 5% 
 - The 3.4 client, acting as a second device, sees Mac edits within one cycle, and the Mac sees the client's.
 - The 7-day soak has started. Under Notes, record D1 rows read and written each day from the Cloudflare dashboard. The gate is under 5% of the free tier.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Deployed, 10 Dec 2026.** Each command was confirmed with you first.
+  - `npx wrangler login` (you, in the browser). The account has one Cloudflare account.
+  - `npx wrangler d1 create backlog`: region APAC, id `6eeadc8c-b896-4530-a692-246f72445d7f`, now in `wrangler.jsonc`. Wrangler asks whether to add the binding itself; in a non-interactive shell it answers no, so the id was added by hand.
+  - `npx wrangler d1 migrations apply backlog --remote`: `0001_init.sql`.
+  - `npx wrangler deploy`: Worker `backlog-sync` on the account's `workers.dev` subdomain. The address is in Settings › Sync and isn't kept in the repo. Before the secret existed, `/v1/ping` answered `500 not_configured`, as API.md says.
+  - `npx wrangler secret put AUTH_TOKEN`: you ran it in your own Terminal with the token from Settings › Sync, so the token never went through the session.
+  - Run wrangler non-interactively with `CI=1`, or its prompts take their defaults silently.
+- **API added to `shared`.**
+  - `LocalData.testCloudflare(workerUrl, secret)`: one `GET /v1/ping`, returning `ConnectionTest.Connected(serverTime)` or `Refused(kind, message)` with the same `SyncErrorKind`s as a cycle. It never throws.
+  - `LocalData.resetCloudflareSync()`: deletes the transport's `sync_state` row (new query `deleteSyncState`), so the next engine bootstraps from 0 and does a full push. Unpairing calls it, and so does finishing a setup.
+  - `LocalData.setDeviceName(name)`: `local_meta.device_name`, sent as `X-BackLog-Device-Name` and used in notes-conflict lines. Nothing set it before. The Mac sets `Host.current().localizedName` on connect.
+  - `LocalData.localChanges: Flow<Long>`: `sqlite_sequence`'s seq for `change_log`, re-read whenever `change_log` is written. It rises with every local change (edits, undo, imports, repairs, re-stamps) and never falls when a push prunes the log. Pulled changes don't touch it (`PairingTest`).
+  - `SecretStore.read` now returns `""` for "none", not null. Swift can't implement a throwing Objective-C method that returns an optional (nil there means an error), so the Keychain store couldn't conform. `SyncSecret.load` treats empty as none. Android's store (4.5) follows the same contract.
+  - The new functions return `Unit` on purpose. A `store.transact { query() }` body returns SQLDelight's `QueryResult`, which Swift then sees as a non-`Sendable` result.
+- **Mac.** The code is in `macApp/BackLog/Sync/`.
+  - `KeychainSecretStore` uses the **login keychain**, not the data-protection keychain. The data-protection keychain needs `keychain-access-groups`, so a provisioning profile, and the Personal Team build gets `-34018` (errSecMissingEntitlement). A login-keychain item trusts the app that made it by its designated requirement (bundle id plus signing certificate). Debug and Release builds share that, and macOS didn't prompt when the app made or read the item. The service is `com.backlog.app.sync`, and a scratch profile uses `com.backlog.app.sync.<profile>` (`AppEnvironment.keychainService`).
+  - `SyncModel` (in `ReadyModels`): the Worker's address is in UserDefaults (`AppSettings.syncWorkerUrl`) and the secret in the Keychain. The Mac counts as paired when both are there; with an address but no secret, it unpairs at launch. A setup in progress lives in the model, not the window, so closing Settings midway keeps the secret whose token is already on the Worker. The hosted tests pass no `SecretStore`, which leaves sync in memory with no triggers.
+  - Setup (D19): the token and the exact `wrangler secret put` command, each with Copy. Then the address (`WorkerAddress.normalize`: https only, except `http://localhost`/`127.0.0.1` for `wrangler dev`; no path; `https://` added if missing), **Test**, then **Start Syncing**, which is enabled only once a test of the address as typed succeeds. **Addition:** "Or pair with a link" takes a `backlog://pair?u=…&k=…` link, for re-pairing after an unpair or a lost Keychain. The Worker already has that secret's token, so there's no token step.
+  - Paired: status with **Sync Now**, the Worker's address, **Show Code** (the QR, CoreImage `CIQRCodeGenerator`, correction M), **Copy Pairing Link**, and **Unpair…**. Unpairing stops the triggers, forgets the secret and the address, and resets `sync_state`; tasks stay. A cycle still running when you unpair fails quietly, because its `sync_state` row is gone.
+  - `SyncTriggers`: a sync at start; 2 s after the last of a burst of local changes (debounced from `localChanges`); on `didBecomeActive`; every 5 min; 3 s after wake; and once more when a failed cycle's `retryAt` comes before the next tick. The engine runs one cycle at a time and folds overlapping calls, so triggers fire freely. `maxBackoffMillis` is 5 min.
+  - The sync dot (`SyncDot.swift`) is at the right of the sidebar footer, shown only when paired. Grey before the first success, green when idle, pulsing accent while syncing (opacity only with Reduce Motion), amber after a failure. Its popover has the status, `SyncModel.describe`'s wording for the failure, "Last synced … ago", Sync Settings… and Sync Now.
+  - Re-planning reminders after a sync needed no code. `applyRemote` notifies `task` listeners after commit, so `ReminderRepository.plans()` emits and `ReminderScheduler` applies the diff, as it does for any edit.
+  - The entitlement `com.apple.security.network.client` was added.
+- **Pitfalls.**
+  - Never pair a scratch profile (`BACKLOG_PROFILE`) with the deployed Worker. It would pull your real tasks into the scratch database and push test tasks into your real ones. Test sync against `wrangler dev` there instead.
+  - Setting up with a **new** secret against a Worker that already holds data sealed under an old one: the old rows can't be opened and fail every pull as `CODEC`. To start again from nothing, clear the Worker: `npx wrangler d1 execute backlog --remote --command "DELETE FROM state; UPDATE meta SET value = 0 WHERE key = 'seq'; DELETE FROM devices;"`. Every paired device then gets `409 resync_required` and bootstraps.
+  - The Worker's `devices` table now also lists the test client, as `Synctest`. If 6.1 holds tombstone purging back for every device's `last_pull_seq`, it should ignore devices not seen for a while (D27 says "every active device").
+- **Evidence, 10 Dec 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest`: 344 tests on jvm, 346 on macosArm64 and 344 on the Android host, 0 failures. That's 3.4's 336/338/336 plus 8: `PairingTest` (7) and one assertion in `SyncSecretTest`.
+  - `xcodebuild … test`: 128 tests pass, 10 of them new in `SyncTests`. They cover the Keychain round trip in the sandboxed host, the pairing link, address rules, setup, unpair, relaunch, and the trigger debounce and retry. The Release build was copied over `/Applications/BackLog.app` (`codesign --verify` passed).
+  - The Mac paired through Settings › Sync. Its first sync pushed 5 lists and 53 tasks: 330 fields, every value an `e1.` envelope (checked with a read-only `d1 execute`).
+  - The 3.4 client (`synctest device`, secret from the pairing link) bootstrapped 330 fields and listed 53 tasks. It added "Hello from the test client", which you saw on the Mac. You added "Hello from the Mac", and the client's next sync pulled it.
+- **The 7-day soak** started on 10 Dec 2026, with the Mac as the only daily device. Figures are `npx wrangler d1 info backlog` (rolling 24 h). The gate is under 5% of the free tier: 250,000 rows read and 5,000 rows written a day.
+
+  | Date | Rows read | Rows written | % of read / write limits | Notes |
+  | --- | --- | --- | --- | --- |
+  | 10 Dec | 1,722 | 684 | 0.03% / 0.68% | Setup day: the first full push of 330 fields, the client's bootstrap |

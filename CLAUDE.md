@@ -75,7 +75,7 @@ During macOS linking, Kotlin/Native prints many `warning: could not open …/std
   - The test plugin is `@cloudflare/vitest-plugin`, which replaced the deprecated `@cloudflare/vitest-pool-workers`.
   - Local runs read `worker/.dev.vars` (gitignored). Recreate it with `printf 'AUTH_TOKEN=dev-token\nDEV_MODE=1\n' > worker/.dev.vars`. `DEV_MODE=1` enables `X-BackLog-Dev-Fail`; never set it on the deployed Worker.
   - Rerun `npx wrangler types` after changing `wrangler.jsonc` or the `.dev.vars` keys.
-  - Nothing is deployed until 3.5, which runs each Cloudflare command with you.
+  - Deployed in 3.5: Worker `backlog-sync` with D1 `backlog` (APAC; the id is in `wrangler.jsonc`), its `AUTH_TOKEN` set by the user. Commands that change the Cloudflare account (`deploy`, `d1 … --remote` writes, `secret put`) need the user's go-ahead each time. Read-only checks are fine: `npx wrangler d1 info backlog` (24 h usage, for the soak) and `d1 execute --remote` with a `SELECT`. Run wrangler with `CI=1`, or its prompts take their defaults silently.
 
 ## Mac app and the shared framework
 
@@ -92,6 +92,8 @@ During macOS linking, Kotlin/Native prints many `warning: could not open …/std
 - The quick-add panel (2.5) is a non-activating `NSPanel`; 2.5's Notes cover its key routing and the pitfalls. Animate a new panel's first open in AppKit, not SwiftUI.
 - `AppModel` lives in `AppDelegate` (`@NSApplicationDelegateAdaptor`), which sets the notification delegate before launch finishes, so a reminder's button works even when it launched the app. BackLog keeps running in the menu bar with no window open. 2.6's Notes cover reminders, the menu bar and the scratch-profile pitfalls.
 - The copy used day to day is a Release build at `/Applications/BackLog.app`, with Open at login registered from there (2.6b). Update it by quitting BackLog and `ditto`ing a new Release build over it. Never turn on Open at login from a DerivedData build.
+- Sync (3.5) is in `macApp/BackLog/Sync/`. The pairing is the Worker's address in UserDefaults plus the secret in the **login** keychain (service `com.backlog.app.sync`, `.<profile>` for a scratch profile). The data-protection keychain needs a provisioning profile, so it fails with -34018. Never pair a scratch profile with the deployed Worker, because it would mix test tasks into the real ones; use `wrangler dev` instead.
+- To act as a second device against the deployed Worker, use `synctest device` with the secret from the user's pairing link (Settings › Sync › Copy Pairing Link). Read the secret into a variable; never print it. Never run `synctest scenarios` against the deployed Worker.
 - Every build shares one notification queue, because they share the bundle id. Quit the real BackLog before a scratch-profile run that involves reminders, because each launch's fresh start removes the other's requests. Reopen it afterwards, and it reschedules its own.
 - Reminders share the bundle id across profiles: notifications scheduled from `BACKLOG_PROFILE=uitest` stay in Notification Centre after its database is deleted. Before deleting a scratch profile, relaunch it once on an empty database; its first plan clears them.
 - A `MenuBarExtra` can't be opened by posted events, only by a real click. To check its content by script, host `MenuBarView(app:)` in an ordinary `NSWindow`.
