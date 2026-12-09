@@ -1,5 +1,6 @@
 package com.backlog
 
+import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import com.backlog.backup.BackupRepository
 import com.backlog.db.LocalDatabase
@@ -9,14 +10,18 @@ import com.backlog.repo.ListRepository
 import com.backlog.repo.Store
 import com.backlog.repo.TaskRepository
 import com.backlog.repo.UndoRepository
+import com.backlog.repo.observe
 import com.backlog.db.MetaKeys
 import com.backlog.diagnostics.DumpedRow
 import com.backlog.sync.ChangeEngine
 import com.backlog.sync.CloudflareTransport
+import com.backlog.sync.ConnectionTest
 import com.backlog.sync.SyncEngine
 import com.backlog.sync.SyncSecret
+import com.backlog.sync.test
 import com.backlog.time.Clock
 import com.backlog.time.SystemClock
+import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.TimeZone
 
 /**
@@ -43,13 +48,66 @@ class LocalData internal constructor(internal val store: Store) {
      *   platform's sync interval (5 min on the Mac, 15 on Android).
      */
     fun cloudflareSync(workerUrl: String, secret: SyncSecret, maxBackoffMillis: Long): SyncEngine {
-        val transport = CloudflareTransport(
-            baseUrl = workerUrl,
-            authToken = secret.authToken,
-            deviceId = store.db.deviceId,
-            deviceName = { store.db.queries.localMetaQueries.selectValue(MetaKeys.DEVICE_NAME).executeAsOneOrNull() },
-        )
+        val transport = cloudflareTransport(workerUrl, secret)
         return SyncEngine(store, transport, codec = secret.codec(), maxBackoffMillis = maxBackoffMillis)
+    }
+
+    private fun cloudflareTransport(workerUrl: String, secret: SyncSecret) = CloudflareTransport(
+        baseUrl = workerUrl,
+        authToken = secret.authToken,
+        deviceId = store.db.deviceId,
+        deviceName = { store.db.queries.localMetaQueries.selectValue(MetaKeys.DEVICE_NAME).executeAsOneOrNull() },
+    )
+
+    /**
+     * Asks the Worker at [workerUrl] whether it accepts [secret]'s token:
+     * "Test connection" in the D19 setup. Sends one `GET /v1/ping` and
+     * changes nothing. Never throws, except to cancel.
+     */
+    suspend fun testCloudflare(workerUrl: String, secret: SyncSecret): ConnectionTest {
+        val transport = cloudflareTransport(workerUrl, secret)
+        return try {
+            transport.test()
+        } finally {
+            transport.close()
+        }
+    }
+
+    /**
+     * Forgets where this device got to with the Cloudflare Worker, for
+     * unpairing (3.5). The next engine made by [cloudflareSync] starts as a
+     * new device: it pulls everything from the Worker and pushes every field
+     * it has. Drop the old engine first, and don't call this during a cycle.
+     */
+    @Throws(Exception::class)
+    suspend fun resetCloudflareSync() = store.transact {
+        store.db.queries.syncQueries.deleteSyncState(CloudflareTransport.ID)
+    }
+
+    /**
+     * Sets the name other devices see for this one: the Worker's `devices`
+     * table (D16) and the line above a conflicting notes edit (spec, Sync).
+     * Blank clears it.
+     */
+    @Throws(Exception::class)
+    suspend fun setDeviceName(name: String) = store.transact {
+        val meta = store.db.queries.localMetaQueries
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) meta.deleteKey(MetaKeys.DEVICE_NAME) else meta.upsert(MetaKeys.DEVICE_NAME, trimmed)
+    }
+
+    /**
+     * A number that goes up with every local change waiting to be pushed: an
+     * edit, an undo, an import, a repair after a sync. Sync triggers watch it
+     * (3.5: sync 2 s after a change). It never goes down, so any new value
+     * means something new to push. Emits the current value first.
+     */
+    val localChanges: Flow<Long> = store.observe(CHANGE_LOG) {
+        // AUTOINCREMENT keeps the highest seq ever used here, so pruning the
+        // log (D12) doesn't lower it.
+        store.db.driver.executeQuery(null, "SELECT seq FROM sqlite_sequence WHERE name = '$CHANGE_LOG'", { cursor ->
+            QueryResult.Value(if (cursor.next().value) cursor.getLong(0) ?: 0L else 0L)
+        }, 0).value
     }
 
     /**
@@ -62,6 +120,8 @@ class LocalData internal constructor(internal val store: Store) {
     suspend fun dump(): List<DumpedRow> = store.transact { store.engine.dumpRows() }
 
     internal companion object {
+        private const val CHANGE_LOG = "change_log"
+
         /**
          * Seeds the database behind [driver] (D5) and builds the repositories.
          * If that fails the driver is closed, so a retry starts clean.
