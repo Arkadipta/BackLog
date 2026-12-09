@@ -230,7 +230,9 @@ final class SyncModel {
                 ? "The Worker refused this token. Run the command again and paste the token shown here."
                 : "The Worker refused this Mac’s token. The Worker may have been given another secret."
         case .notConfigured:
-            "The Worker has no token yet. Run the wrangler command in Settings › Sync."
+            newSecret
+                ? "The Worker has no token yet. Run the command above, then test again."
+                : "The Worker has no token. Set one up again in Settings › Sync."
         case .clockSkew:
             "This Mac’s clock is too far off. Check Date & Time in System Settings."
         case .codec:
