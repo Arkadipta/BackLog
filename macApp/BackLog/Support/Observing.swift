@@ -31,3 +31,18 @@ func observe<Owner: AnyObject & Sendable, Value>(
         }
     }
 }
+
+/// The same for a StateFlow, such as the sync engine's status.
+@MainActor
+func observe<Owner: AnyObject & Sendable, Value>(
+    _ flow: SkieSwiftStateFlow<Value>,
+    for owner: Owner,
+    _ body: @escaping @MainActor (Owner, Value) -> Void
+) -> Task<Void, Never> {
+    Task { @MainActor [weak owner] in
+        for await value in flow {
+            guard let owner, !Task.isCancelled else { return }
+            body(owner, value)
+        }
+    }
+}

@@ -57,3 +57,15 @@ extension ReminderPlan: @retroactive @unchecked Sendable {}
 extension PlannedReminder: @retroactive @unchecked Sendable {}
 extension ReminderDiff: @retroactive @unchecked Sendable {}
 extension BackupRepository: @retroactive @unchecked Sendable {}
+
+// Sync (3.5). The engine runs one cycle at a time under its own lock and
+// publishes a StateFlow; secrets, statuses, reports and test results are
+// immutable.
+extension SyncEngine: @retroactive @unchecked Sendable {}
+extension SyncSecret: @retroactive @unchecked Sendable {}
+extension SyncReport: @retroactive @unchecked Sendable {}
+extension SyncStatusIdle: @retroactive @unchecked Sendable {}
+extension SyncStatusSyncing: @retroactive @unchecked Sendable {}
+extension SyncStatusFailed: @retroactive @unchecked Sendable {}
+extension ConnectionTestConnected: @retroactive @unchecked Sendable {}
+extension ConnectionTestRefused: @retroactive @unchecked Sendable {}

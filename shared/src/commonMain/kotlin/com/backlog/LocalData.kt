@@ -80,8 +80,8 @@ class LocalData internal constructor(internal val store: Store) {
      * it has. Drop the old engine first, and don't call this during a cycle.
      */
     @Throws(Exception::class)
-    suspend fun resetCloudflareSync() = store.transact {
-        store.db.queries.syncQueries.deleteSyncState(CloudflareTransport.ID)
+    suspend fun resetCloudflareSync() {
+        store.transact { store.db.queries.syncQueries.deleteSyncState(CloudflareTransport.ID) }
     }
 
     /**
@@ -90,10 +90,12 @@ class LocalData internal constructor(internal val store: Store) {
      * Blank clears it.
      */
     @Throws(Exception::class)
-    suspend fun setDeviceName(name: String) = store.transact {
-        val meta = store.db.queries.localMetaQueries
+    suspend fun setDeviceName(name: String) {
         val trimmed = name.trim()
-        if (trimmed.isEmpty()) meta.deleteKey(MetaKeys.DEVICE_NAME) else meta.upsert(MetaKeys.DEVICE_NAME, trimmed)
+        store.transact {
+            val meta = store.db.queries.localMetaQueries
+            if (trimmed.isEmpty()) meta.deleteKey(MetaKeys.DEVICE_NAME) else meta.upsert(MetaKeys.DEVICE_NAME, trimmed)
+        }
     }
 
     /**

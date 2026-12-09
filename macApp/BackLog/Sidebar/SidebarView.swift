@@ -30,11 +30,16 @@ struct SidebarView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            Button("New List", systemImage: "plus") { lists.startCreating() }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 0) {
+                Button("New List", systemImage: "plus") { lists.startCreating() }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                if models.sync.isPaired {
+                    SyncDotButton(sync: models.sync).padding(.trailing, -6)
+                }
+            }
+            .padding(12)
         }
         .onDeleteCommand {
             if case .list(let id) = navigation.selection, let summary = lists.summaries.first(where: { $0.list.id == id }) {
