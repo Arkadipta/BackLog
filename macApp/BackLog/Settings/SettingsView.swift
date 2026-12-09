@@ -3,7 +3,7 @@ import KeyboardShortcuts
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The Settings window. 3.5 adds sync.
+/// The Settings window.
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
 
@@ -19,6 +19,14 @@ struct SettingsView: View {
                 }
             }
             .tabItem { Label("Data", systemImage: "externaldrive") }
+            Group {
+                if let sync = app.ready?.sync {
+                    SyncSettings(sync: sync)
+                } else {
+                    Text("Your tasks aren’t open.").foregroundStyle(.secondary).padding(40)
+                }
+            }
+            .tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
         }
         .frame(width: 440)
     }

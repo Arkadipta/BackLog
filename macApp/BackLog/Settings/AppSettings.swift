@@ -8,6 +8,7 @@ final class AppSettings {
     private enum Key {
         static let dateOrder = "dateOrder"
         static let defaultListId = "defaultListId"
+        static let syncWorkerUrl = "syncWorkerUrl"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -22,8 +23,15 @@ final class AppSettings {
         didSet { defaults.set(defaultListId, forKey: Key.defaultListId) }
     }
 
+    /// The sync Worker's address once this Mac is paired (3.5). The secret is
+    /// in the Keychain.
+    var syncWorkerUrl: String? {
+        didSet { defaults.set(syncWorkerUrl, forKey: Key.syncWorkerUrl) }
+    }
+
     init(defaults: UserDefaults) {
         self.defaults = defaults
+        syncWorkerUrl = defaults.string(forKey: Key.syncWorkerUrl)
         dateOrder = defaults.string(forKey: Key.dateOrder) == "monthDay" ? .monthDay : .dayMonth
         defaultListId = defaults.string(forKey: Key.defaultListId)
     }

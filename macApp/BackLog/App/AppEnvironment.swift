@@ -9,6 +9,8 @@ struct AppEnvironment {
     /// Nil for the shared core's default, `Application Support/BackLog`. Created if missing.
     var databaseDirectory: URL?
     var opensDatabaseAtLaunch = true
+    /// Where the sync secret is kept in the Keychain (3.5).
+    var keychainService = "com.backlog.app.sync"
 
     static var current: AppEnvironment {
         var result = AppEnvironment()
@@ -17,6 +19,7 @@ struct AppEnvironment {
         if let profile = env["BACKLOG_PROFILE"], !profile.isEmpty {
             result.defaults = UserDefaults(suiteName: "com.backlog.app.\(profile)") ?? .standard
             result.databaseDirectory = .applicationSupportDirectory.appending(path: "BackLog-\(profile)")
+            result.keychainService = "com.backlog.app.sync.\(profile)"
         }
         result.opensDatabaseAtLaunch = env["XCTestConfigurationFilePath"] == nil
         #endif

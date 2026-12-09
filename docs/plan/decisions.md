@@ -170,6 +170,11 @@ Tasks without a date never appear in either view.
 
 Later, the same QR code shares the key for Syncthing, with or without a URL.
 
+*Refined in 3.5:*
+- The secret is kept in the login keychain, not the data-protection keychain, which needs a provisioning profile the Personal Team build doesn't have.
+- Setup can also start from a pairing link (`backlog://pair?u=…&k=…`), for re-pairing a Mac with a Worker that already has the secret's token. Then there's no token step.
+- "Start Syncing" is enabled only after a successful Test of the address as typed.
+
 **D20. Export and import.** An export is one versioned JSON file containing all lists and tasks, each with its field values and per-field HLCs. Import applies the file as remote changes through the change engine, so importing twice is harmless and an import never overwrites a newer edit. A "replace everything" restore isn't part of v1.
 
 *Refined in 1.9:*

@@ -74,7 +74,7 @@ class SyncSecret private constructor(private val bytes: ByteArray) {
          * @throws IllegalArgumentException if what's saved isn't a secret ([parse]).
          */
         @Throws(Exception::class)
-        fun load(store: SecretStore): SyncSecret? = store.read(STORE_KEY)?.let(::parse)
+        fun load(store: SecretStore): SyncSecret? = store.read(STORE_KEY).takeIf { it.isNotEmpty() }?.let(::parse)
 
         /** Removes the saved secret from [store], when unpairing. */
         @Throws(Exception::class)
@@ -95,13 +95,17 @@ class SyncSecret private constructor(private val bytes: ByteArray) {
 /**
  * Where a device keeps its [SyncSecret]: the Keychain on the Mac (3.5), a
  * Keystore-backed store on Android (4.5), [InMemorySecretStore] in tests.
- * Values are short strings. A failure throws; on the Mac a Swift
+ * Values are short, non-empty strings. A failure throws; on the Mac a Swift
  * implementation's `throws` arrives in Kotlin as an exception.
  */
 interface SecretStore {
-    /** The value saved under [key], or null if there's none. */
+    /**
+     * The value saved under [key], or an empty string if there's none. Not
+     * null: Swift can't implement a throwing Objective-C method that returns
+     * an optional, because to Objective-C a nil there means an error.
+     */
     @Throws(Exception::class)
-    fun read(key: String): String?
+    fun read(key: String): String
 
     /** Saves [value] under [key], replacing any value there. */
     @Throws(Exception::class)
@@ -116,7 +120,7 @@ interface SecretStore {
 class InMemorySecretStore : SecretStore {
     private val values = mutableMapOf<String, String>()
 
-    override fun read(key: String): String? = values[key]
+    override fun read(key: String): String = values[key] ?: ""
 
     override fun write(key: String, value: String) {
         values[key] = value

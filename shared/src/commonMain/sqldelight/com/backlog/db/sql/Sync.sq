@@ -79,3 +79,8 @@ UPDATE sync_state SET pull_cursor = ? WHERE transport = ?;
 
 setLastSyncedAt:
 UPDATE sync_state SET last_synced_at = ? WHERE transport = ?;
+
+-- Unpairing (3.5): the transport starts again as if new, with a full push and
+-- a bootstrap pull.
+deleteSyncState:
+DELETE FROM sync_state WHERE transport = ?;

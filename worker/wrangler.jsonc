@@ -8,7 +8,7 @@
     {
       "binding": "DB",
       "database_name": "backlog",
-      // 3.5 sets database_id from `npx wrangler d1 create backlog`.
+      "database_id": "6eeadc8c-b896-4530-a692-246f72445d7f",
       "migrations_dir": "migrations"
     }
   ]

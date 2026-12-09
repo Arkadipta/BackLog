@@ -97,7 +97,8 @@ final class AppModel {
             }
             let data = try await openLocalData(directory: directory?.path(percentEncoded: false))
             let notifications: NotificationScheduling? = usesSystemServices ? SystemNotifications() : nil
-            phase = .ready(ReadyModels(data: data, settings: settings, notifications: notifications))
+            let secrets: SecretStore? = usesSystemServices ? KeychainSecretStore(service: environment.keychainService) : nil
+            phase = .ready(ReadyModels(data: data, settings: settings, notifications: notifications, secrets: secrets))
         } catch {
             phase = .failed(error.localizedDescription)
         }
@@ -126,9 +127,12 @@ final class ReadyModels {
     let menuBarQuickAdd: QuickAddModel
     let reminders: RemindersModel
     let backup: BackupModel
+    let sync: SyncModel
 
-    /// With `notifications`, reminders are scheduled there.
-    init(data: LocalData, settings: AppSettings, notifications: NotificationScheduling? = nil) {
+    /// With `notifications`, reminders are scheduled there. With `secrets`,
+    /// a saved pairing is picked up and syncs on its triggers; without, sync
+    /// keeps its secret in memory and runs only when asked.
+    init(data: LocalData, settings: AppSettings, notifications: NotificationScheduling? = nil, secrets: SecretStore? = nil) {
         self.settings = settings
         navigation = NavigationModel()
         undo = UndoModel(repository: data.undo)
@@ -143,9 +147,11 @@ final class ReadyModels {
         menuBarQuickAdd = QuickAddModel(tasks: tasks, lists: lists, settings: settings)
         reminders = RemindersModel(repository: data.reminders, tasks: data.tasks, undo: undo, notifications: notifications)
         backup = BackupModel(repository: data.backups)
+        sync = SyncModel(data: data, settings: settings, secrets: secrets ?? InMemorySecretStore(), timing: secrets == nil ? nil : SyncTriggers.Timing())
         lists.start()
         dateViews.start()
         reminders.start()
+        if secrets != nil { sync.start() }
     }
 
     /// Shows the task selected in its list, with the inspector open: a

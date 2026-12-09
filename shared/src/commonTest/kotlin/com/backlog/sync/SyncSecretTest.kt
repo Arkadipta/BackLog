@@ -145,6 +145,7 @@ class SyncSecretTest {
         other.save(store)
         assertEquals(other, SyncSecret.load(store))
         SyncSecret.forget(store)
+        assertEquals("", store.read(SyncSecret.STORE_KEY), "none reads as empty, for Swift (SecretStore.read)")
         assertNull(SyncSecret.load(store))
         SyncSecret.forget(store) // nothing there: no error
     }
