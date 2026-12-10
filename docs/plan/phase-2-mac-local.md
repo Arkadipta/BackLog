@@ -419,6 +419,35 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac. Write d
 - The installed copy at `/Applications/BackLog.app` is updated, so the trial continues on the fixed build.
 
 **Notes:**
+- **Item 2, the quick-add underline.** TextKit 1 draws a `.patternDot` underline once per glyph run, and each run starts its own dot pattern, so the dots in a token don't line up. The underline is gone. An unknown `@list` keeps its warning colour, its tint and its chip. Nothing draws an underline now in either appearance. The quick-add panel itself wasn't captured in this session.
+- **Item 3, the inspector.** Recorded with `screencapture -v` at 30 fps and split into frames.
+  - Before:
+    - At 1100 pt and at the user's 1496 pt the opening was smooth.
+    - At 820 pt the task list narrowed, widened and narrowed again.
+    - At 700 pt the inspector covered the list, then the list collapsed to about 30 pt.
+  - The cause: `.inspector` sat on the whole `NavigationSplitView`. The user's saved `NSSplitView Subview Frames main, SidebarNavigationSplitView` puts the detail pane at x = 650, which is 230 + 420, so the inspector's width was counted in the sidebar split view's layout.
+  - The fix: `.inspector` now sits on the detail column, around a `NavigationStack { MiddleColumn }`.
+    - Without the stack, moving it broke the toolbar. The title stayed on "Today / Friday, 11 December" in every view, and each view change added another Search button.
+    - With the stack, titles and buttons are right.
+  - After:
+    - At 820 and 1496 pt, with the sidebar shown and hidden, the list narrows and widens in one steady movement over about eight frames, and the sidebar doesn't move.
+    - A window narrower than sidebar + inspector + list (about 700 pt) still squeezes the list. Giving the list a minimum width made the window jump 420 pt wider in one frame, and stay wider after closing, so there's no minimum.
+- **Item 5, long titles.** The fields grew with their text and the row clipped them.
+  - A width limit wasn't enough. Inside a `List`, SwiftUI sets the field's cell to truncate (`lineBreakMode` 4, `isScrollable` false), which turns off AppKit's sideways scrolling. A probe showed the same field outside a `List`, or in a `Form`, keeps scrolling. `lineLimit(1)` and `truncationMode` don't undo it.
+  - So the add fields and rename now wrap: `axis: .vertical`, `lineLimit(1...5)`, full row width (`rowField()`), and the field scrolls past five lines.
+  - Rows are `rowHeight()`: at least 44 pt, taller only while a field wraps. Measured, every ordinary row is still 44 pt.
+  - Checked with a 150-character title in the end-of-list field, N's field, the sub-task field, rename and the inspector's sub-task field: the end and the caret stay in view, and Return still adds the task with its whole title.
+- **Item 6, the inspector's add field.** A titled `TextField` in a `Form` shows its title as a label on the left and right-aligns the text. `AddField` now passes the hint as `prompt:` with `.labelsHidden()`, so the hint and the text start after the plus, and the hint goes when you type.
+- **Item 7, the toolbar.** Reproduced as reported. A list scrolled to the top in the key window had no band. The same list in an inactive window had one, and so did Today and Planned (pinned headers), Calendar and any scrolled list, focused or not.
+  - `toolbarBackgroundVisibility(.visible)` made no difference on macOS 27.
+  - `scrollEdgeEffectStyle(.hard, for: .top)` (macOS 26+) on the middle column draws the band everywhere. Screenshots of Today, Planned, Calendar, a list and a scrolled list, focused and unfocused, now match.
+- **Checking the UI without Accessibility.** A temporary hosted test, deleted before the commit, put `MainView` in an `NSWindow` on a test database. It wrote requests to a file in the app's container. A shell loop answered them:
+  - `screencapture -l<window>` took window shots;
+  - `screencapture -v -V 2 -R…` recorded video;
+  - `osascript` with System Events `set frontmost of (first process whose unix id is …)` made the window key or not. That works without Accessibility; overriding `isKeyWindow` didn't change how the window draws.
+  - Key events typed through `window.sendEvent` reach a field only while the window is key and the field's row is on screen. Otherwise the list's keys act on tasks.
+  - An AVFoundation script split the videos into frames, and PIL tiled and measured them.
+- Mac tests: 128 pass. Debug and Release build. The Release build was `ditto`ed over `/Applications/BackLog.app` and reopened.
 
 ---
 

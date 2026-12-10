@@ -12,17 +12,26 @@ struct MainView: View {
             SidebarView(models: models)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 340)
         } detail: {
-            MiddleColumn(models: models)
-        }
-        .inspector(isPresented: $navigation.showsInspector) {
-            InspectorView(models: models)
-                // Wide enough by default for the notes preview to sit beside the editor.
-                .inspectorColumnWidth(min: 260, ideal: 420, max: 720)
-                .toolbar {
-                    ToolbarItem {
-                        Button("Inspector", systemImage: "sidebar.right") { navigation.showsInspector.toggle() }
-                            .help("Show or hide the inspector")
-                    }
+            // On the detail column, where Apple's docs place it inside a
+            // split view. On the whole split view, the inspector's width
+            // leaked into the sidebar split view's layout, and in a narrow
+            // window the task list narrowed, widened and narrowed again as it
+            // opened (dogfood.md item 3). The stack keeps each view's title
+            // and toolbar items current: without it, they stop updating under
+            // the inspector, and every view change adds another Search button.
+            NavigationStack {
+                MiddleColumn(models: models)
+            }
+                .inspector(isPresented: $navigation.showsInspector) {
+                    InspectorView(models: models)
+                        // Wide enough by default for the notes preview to sit beside the editor.
+                        .inspectorColumnWidth(min: 260, ideal: 420, max: 720)
+                        .toolbar {
+                            ToolbarItem {
+                                Button("Inspector", systemImage: "sidebar.right") { navigation.showsInspector.toggle() }
+                                    .help("Show or hide the inspector")
+                            }
+                        }
                 }
         }
         .sheet(isPresented: $navigation.showsPalette) { PaletteView(models: models) }
@@ -43,6 +52,7 @@ private struct MiddleColumn: View {
     var body: some View {
         @Bindable var tasks = models.tasks
         content
+            .modifier(ToolbarBackground())
             .onChange(of: models.navigation.selection) {
                 tasks.endEditing()
                 models.navigation.fieldEditor = nil
@@ -111,6 +121,21 @@ private struct MiddleColumn: View {
     private func placeholder(_ title: String, systemImage: String, note: String) -> some View {
         ContentUnavailableView(title, systemImage: systemImage, description: Text(note))
             .navigationTitle(title)
+    }
+}
+
+/// The toolbar's band, shown in every view (dogfood.md item 7). Left to
+/// itself, macOS 26 and later leave it off over a list scrolled to the top in
+/// the key window, but draw it over Today's and Planned's pinned headers, over
+/// the calendar's placeholder and in every inactive window. The hard top edge
+/// effect draws it always.
+private struct ToolbarBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.scrollEdgeEffectStyle(.hard, for: .top)
+        } else {
+            content
+        }
     }
 }
 
