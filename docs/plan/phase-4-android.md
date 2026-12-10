@@ -7,7 +7,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 ---
 
 ### 4.1 Android shell, home, lists and settings
-**Depends on:** 1.5, 1.9 · **Spec:** Android app › Screens (Home, Settings, edge-to-edge); Visual design (Material 3, dynamic colour, tokens) · **Decisions:** D1, D5, D20
+**Depends on:** 1.5, 1.9, 1.10, 1.12 · **Spec:** Android app › Screens (Home, Settings, edge-to-edge); Visual design (Material 3, dynamic colour, tokens) · **Decisions:** D1, D5, D20, D31, D33
 
 **Build**
 - App structure:
@@ -15,9 +15,9 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
   - Dependency injection: Hilt, as in LifeLog, or manual if Hilt fights the KMP module. Record the choice.
   - Navigation, edge-to-edge layout and the predictive back gesture.
   - Material 3 dynamic colour, falling back to the list palette, in light and dark.
-- Home: Today and Planned cards with counts, then the lists with icon, colour and count.
-- List management: create, rename, colour, and a Material icon picker; drag to reorder.
-- Settings: date order, default list, theme, and JSON export/import through the system file picker (D20). The sync and battery entries come in later tasks.
+- Home: Today and Planned cards with counts, then the lists with icon, colour and count, then the contexts with counts (D31).
+- List management: create, rename, colour, and a Material icon picker; drag to reorder. Each list's statuses (D33).
+- Settings: date order, default list, theme, and JSON export/import through the system file picker (D20). Contexts (rename, delete) and statuses (add, rename, reorder, delete), with the same confirmations as the Mac. The sync and battery entries come in later tasks.
 
 **Done when**
 - Lists survive an app restart.
@@ -32,13 +32,13 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 **Depends on:** 4.1 · **Spec:** Android app › Screens (List); Features › Lists and views, Tasks (undo) · **Decisions:** D10, D15
 
 **Build**
-- Task rows: a checkbox, title, due chip (in tabular figures) and `2/5` progress, 56 dp high.
+- Task rows: a checkbox, title, due chip (in tabular figures) and `2/5` progress, 56 dp high. Also context chips, the recurring marker, and a status chip in lists that use statuses. Tapping the status chip picks from the list's statuses (D33).
 - Swiping:
   - Swipe right to complete, with a haptic tick.
   - Swipe left to reschedule: Tomorrow, Next week, or Pick.
 - Long-press to drag-reorder, and a collapsible Completed group.
 - An "Undo" snackbar after complete, delete and move (D15).
-- The Today and Planned screens, using the D10 groups and rolling over at midnight.
+- The Today and Planned screens, using the D10 groups and rolling over at midnight, and a context screen (D31).
 
 **Done when**
 - Every gesture works on your phone.
@@ -56,13 +56,14 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 - Quick-add as a reusable composable, because 4.6 needs it too:
   - The FAB opens a bottom sheet with the quick-add field.
   - Chips appear under the field as tokens are recognised, and Backspace on a chip turns it back into text.
-  - An unknown `@list` gets a "Create list" offer, as on the Mac.
+  - An unknown `+list` gets a "Create list" offer, as on the Mac (D30). Contexts autocomplete after `@`, and `key:value` fields get chips (D31, D32).
 - Task detail:
   - every field;
   - a sub-task checklist (add, tick, drag);
   - notes with an Edit / Preview toggle, using a Compose markdown renderer (record the choice);
   - repeat presets plus the custom builder;
   - a reminder, either absolute or an offset;
+  - contexts, fields, and a status picker in lists that use statuses;
   - delete.
 - A search screen over the full-text index.
 
@@ -126,7 +127,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
   - It opens with the field focused and the keyboard already up, and shows chips as you type.
   - Enter saves and closes the activity.
   - A mic button uses the system's speech input.
-  - An unknown `@list` files the task in the Inbox and flags it.
+  - An unknown `+list` files the task in the Inbox and flags it.
 - Glance quick-add widgets, as a 1x1 icon and a 4x1 bar. Both open the activity.
 - A "New task" app shortcut on long-press of the app icon, a Quick Settings tile, and a share target: sharing text or a link creates a task with the link in its notes.
 - Keep the activity's cold start lean: no heavy dependency graph at launch, and open the database lazily.

@@ -1,6 +1,6 @@
 # Phase 2 trial log
 
-Findings from the week-long Mac trial (phase 2's gate). Each item gets a triage: **blocks** (fix before 3.5 as a 2.x task), **fix** (worth doing, doesn't block daily use), **later** (an idea, for phase 5's polish or after v1), or **works as built** (already there, and the answer is below).
+Findings from the week-long Mac trial (phase 2's gate). Each item gets a triage: **blocks** (fix before 3.5 as a 2.x task), **fix** (worth doing, doesn't block daily use), **later** (an idea, for phase 5's polish or after v1), **works as built** (already there, and the answer is below), or **feature** (a new request, scheduled as a task, with the priority you gave it).
 
 | # | Reported | Finding | Triage | Goes to |
 | --- | --- | --- | --- | --- |
@@ -9,8 +9,18 @@ Findings from the week-long Mac trial (phase 2's gate). Each item gets a triage:
 | 3 | 5 Dec 2026 | The inspector's opening animation is janky | Fix | 2.7 |
 | 4 | 5 Dec 2026 | How do you open the inspector from the task list? | Works as built (Cmd+I) | Later: ideas below |
 | 5 | 5 Dec 2026 | Add field: long text doesn't scroll, so the end can't be seen | Fix | 2.7 |
+| 6 | 11 Dec 2026 | Inspector: in "Add a sub-task", the hint and the typed text sit at the right | Fix | 2.7 |
+| 7 | 11 Dec 2026 | The toolbar's highlight differs between views, and between a focused and an unfocused window | Fix | 2.7 |
+| 8 | 11 Dec 2026 | Contexts (`@name`), lists move to `+name`, and `key:value` fields | Feature (high) | 1.10, 1.11, 2.9; Android in 4.1–4.3 |
+| 9 | 11 Dec 2026 | Task statuses | Feature (high) | 1.12, 2.10; Android in 4.1–4.3 |
+| 10 | 11 Dec 2026 | Quick-add syntax in a list's add field | Feature (high) | 2.8 |
+| 11 | 11 Dec 2026 | Mark recurring tasks in the task list | Feature (medium) | 2.11 |
+| 12 | 11 Dec 2026 | A setting to hide the Dock icon | Feature (medium) | 2.11 |
+| 13 | 11 Dec 2026 | Rotate the quick-add hint | Feature (low) | 2.9 |
+| 14 | 11 Dec 2026 | The view's icon in the title bar | Feature (low) | 2.11 |
+| 15 | 11 Dec 2026 | Menu bar: switch views, expand sub-tasks | Feature (medium) | 2.12 |
 
-None of these blocks daily use.
+None of these blocks daily use. Items 6–15 came in on 11 Dec 2026. Their source notes are in the wiki (`Projects/BackLog`), and decisions D30–D35 settle the design questions they raised.
 
 ## 1. Creating a list from quick-add
 
@@ -53,3 +63,49 @@ None of these blocks daily use.
 **Finding.** `AddField` (`macApp/BackLog/Tasks/TaskRowView.swift`) puts a plain `TextField` in an `HStack` with no width limit. The likely cause is that the field grows to fit its text and gets clipped by the row, so the field never needs to scroll. Rename in the row (`RenameField`, same file) and the inspector's sub-task field probably behave the same way. This is also a hypothesis until it's tried.
 
 **Fix.** Give the field `.frame(maxWidth: .infinity)` (or `.lineLimit(1)`) so it stays inside the row and scrolls, or let it wrap with `axis: .vertical`. Check the end-of-list field, N's field at the cursor, the sub-task field, rename, and the inspector's sub-task field.
+
+## 6. The inspector's add-a-sub-task field
+
+**Report.** In the inspector, clicking "Add a sub-task" puts the cursor at the right of the row while the hint is still showing, and typed text appears from the right.
+
+**Finding.** `SubtasksSection` (`macApp/BackLog/Inspector/InspectorView.swift`) puts `AddField` inside the inspector's `Form`. A form treats a `TextField`'s title as a label: it draws "Add a sub-task" on the left and right-aligns the field after it. The sub-task lines above use `.labelsHidden()`, and `AddField` doesn't. It's the same field as item 5.
+
+**Fix.** Hide the label and pass the hint as the field's `prompt`. Check the field in the inspector and in the list.
+
+## 7. The toolbar's highlight
+
+**Report.** In a focused window, only Today, Planned and Calendar highlight the toolbar. In an unfocused window, lists do too.
+
+**Finding.** Not reproduced yet. Today and Planned have pinned section headers and a subtitle, and Calendar is a placeholder with no scrolling content under the toolbar. A list has neither. The toolbar's background probably follows what's under it, and differs between key and non-key windows.
+
+**Fix.** Screenshot each view, focused and unfocused, find the cause and make them consistent.
+
+## 8. Contexts, `+list` and `key:value` fields
+
+**Report.** `@name` attaches a context (a new many-to-many entity), and `+name` picks the list. `key:value` tokens become task fields. Contexts get a sidebar section, row chips, inspector editing and Settings. Everything syncs and exports.
+
+**Decision (11 Dec 2026).** Scheduled. D30–D32 and D34 hold the design:
+- Contexts and fields are top-level only, like notes.
+- The export keeps its per-table format.
+- Contexts match exactly, not by prefix, so a new name is never swallowed by a longer existing one.
+- `+` followed by a digit isn't a list.
+
+## 9. Task statuses
+
+**Report.** Global statuses in five fixed categories, a per-list subset, a status chip, and a key to cycle them. Closed categories behave like completing.
+
+**Decision (11 Dec 2026).** Scheduled, as D33. A task falling back from a status it can no longer have becomes TODO if it was open and DONE if it was closed, so nothing reopens silently. `completed_at` stays the source of truth for open versus closed. Existing tasks need no migration writes.
+
+## 10. Quick-add syntax in the add fields
+
+**Report.** The add field in a list doesn't read quick-add tokens.
+
+**Decision (11 Dec 2026).** Scheduled as 2.8. The list's fields use the panel's editor. A `+other` token files the task in that list. Sub-task fields stay plain.
+
+## 11–15. Smaller Mac requests
+
+- **11.** A small repeat symbol on recurring rows, styled like the sub-task count (2.11).
+- **12.** Show in Dock: Always, or only while a window is open (D35, 2.11). Hiding it always was rejected, because the menus and Cmd+Tab would go with it.
+- **13.** 12–15 hint examples in the new syntax, one picked each time the field opens (2.9).
+- **14.** Each view's icon left of its title (2.11).
+- **15.** The menu bar steps through the sidebar's views, starting on Today each time, and can expand sub-tasks (2.12). The Calendar joins once 5.1 builds it.

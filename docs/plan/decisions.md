@@ -10,7 +10,7 @@ The [spec](../../Personal_Todo_App_Spec_v1.md) is still the main reference. This
 | Import from Microsoft To Do? | No; start fresh |
 | macOS 14+ and Android 12+? | Assumed yes |
 | End-to-end encryption in phase 3 or phase 6? | Phase 3, with sync and before Android (task 3.3). Cloudflare never stores a plaintext value |
-| Kanban status values | v2; not in this plan |
+| Kanban status values | v2; not in this plan. *Changed 11 Dec 2026:* statuses come into v1 as D33 (global, with a per-list subset). Kanban boards are still v2 |
 | App name and bundle id | See D1 |
 
 ## Identity and tooling
@@ -219,6 +219,77 @@ Add `BYMONTHDAY=-1` (the last day of the month) to the supported subset, with a 
 **D26. Ghost occurrences.** Ghosts are display-only. In v1 they can't be dragged or completed, and they never ring. Only the real instance carries a reminder, as in MS To Do.
 
 *Refined in 1.6:* ghosts are the instances that completing each one on its due date would create, so a from-completion series shows the dates it would have if kept up on time.
+
+## Post-trial features (11 Dec 2026)
+
+The Mac trial brought feature requests that move part of the spec's v2 (tags and a status field) into v1. [dogfood.md](dogfood.md) items 8–15 list them. Kanban boards, smart lists and My Day stay in v2.
+
+**D30. Quick-add sigils.** `+name` picks the list, and `@name` attaches a context (D31). This replaces the spec's `@name` for lists.
+- `+name` keeps every rule `@name` had: prefix match ignoring case, an exact match first, quoting for spaces (`+"Home admin"`), and the Mac's **Create list ⌘L** offer.
+- `+` followed by a digit isn't a token, so a phone number such as `+919876543210` stays in the title.
+- A token matches only at the start of a unit, after whitespace or at the start of the input, as before. So `a@b.com` and `C++` stay title text.
+- A backslash escapes either sigil: `\+`, `\@`.
+- Typing `@finance` out of habit now attaches a context called finance. The chip says "context", so it's visible before saving.
+
+**D31. Contexts (schema delta).**
+- New synced tables:
+  - `context(id, name, deleted_at)`, with UUIDv7 ids.
+  - `task_context(id, task_id, context_id, deleted_at)`, one row per link, with the id `UUIDv5(NS_BACKLOG, "tc:" + task_id + ":" + context_id)`. Removing a link tombstones it, and adding it again clears `deleted_at`. So the same link made on two devices is one row.
+- Names are unique ignoring case, keep the casing first typed, and can't be empty.
+  - Two devices can create the same name offline. A D14 repair merges live contexts whose names match ignoring case: the lowest id survives, the others' links move to it and the others are tombstoned.
+  - Renaming a context to another context's name asks first, then merges the same way.
+  - Deleting a context tombstones it and its links. The repair tombstones a live link to a deleted context.
+- Contexts belong to top-level tasks only, like notes:
+  - Indent (Tab) is refused for a task with a live context or field (new refusal reasons).
+  - The D14 promotion rule also lifts a sub-task with a live link or field to the top level.
+- Quick-add: `@name` attaches the context whose name matches exactly, ignoring case, and creates it otherwise. Contexts don't prefix-match, unlike lists, so `@work` never attaches "workout" by accident. Autocomplete is a suggestion the user accepts, not a match.
+- A context view shows that context's open, live, top-level tasks across all lists. Lists go in sidebar order, then each list's (`sort_key`, `id`) order, as in D10.
+- The sidebar's Contexts section is sorted by name, ignoring case. It has no manual order.
+- A recurring task's next instance gets the same contexts. The links' ids follow from the instance's fixed id, so D21 still holds.
+
+**D32. key:value fields (schema delta).**
+- New synced table `task_field(id, task_id, key, value, deleted_at)`, with the id `UUIDv5(NS_BACKLOG, "field:" + task_id + ":" + lowercase key)`. Removing a field tombstones it.
+- Keys ignore case and keep the casing first typed. Values are non-empty strings, and clearing a value removes the field.
+- Quick-add turns a unit of the form `key:value` into a field and removes it from the title:
+  - the key is a letter, then letters, digits, `_` or `-`;
+  - the value is one or more non-space characters;
+  - there's no space on either side of the colon;
+  - a value that starts with `//` (a URL) isn't a field. A time such as `10:30` isn't either, because a key can't start with a digit.
+  - If a key repeats in one input, the last one wins.
+- No existing quick-add token has the form `key:value`, so no key is reserved today. A later token of that form takes precedence over fields.
+- `mailto:x` and similar become fields. Escape them with `\`, or quote them.
+- Top-level tasks only (D31). A next instance copies them, as for contexts.
+
+**D33. Task statuses (schema delta).**
+- Categories are fixed in code: Open, Active, Stalled, Closed-Done and Closed-Cancelled. Logic checks the category, never the name.
+- New synced table `status(id, name, category, sort_key, deleted_at)`.
+  - The nine seeds use fixed ids, `UUIDv5(NS_BACKLOG, "status:" + seed key)`, and are seeded at HLC zero, as the Inbox is (D5): TODO, PLANNING (Open); ONGOING, ALMOST (Active); WAITING, DELEGATED, BLOCKED (Stalled); DONE (Closed-Done); CANCELLED (Closed-Cancelled).
+  - Every status can be renamed and reordered. Every status except TODO and DONE can be deleted.
+  - A status's category is chosen when it's created and can't change afterwards, so an edit can't reopen or close many tasks at once.
+- New synced table `list_status(id, list_id, status_id, deleted_at)`, with the id `UUIDv5(NS_BACKLOG, "ls:" + list_id + ":" + status_id)`. It holds the statuses a list uses besides TODO and DONE, which are implied.
+  - A new list gets ONGOING and CANCELLED. The migration writes those rows for existing lists as ordinary logged changes, so a device that bootstraps later receives them.
+  - A list whose set is only TODO and DONE hides all status UI.
+- New synced column `task.status_id`.
+  - NULL means TODO while `completed_at` is NULL, and DONE once it's set. Existing tasks therefore need no migration writes.
+  - `completed_at` stays the source of truth for open versus closed, so every view, index and the reminder planner work unchanged.
+  - Any write that changes either field writes both, in one write with one HLC sequence. Two devices that change a status concurrently then win or lose both fields together.
+- Behaviour:
+  - Entering a closed category does what completing does today: it sets `completed_at`, cancels reminders and creates a recurring task's next instance (cancelling included). Leaving a closed category does what uncompleting does.
+  - The checkbox sets DONE, and unchecking sets TODO.
+  - A next instance, and every new task, starts as TODO. Quick-add has no status syntax.
+  - Sub-tasks have only the checkbox. Indent clears the task's status back to TODO or DONE (undoable).
+- Fallback: when a task's status is deleted, removed from its list, or missing from the list it moves to, an open task becomes TODO and a closed task becomes DONE. A closed task never reopens on its own. The UI confirms removals and deletions with the number of tasks affected.
+- D14 repairs, so concurrent edits converge:
+  - A status whose category disagrees with `completed_at` (an older build wrote only one field) becomes TODO or DONE to match `completed_at`.
+  - A task whose status is deleted, or not in its list's set, falls back as above.
+  - A sub-task with a status other than TODO or DONE is reset.
+- CalDAV (7.1): Open maps to `NEEDS-ACTION`, Active and Stalled to `IN-PROCESS`, Done to `COMPLETED` and Cancelled to `CANCELLED`.
+
+**D34. Export of the new tables.** The D20 format stays at version 1. `context`, `task_context`, `task_field`, `status` and `list_status` appear under `tables` like `list` and `task`, with per-field HLCs. So import stays merge-safe, and older readers skip what they don't know. There's no separate export with tasks nested inside contexts.
+
+**D35. Dock icon.** Settings › General gets "Show in Dock: Always / While a window is open". The default is Always, which is how the app behaves now.
+- With the second option, the app switches to `.accessory` when its last ordinary window closes, and back to `.regular` when one opens. Ordinary windows are the main window and Settings. The menu bar window and the quick-add panel don't count.
+- Always hiding was rejected: an accessory app has no menu bar and no Cmd+Tab entry, and BackLog's commands live in its menus.
 
 ## Later phases
 

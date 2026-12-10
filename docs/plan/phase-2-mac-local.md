@@ -400,18 +400,142 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac. Write d
 
 ---
 
-### 2.7 Trial fixes: quick-add underline, inspector animation, add-field scrolling
-**Depends on:** 2.6 · **Spec:** Mac app › Three surfaces, Main window keys · **Source:** [dogfood.md](dogfood.md) items 2, 3 and 5
+### 2.7 Trial fixes: quick-add underline, inspector animation, add fields, toolbar highlight
+**Depends on:** 2.6 · **Spec:** Mac app › Three surfaces, Main window keys · **Source:** [dogfood.md](dogfood.md) items 2, 3, 5, 6 and 7
 
 **Build**
 - Quick-add: replace the unknown list's dotted underline with something that draws cleanly, or drop it (item 2).
 - Inspector: make opening it as smooth as closing it, without squeezing the sidebar (item 3).
 - Add and rename fields: long text stays inside the row and scrolls, or wraps, so the caret stays visible (item 5).
+- The inspector's "Add a sub-task" field: the hint and the typed text start at the left, after the plus, like the sub-task lines above it (item 6).
+- The toolbar's background behaves the same in every view, in a focused and an unfocused window (item 7). Reproduce it first, with screenshots of each view in both states, then fix the cause.
 
 **Done when**
 - In light and dark mode, an unknown `@list` token shows no broken underline.
 - A screen recording shows the inspector opening without the sidebar shrinking or snapping, with the sidebar shown and hidden.
 - A title longer than the row keeps its end in view while typing, in each of: the end-of-list field, N's field, the sub-task field, rename, and the inspector's sub-task field.
+- In the inspector, the add field's hint and typed text sit at the left, and the hint disappears once you type.
+- Screenshots of Today, Planned, Calendar and a list, each in a focused and an unfocused window, show the same toolbar treatment.
 - The installed copy at `/Applications/BackLog.app` is updated, so the trial continues on the fixed build.
 
 **Notes:**
+
+---
+
+### 2.8 Quick-add parsing in the add fields
+**Depends on:** 2.7, 1.11 · **Spec:** Quick-add syntax (D30) · **Source:** [dogfood.md](dogfood.md) item 10 · **Decisions:** D30, D31, D32
+
+**Build**
+- The task add fields use the quick-add editor the panel and the menu bar use, with its chips, its warnings and **Create list ⌘L**. That covers the end-of-list field, N's field at the cursor, and Today's and Planned's field.
+- Each field supplies defaults that the typed tokens override:
+  - a list's field files into that list;
+  - Today's and Planned's field sets today's date unless a date is typed. It files into the default list.
+  - A `+other` token files the task into that list: at the end of its open tasks, or after the cursor's task when that's the same list.
+- The fields stay one line: no sub-task or notes lines, which remain the panel's.
+- The sub-task fields (in the list and the inspector) stay plain text, because sub-tasks can't have dates or contexts.
+
+**Done when**
+- Each of the three fields saves `Call bank tomorrow 5pm !high` with the date, time and priority.
+- `+other` in a list's field files the task into the other list.
+- An unknown `+list` offers ⌘L.
+- 2.7's long-text check still passes in each field.
+- The installed copy is updated.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+### 2.9 Contexts and fields on the Mac, and a rotating quick-add hint
+**Depends on:** 1.10, 1.11, 2.8 · **Source:** [dogfood.md](dogfood.md) items 8 and 13 · **Decisions:** D30, D31, D32
+
+**Build**
+- Quick-add, everywhere it appears:
+  - context and field chips;
+  - autocomplete of existing contexts after `@` (Tab or Return accepts, and typing on ignores it);
+  - a new context's chip says it will be created.
+- Task rows: context chips after the title, kept small, so the due chip and the priority mark still fit. A field shows in the row only through the inspector.
+- Inspector:
+  - add and remove contexts, with autocomplete;
+  - list, add, edit and remove fields.
+- Sidebar: a Contexts section below Lists, with open counts. Selecting one shows D31's context view, whose add field attaches that context.
+- Settings: rename and delete contexts. Deleting one says how many tasks lose it.
+- Keys: suggest C for a contexts popover on the selected task, alongside D, R, E, P and M. Record the choice, and add it to the command palette.
+- The quick-add hint picks one of 12–15 examples each time the panel or the menu bar field opens. Every example uses the new syntax, and a test parses each one with no warnings.
+
+**Done when**
+- A context typed in quick-add shows on the row, in the sidebar and in its view.
+- Renaming a context to another's name asks first, then merges them.
+- Fields typed in quick-add can be edited in the inspector.
+- Every hint example parses cleanly.
+- The installed copy is updated.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+### 2.10 Task statuses on the Mac
+**Depends on:** 1.12, 2.9 · **Source:** [dogfood.md](dogfood.md) item 9 · **Decisions:** D33
+
+**Build**
+- Settings › Statuses:
+  - the global list, grouped by category;
+  - add (with a category), rename, drag to reorder and delete;
+  - TODO and DONE can't be deleted.
+- Each list's statuses, in the list editor: a checklist of the global statuses. TODO and DONE are always on.
+- Removing or deleting a status asks first, with the number of tasks that fall back (D33).
+- A status chip on the task row, in Today, Planned and context views too. Lists that use only TODO and DONE show no status UI anywhere.
+- The inspector gets a status picker. Sub-tasks get none.
+- Keys:
+  - suggest S to step forward through the list's statuses in sort order, and Shift+S to step back, wrapping at either end;
+  - record the choice, add it to the command palette, and check it doesn't clash with any key in Main window keys.
+- Undo covers every status change.
+
+**Done when**
+- In a list using the default set, S steps TODO → ONGOING → DONE → CANCELLED → TODO. Each closed step leaves the open group, and each open step comes back.
+- Cancelling a recurring task creates its next instance.
+- A TODO + DONE list looks exactly as before.
+- Removing a status used by a closed task leaves that task closed.
+- The installed copy is updated.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+### 2.11 Recurring marker, title-bar icons, Dock setting
+**Depends on:** 2.9 · **Source:** [dogfood.md](dogfood.md) items 11, 12 and 14 · **Decisions:** D35
+
+**Build**
+- A recurring task's row shows a small repeat symbol, in the same secondary style as the sub-task count. It appears in lists, Today, Planned, context views and the menu bar, and VoiceOver reads it as "Repeats".
+- The window's title shows the view's icon left of the name: each list's symbol in its colour, and the symbols the sidebar uses for Today, Planned, Calendar and contexts. On macOS 14 `navigationTitle` takes only text, so the icon is a toolbar item at the `.navigation` placement. Check that it doesn't get a glass button background.
+- Settings › General › Show in Dock (D35).
+
+**Done when**
+- A recurring task's row has the marker in every surface listed, in light and dark mode.
+- Each view's screenshot shows its icon next to its title.
+- With "While a window is open", closing the main window removes the Dock icon, and opening it from the hotkey or the menu bar brings the icon and the menu bar back. The menu commands' keys still work.
+- The installed copy is updated.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+### 2.12 Menu bar: switch views, expand sub-tasks
+**Depends on:** 2.9 · **Spec:** Mac app › Three surfaces (2) · **Source:** [dogfood.md](dogfood.md) item 15
+
+**Build**
+- The menu bar window shows one view at a time:
+  - Previous and next buttons beside its name and icon step through the sidebar's order: Today, Planned, the lists, then the contexts. They wrap at either end.
+  - The Calendar is skipped until 5.1 builds it.
+  - Add keys for the buttons and record them.
+- It opens on Today every time. The icon's count stays Today's.
+- A list view shows that list's open tasks, and Planned and context views show theirs. Quick-add in the window files into the shown list, or attaches the shown context. Elsewhere it keeps today's behaviour.
+- Tasks with sub-tasks get a disclosure, collapsed by default. Expanded, the sub-tasks show with checkboxes.
+
+**Done when**
+- Stepping forward through every view returns to Today, and stepping back does the same.
+- A task added while a list is shown lands in that list.
+- Expanding shows sub-tasks that can be ticked.
+- These are checked by hosting `MenuBarView(app:)` in an ordinary window, as CLAUDE.md describes, and once with a real click on the icon.
+- The installed copy is updated.
+
+**Notes:** _(filled in by the session)_

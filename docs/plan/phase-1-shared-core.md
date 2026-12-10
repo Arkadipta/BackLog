@@ -635,3 +635,97 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
   - Done when: `snoozingARecurringTaskNeverChangesLaterReminders` (both modes, offset and absolute, three snooze patterns, three later instances each) and `aSnoozePastMidnightDoesntShiftTheNextReminderByADay`. Five deliberate breakages of the snooze rules each failed a test.
   - Migration: `DatabaseSchemaTest.version2MigratesWithItsData`. `2.sqm` also ran cleanly on a copy of the Mac app's version 2 database (`integrity_check` ok). It has not been run on the Android 12 emulator; the statements are a plain `ADD COLUMN` and an `UPDATE`.
   - `xcodegen generate && xcodebuild -scheme BackLog build`: BUILD SUCCEEDED.
+
+---
+
+### 1.10 Contexts and key:value fields: data and sync
+**Depends on:** 1.9b · **Source:** [dogfood.md](dogfood.md) item 8 · **Decisions:** D31, D32, D34, D14, D15, D21
+
+**Build**
+- `3.sqm`: the `context`, `task_context` and `task_field` tables, with indexes for a task's links and fields and for a context's tasks. It also resets every `sync_state.pull_cursor` to NULL, as 1.3's notes ask for new synced fields.
+- `FieldRegistry` entries for the three tables. Public models in `com.backlog.model` (`Context`, and fields as a key → value map on the task detail).
+- Repository writes, each returning its inverse (D15):
+  - create, rename and delete a context;
+  - attach a context to a task and detach it, creating a missing context by name;
+  - set and remove a field.
+- The integrity rules:
+  - names unique ignoring case, and never empty;
+  - contexts and fields on top-level tasks only, with new `IndentRefusal` reasons.
+- D14 repairs:
+  - merge contexts with the same name;
+  - tombstone links to deleted contexts;
+  - promote a sub-task that has a live link or field.
+- A next instance copies the completed task's contexts and fields (D21 ids).
+- Queries:
+  - a task's contexts and fields, for rows and detail;
+  - contexts for the sidebar, with open counts;
+  - a context's open tasks (D31's order);
+  - context names for quick-add autocomplete.
+- Export and import carry the new tables (D34).
+
+**Done when** `./gradlew :shared:allTests :shared:testAndroidHostTest` is green, with tests for:
+- every write and its undo;
+- the same context created on two devices merging into one (a `SyncDevice` pair through `FakeWorker`), and a rename onto an existing name;
+- the promotion and the indent refusal;
+- a next instance's copied contexts and fields;
+- export → import round-trip.
+
+`3.sqm` also migrates a copy of the Mac app's database (`integrity_check` ok), and the migration is checked on the `BackLog_API_31` emulator's SQLite.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+### 1.11 Quick-add parser C: `+list`, `@context`, `key:value`
+**Depends on:** 1.10 · **Spec:** Quick-add syntax (as changed by D30) · **Source:** [dogfood.md](dogfood.md) item 8 · **Decisions:** D30, D31, D32
+
+**Build**
+- The list sigil moves from `@` to `+` (D30): `+name`, `+"Name with spaces"` and `\+`. `+` followed by a digit isn't a token.
+- `@name` and `@"Name with spaces"` give a context token: matched exactly against the known names, ignoring case, else marked as new. A result can carry several contexts.
+- `key:value` units become fields (D32). Their tokens are removed from the title, and the last one wins.
+- New `TokenKind`s for contexts and fields, so each UI can draw them as chips.
+- Move the existing 295 cases from `@list` to `+list`, and update the spec's syntax table and examples in [Personal_Todo_App_Spec_v1.md](../../Personal_Todo_App_Spec_v1.md).
+
+**Done when** the parser tests are green on all targets, with new cases for:
+- a phone number and `C++` staying in the title, and `a@b.com` too;
+- escaped and quoted sigils;
+- an exact context versus a new one;
+- several contexts in one input;
+- a URL and a time not becoming fields;
+- a repeated key;
+- a mix of every token in one line.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+### 1.12 Task statuses: data and sync
+**Depends on:** 1.10 · **Source:** [dogfood.md](dogfood.md) item 9 · **Decisions:** D33, D34, D5, D14, D15
+
+**Build**
+- `4.sqm`:
+  - the `status` and `list_status` tables, and the `task.status_id` column;
+  - the nine seeds at HLC zero;
+  - ONGOING and CANCELLED rows for every existing list, logged;
+  - every `pull_cursor` reset to NULL.
+- `FieldRegistry` entries, and public models: `Status`, its `StatusCategory`, and each list's status set.
+- Repository writes, each with its inverse:
+  - add, rename, reorder and delete a status;
+  - change a list's set;
+  - set a task's status.
+  - Every write that touches `status_id` or `completed_at` writes both (D33).
+- Completion goes through the same path: entering or leaving a closed category behaves exactly like `complete` and `uncomplete`, next instance included.
+- The fallback (open → TODO, closed → DONE) on deletion, on removal from a list and on moving a task. A count query for the confirmation.
+- The three D33 repairs. Indent clears the status.
+- Export and import carry the new tables (D34).
+
+**Done when** shared tests are green on all targets, with tests for:
+- the NULL status reading as TODO or DONE;
+- each transition between categories, including cancelling a recurring task;
+- the fallback, closed tasks staying closed;
+- concurrent status changes on two devices converging, with `status_id` and `completed_at` agreeing;
+- each repair;
+- seeds merging silently across devices;
+- the migration on a copy of the Mac app's database and on API 31.
+
+**Notes:** _(filled in by the session)_
