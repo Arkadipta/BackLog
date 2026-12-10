@@ -18,7 +18,7 @@ struct TaskRowView: View {
                 await models.tasks.createSubtask(of: parentId, title: title)
             }
             .padding(.leading, Self.subtaskIndent + RowBackground.inset)
-            .frame(height: 44)
+            .rowHeight()
         case .addTask:
             // N's field, just below the selected task, lined up with the checkboxes.
             AddField(prompt: "Add a task", target: .cursor, model: models.tasks) { title in
@@ -26,7 +26,7 @@ struct TaskRowView: View {
                 await models.tasks.createAtCursor(title: title, listId: listId)
             }
             .padding(.leading, 28)
-            .frame(height: 44)
+            .rowHeight()
         }
     }
 
@@ -118,7 +118,7 @@ private struct RowBackground: ViewModifier {
     func body(content: Content) -> some View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 44)
+            .rowHeight()
             .padding(.horizontal, Self.inset)
             .background(.primary.opacity(hovering ? 0.06 : 0), in: .rect(cornerRadius: 6))
             .contentShape(.rect)
@@ -182,8 +182,9 @@ private struct RenameField: View {
     }
 
     var body: some View {
-        TextField("Title", text: $title)
+        TextField("Title", text: $title, axis: .vertical)
             .textFieldStyle(.plain)
+            .rowField()
             .focused($focused)
             .onAppear { focused = true }
             // Return in the list opens this field while the list is still
@@ -275,8 +276,13 @@ struct AddField: View {
         HStack(spacing: 8) {
             if model.adding == target {
                 icon
-                TextField(prompt, text: $title)
+                // The prompt is the placeholder, never a label: inside the
+                // inspector's Form a titled field puts its title on the left
+                // and the text on the right (dogfood.md item 6).
+                TextField(prompt, text: $title, prompt: Text(prompt), axis: .vertical)
+                    .labelsHidden()
                     .textFieldStyle(.plain)
+                    .rowField()
                     .focused($focused)
                     .onAppear { focused = true }
                     .onSubmit(submit)
@@ -319,5 +325,23 @@ struct AddField: View {
     private func close() {
         title = ""
         if model.adding == target { model.adding = nil }
+    }
+}
+
+extension View {
+    /// 44 pt (spec, Visual design), or taller while a field in the row wraps.
+    func rowHeight() -> some View {
+        padding(.vertical, 6).frame(minHeight: 44)
+    }
+}
+
+private extension View {
+    /// A row's text field: as wide as the row, wrapping long text onto more
+    /// lines so the caret stays in view (dogfood.md item 5). It can't scroll
+    /// sideways instead: inside a `List`, SwiftUI makes a field's cell
+    /// truncate, which turns AppKit's horizontal scrolling off. Use it with
+    /// `axis: .vertical`; past five lines the field scrolls.
+    func rowField() -> some View {
+        lineLimit(1...5).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 }

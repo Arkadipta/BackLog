@@ -168,7 +168,7 @@ struct QuickAddField: NSViewRepresentable {
             guard let textView, let layoutManager = textView.layoutManager else { return }
             let length = (textView.string as NSString).length
             let all = NSRange(location: 0, length: length)
-            for key in [NSAttributedString.Key.foregroundColor, .backgroundColor, .underlineStyle, .underlineColor] {
+            for key in [NSAttributedString.Key.foregroundColor, .backgroundColor] {
                 layoutManager.removeTemporaryAttribute(key, forCharacterRange: all)
             }
             // During IME composition the ranges are about to change.
@@ -176,15 +176,14 @@ struct QuickAddField: NSViewRepresentable {
             for chip in field.chips {
                 let start = Int(chip.range.start), end = min(Int(chip.range.end), length)
                 guard start < end else { continue }
+                // A warning has its colour, tint and chip, and no underline:
+                // TextKit 1 draws a dotted underline per glyph run, so its
+                // dots don't line up (dogfood.md item 2).
                 let color = NSColor(chip.tint.color)
-                var attributes: [NSAttributedString.Key: Any] = [
+                let attributes: [NSAttributedString.Key: Any] = [
                     .foregroundColor: color,
                     .backgroundColor: color.withAlphaComponent(0.14),
                 ]
-                if chip.tint == .warning {
-                    attributes[.underlineStyle] = NSUnderlineStyle([.single, .patternDot]).rawValue
-                    attributes[.underlineColor] = color
-                }
                 layoutManager.addTemporaryAttributes(attributes, forCharacterRange: NSRange(location: start, length: end - start))
             }
         }

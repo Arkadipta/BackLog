@@ -224,7 +224,7 @@ private struct AddTaskRow: View {
         AddField(prompt: prompt, target: .task, model: models.tasks, add: add)
             // Under the rows' checkboxes: their padding, triangle and space.
             .padding(.leading, 28)
-            .frame(height: 44)
+            .rowHeight()
             .plainListRow()
     }
 }
