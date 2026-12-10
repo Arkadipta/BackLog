@@ -4,6 +4,8 @@ This plan splits the [v1 spec](../../Personal_Todo_App_Spec_v1.md) into 39 tasks
 
 The phases follow the spec's roadmap (phases 1–7), plus a phase 0 for tooling and a risk spike. Two things are left out: phase 8 (the v2 features) and a Microsoft To Do importer.
 
+The Mac trial added tasks on 11 Dec 2026: 1.10–1.12 and 2.8–2.12, with 2.7 widened ([dogfood.md](dogfood.md) items 6–15, decisions D30–D35). They bring contexts, fields and task statuses from v2 into v1. Suggested order: 2.7, 1.10, 1.11, 2.8, 2.9, 1.12, 2.10, 2.11, 2.12.
+
 ## Running a session
 
 1. Start a fresh session with: `Read CLAUDE.md and docs/plan/README.md, then do task 1.3.`
@@ -20,7 +22,7 @@ The phases follow the spec's roadmap (phases 1–7), plus a phase 0 for tooling 
 Tasks whose dependencies are all done can run at the same time in separate worktrees. The natural side lanes are:
 - 1.7 alongside 1.3–1.6.
 - 3.1 any time after 1.1, for example during the week you trial the Mac app.
-- 7.1 any time after 1.6.
+- 7.1 any time after 1.6, 1.10 and 1.12.
 
 To run tasks one at a time instead, go down the tables in order; that order respects every dependency.
 
@@ -64,6 +66,9 @@ Gate: the spike proves that the SQLDelight → `Flow` → SKIE → SwiftUI chain
 | 1.8 | Quick-add parser B: repeats and reminders | 1.6, 1.7 | done |
 | 1.9 | Reminder planner, JSON export/import, phase gate | 1.6 | done |
 | 1.9b | Snooze without changing later reminders (D24) | 1.9 | done |
+| 1.10 | Contexts and key:value fields: data and sync | 1.9b | todo |
+| 1.11 | Quick-add parser C: `+list`, `@context`, `key:value` | 1.10 | todo |
+| 1.12 | Task statuses: data and sync | 1.10 | todo |
 
 Gate (spec): `commonTest` is green, including 100+ parser cases, recurrence cases across month ends and DST changes, and merge tests for every rule in the spec's Sync section. **Result (1.9, 1 Dec 2026): met.** 263 tests pass on each of jvm, macosArm64 and the Android host (270 after 1.9b). Counts: 295 parser cases; 35 recurrence tests (`RecurrenceTest` 16, `RepeatRuleTest` 5, `RecurringTaskTest` 14), covering month ends and DST; 41 merge tests (`ChangeEngineTest` 11, `MergeTest` 7, `NotesConflictTest` 9, `RepairsTest` 14). 1.9's Notes map each Sync rule to its test.
 
@@ -78,7 +83,12 @@ Gate (spec): `commonTest` is green, including 100+ parser cases, recurrence case
 | 2.5 | Quick-add panel and global hotkeys | 2.1, 1.8 | done |
 | 2.6 | Menu bar, reminders, export, launch at login | 2.2, 1.9 | done |
 | 2.6b | Check the time-zone re-plan and launch at login | 2.6 | done |
-| 2.7 | Trial fixes: quick-add underline, inspector animation, add-field scrolling | 2.6 | todo |
+| 2.7 | Trial fixes: quick-add underline, inspector animation, add fields, toolbar highlight | 2.6 | todo |
+| 2.8 | Quick-add parsing in the add fields | 2.7, 1.11 | todo |
+| 2.9 | Contexts and fields on the Mac, and a rotating quick-add hint | 1.10, 1.11, 2.8 | todo |
+| 2.10 | Task statuses on the Mac | 1.12, 2.9 | todo |
+| 2.11 | Recurring marker, title-bar icons, Dock setting | 2.9 | todo |
+| 2.12 | Menu bar: switch views, expand sub-tasks | 2.9 | todo |
 
 Gate (spec): you use the app for a week in place of MS To Do on the Mac.
 
@@ -98,7 +108,7 @@ Gate (spec): every scripted scenario converges, and a 7-day soak stays under 5% 
 
 | ID | Task | Depends on | Status |
 | --- | --- | --- | --- |
-| 4.1 | Android shell, home, lists and settings | 1.5, 1.9 | todo |
+| 4.1 | Android shell, home, lists and settings | 1.5, 1.9, 1.10, 1.12 | todo |
 | 4.2 | List screen, Today and Planned | 4.1 | todo |
 | 4.3 | Task detail, add sheet and search | 4.2, 1.8 | todo |
 | 4.4 | Android reminders | 4.2, 1.9 | todo |
@@ -131,6 +141,6 @@ End-to-end encryption has moved from this phase to 3.3.
 
 | ID | Task | Depends on | Status |
 | --- | --- | --- | --- |
-| 7.1 | VTODO mapping | 1.6 | todo |
+| 7.1 | VTODO mapping | 1.6, 1.10, 1.12 | todo |
 | 7.2 | CalDAV transport | 7.1, 3.2 | todo |
 | 7.3 | CalDAV setup on both platforms | 7.2, 6.3 | todo |

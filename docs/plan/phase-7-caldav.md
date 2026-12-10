@@ -5,7 +5,7 @@ This is the spec roadmap's phase 7. CalDAV acts as a bridge rather than a pure t
 ---
 
 ### 7.1 VTODO mapping
-**Depends on:** 1.6 · can run any time after 1.6 · **Spec:** Sync › Phase 3 (mapping table) · **Decisions:** D6, D7, D29
+**Depends on:** 1.6, 1.10, 1.12 · can run any time after those · **Spec:** Sync › Phase 3 (mapping table) · **Decisions:** D6, D7, D29, D31, D32, D33
 
 **Build**
 - An iCalendar reader and writer for the subset BackLog needs:
@@ -17,6 +17,7 @@ This is the spec roadmap's phase 7. CalDAV acts as a bridge rather than a pure t
   - `RELATED-TO;RELTYPE=PARENT` holds the parent task.
   - `X-APPLE-SORT-ORDER` maps to and from `sort_key`.
   - `RRULE`s inside the 1.6 subset pass straight through.
+  - A status category maps to `STATUS` (D33), contexts to `CATEGORIES`, and fields to `X-BACKLOG-FIELD` properties.
 - Decide how to show a rule from another client that's outside the subset, and record the choice. Suggestion: keep it raw and show it read-only as "Custom (set elsewhere)".
 - Properties BackLog doesn't own are preserved on round-trip.
 
