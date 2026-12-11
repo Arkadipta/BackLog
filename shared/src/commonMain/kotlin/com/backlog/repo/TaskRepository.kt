@@ -140,9 +140,14 @@ class TaskRepository internal constructor(private val store: Store) {
 
     /**
      * Creates the task a quick-add describes (spec, Quick-add syntax), with
-     * its sub-tasks in order, as one write whose [UndoSet] tombstones them all.
+     * its sub-tasks in order, contexts and fields, as one write whose
+     * [UndoSet] tombstones them all.
      *
-     * The list is the live list `@name` found, by its name as spelled in the
+     * Each `@name` attaches the live context with that name, ignoring case,
+     * or a new one spelled as typed (D31); undo deletes a context this made.
+     * Each `key:value` sets a field (D32).
+     *
+     * The list is the live list `+name` found, by its name as spelled in the
      * parse's list names (ignoring case if the exact spelling is gone). When
      * the text names no list, names an unknown one, or names one deleted since
      * the parse, the task goes to [fallbackListId], or the Inbox when that's
@@ -182,6 +187,16 @@ class TaskRepository internal constructor(private val store: Store) {
             edits += text(sub, "parent_id", id)
             edits += text(sub, "title", cleanTitle(subtask))
             edits += text(sub, "sort_key", keys[n])
+        }
+        // Contexts and fields go in the same write, so one undo takes them all back (1.10).
+        // Names are de-duplicated first: a context this write creates isn't in
+        // the database yet, so a second spelling of it would create another.
+        for (name in result.contexts.map { it.name.trim() }.filter { it.isNotEmpty() }.distinctBy(TagIds::contextName)) {
+            edits += attachNamedEdits(id, name).second
+        }
+        // A key given twice writes the same row twice, and the commit keeps the last.
+        for ((key, value) in result.fields.map { it.key.trim() to it.value.trim() }) {
+            if (key.isNotEmpty() && value.isNotEmpty()) edits += fieldEdits(id, key, value)
         }
         Created(id, commit(edits))
     }
@@ -321,16 +336,20 @@ class TaskRepository internal constructor(private val store: Store) {
         val v = value.trim()
         if (v.isEmpty()) return@write commit(fieldRemoval(taskId, k))
         check(task.parent_id == null) { "sub-tasks can't have fields" }
-        val id = TagIds.field(taskId, k)
+        commit(fieldEdits(taskId, k, v))
+    }
+
+    /** Setting a top-level task's field; [key] and [value] are trimmed and not blank. */
+    private fun WriteScope.fieldEdits(taskId: String, key: String, value: String): List<FieldEdit> {
+        val id = TagIds.field(taskId, key)
         val existing = q.fieldById(id).executeAsOneOrNull()
-        val edits = if (existing != null && existing.deleted_at == null && existing.key.isNotEmpty()) {
-            listOf(field(id, "value", v))
+        return if (existing != null && existing.deleted_at == null && existing.key.isNotEmpty()) {
+            listOf(field(id, "value", value))
         } else {
             // New, or removed earlier: write every field, deleted_at too, so it
             // beats a removal another device made before this (D32).
-            listOf(field(id, "task_id", taskId), field(id, "key", k), field(id, "value", v), FieldEdit.integer(TASK_FIELD, id, "deleted_at", null))
+            listOf(field(id, "task_id", taskId), field(id, "key", key), field(id, "value", value), FieldEdit.integer(TASK_FIELD, id, "deleted_at", null))
         }
-        commit(edits)
     }
 
     /** Removes the task's field with this key, ignoring case. Removing one that isn't there does nothing. */

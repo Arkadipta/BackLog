@@ -4,6 +4,7 @@ import com.backlog.model.TextSpan
 import kotlinx.datetime.TimeZone
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -25,6 +26,9 @@ class QuickAddFuzzTest {
         "every", "daily", "weekly", "monthly", "yearly", "other", "weekday", "weekend", "last", "2nd", "first",
         "day", "the", "and", "mon,", "&", "after", "done", "15th", "^", "^30m", "^1h30m", "^2d", "^9am", "^9",
         "^17:00", "^noon", "^1000m", "^abc", "min", "hours",
+        "+", "+work", "+h", "+\"Home admin\"", "+\"", "+919876543210", "C++", "++", "\\+work", "@phone", "@PHONE",
+        "@errands", "@new", "@\"Deep work\"", "@phone,", "a@b.com", "\\@phone", "key:value", "size:M", "SIZE:L",
+        "time:10:30", "mailto:me@x.com", "C:\\tmp", "Re:", ":x", "k:", "http://x:8",
         "🎉", "👍🏽", "\uD83D", "\uDE00", "é", "ß", "İ", "Lunch", "with", "Buy", "apples", "x",
     )
 
@@ -57,6 +61,7 @@ class QuickAddFuzzTest {
                 zone = TimeZone.of(zones[rnd.nextInt(zones.size)]),
                 order = DateOrder.entries[rnd.nextInt(2)],
                 lists = if (rnd.nextBoolean()) LISTS else emptyList(),
+                contexts = if (rnd.nextBoolean()) CONTEXTS else emptyList(),
                 literal = randomRanges(rnd, text.length),
             )
             val r = try {
@@ -85,6 +90,12 @@ class QuickAddFuzzTest {
             assertTrue(r.repeat == null || r.dueDate != null, "case $n: a repeat without a date")
             assertTrue(r.reminder !is QuickAddReminder.BeforeDue || r.dueDate != null, "case $n: an offset without a date")
             assertTrue((r.repeat == null) == r.tokens.none { it.kind == TokenKind.REPEAT }, "case $n: repeat and its token disagree")
+            val contextTokens = r.tokens.filterIsInstance<QuickAddToken.ContextName>()
+            assertEquals(contextTokens.map { it.match }.distinctBy { it.name.lowercase() }, r.contexts, "case $n: contexts and their tokens disagree")
+            assertTrue(r.contexts.all { it.name.isNotBlank() }, "case $n: a blank context")
+            assertEquals(r.tokens.filterIsInstance<QuickAddToken.Field>().map { it.field }, r.fields, "case $n: fields and their tokens disagree")
+            assertEquals(r.fields.size, r.fields.map { it.key.lowercase() }.toSet().size, "case $n: a repeated key")
+            assertTrue(r.fields.all { it.key.isNotEmpty() && it.value.isNotEmpty() && !it.value.startsWith("//") }, "case $n: a bad field")
         }
     }
 

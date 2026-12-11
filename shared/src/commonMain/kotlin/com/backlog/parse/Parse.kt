@@ -6,6 +6,7 @@ import com.backlog.model.TextSpan
 import com.backlog.recur.Frequency
 import com.backlog.recur.RepeatRule
 import com.backlog.recur.WeekdayRule
+import com.backlog.sync.TagIds
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -23,7 +24,8 @@ import kotlin.time.Instant
  *    which run to the end of the line.
  * 3. Before that, phrases are matched left to right, the longest at each
  *    position. When a kind appears more than once, the last one wins and the
- *    earlier ones stay title text.
+ *    earlier ones stay title text. Contexts are the exception: every one
+ *    counts. Fields count once per key, so a repeated key's last one wins.
  * 4. Dates are resolved once the time is known. With no date, a repeat
  *    gets its first occurrence and a time alone gets today or tomorrow.
  * 5. The repeat takes its implicit day from the date, and the reminder is
@@ -40,13 +42,15 @@ internal class Parse(private val text: String, private val ctx: QuickAddContext)
     @OptIn(ExperimentalTime::class)
     fun run(): ParseResult {
         val now = Instant.fromEpochMilliseconds(ctx.clock.nowMillis()).toLocalDateTime(ctx.timeZone)
-        val env = Env(now.date, now.time, ctx.dateOrder, ctx.listNames)
+        val env = Env(now.date, now.time, ctx.dateOrder, ctx.listNames, ctx.contextNames)
         val tokens = ArrayList<QuickAddToken>()
 
         val lines = linesOf(text)
         val titleIndex = lines.indexOfFirst { !isBlank(it) }
         if (titleIndex < 0) {
-            return ParseResult("", null, Priority.NONE, null, null, null, emptyList(), null, RepeatFrom.DUE, null, emptyList())
+            return ParseResult(
+                "", null, emptyList(), emptyList(), Priority.NONE, null, null, null, emptyList(), null, RepeatFrom.DUE, null, emptyList(),
+            )
         }
         val titleLine = lines[titleIndex]
 
@@ -63,11 +67,12 @@ internal class Parse(private val text: String, private val ctx: QuickAddContext)
         }
 
         val matches = matchPhrases(units, phraseEnd, env)
-        val winners = matches.groupBy { it.piece.kind }.mapValues { it.value.last() }.toMutableMap()
+        val winners = matches.groupBy(::slot).values.map { it.last() }.sortedBy { it.from }.toMutableList()
+        fun one(kind: TokenKind) = winners.firstOrNull { it.piece.kind == kind }
 
-        val time = (winners[TokenKind.TIME]?.piece as TimePiece?)?.time
-        val datePiece = winners[TokenKind.DATE]?.piece as DatePiece?
-        val repeatPiece = winners[TokenKind.REPEAT]?.piece as RepeatPiece?
+        val time = (one(TokenKind.TIME)?.piece as TimePiece?)?.time
+        val datePiece = one(TokenKind.DATE)?.piece as DatePiece?
+        val repeatPiece = one(TokenKind.REPEAT)?.piece as RepeatPiece?
         val date = when {
             datePiece != null -> resolve(datePiece, time, env)
             repeatPiece != null -> firstOccurrence(repeatPiece, time, env)
@@ -75,24 +80,27 @@ internal class Parse(private val text: String, private val ctx: QuickAddContext)
             else -> null
         }
         val repeat = repeatPiece?.let { finalRule(it, date!!) }
-        val reminderPiece = winners[TokenKind.REMINDER]?.piece as ReminderPiece?
+        val reminderMatch = one(TokenKind.REMINDER)
+        val reminderPiece = reminderMatch?.piece as ReminderPiece?
         val reminder = when {
             reminderPiece == null -> null
             reminderPiece.minutes != null -> date?.let { QuickAddReminder.BeforeDue(reminderPiece.minutes) }
             else -> reminderPiece.time!!.let { QuickAddReminder.At(date ?: dayFor(it, env), it) }
         }
-        if (reminderPiece != null && reminder == null) {
-            val m = winners.remove(TokenKind.REMINDER)!!
-            tokens += QuickAddToken.Warning(rangeOf(units, m), QuickAddWarning.REMINDER_NEEDS_DUE_DATE)
+        if (reminderMatch != null && reminder == null) {
+            winners.remove(reminderMatch)
+            tokens += QuickAddToken.Warning(rangeOf(units, reminderMatch), QuickAddWarning.REMINDER_NEEDS_DUE_DATE)
         }
 
         val taken = BooleanArray(units.size)
-        for (m in winners.values) for (k in m.from until m.to) taken[k] = true
+        for (m in winners) for (k in m.from until m.to) taken[k] = true
         val title = (0 until phraseEnd).filterNot { taken[it] }.joinToString(" ") { units[it].titleText }
-        for (m in winners.values) {
+        for (m in winners) {
             val range = rangeOf(units, m)
             tokens += when (val p = m.piece) {
                 is ListPiece -> QuickAddToken.ListName(range, p.match)
+                is ContextPiece -> QuickAddToken.ContextName(range, p.match)
+                is FieldPiece -> QuickAddToken.Field(range, p.field)
                 is PriorityPiece -> QuickAddToken.PriorityLevel(range, p.priority)
                 is DatePiece -> QuickAddToken.DueDate(range, date!!)
                 is TimePiece -> QuickAddToken.DueTime(range, p.time)
@@ -128,8 +136,10 @@ internal class Parse(private val text: String, private val ctx: QuickAddContext)
 
         return ParseResult(
             title = title,
-            list = (winners[TokenKind.LIST]?.piece as ListPiece?)?.match,
-            priority = (winners[TokenKind.PRIORITY]?.piece as PriorityPiece?)?.priority ?: Priority.NONE,
+            list = (one(TokenKind.LIST)?.piece as ListPiece?)?.match,
+            contexts = winners.mapNotNull { (it.piece as? ContextPiece)?.match }.distinctBy { TagIds.contextName(it.name) },
+            fields = winners.mapNotNull { (it.piece as? FieldPiece)?.field },
+            priority = (one(TokenKind.PRIORITY)?.piece as PriorityPiece?)?.priority ?: Priority.NONE,
             dueDate = date,
             dueTime = time,
             notes = notesParts.joinToString("\n").ifEmpty { null },
@@ -139,6 +149,13 @@ internal class Parse(private val text: String, private val ctx: QuickAddContext)
             reminder = reminder,
             tokens = tokens.sortedBy { it.range.start },
         )
+    }
+
+    /** Matches in the same slot compete, and the last one wins. Every context has its own slot; fields share one per key. */
+    private fun slot(m: Match): String = when (val p = m.piece) {
+        is ContextPiece -> "context@${m.from}"
+        is FieldPiece -> "field:" + TagIds.fieldKey(p.field.key)
+        else -> p.kind.name
     }
 
     private fun matchPhrases(units: List<TextUnit>, end: Int, env: Env): List<Match> {

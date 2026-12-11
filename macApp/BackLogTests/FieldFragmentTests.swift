@@ -10,7 +10,7 @@ import Testing
 struct FieldFragmentTests {
     let context = QuickAddContext(
         timeZone: Kotlinx_datetimeTimeZone.companion.currentSystemDefault(), dateOrder: .dayMonth,
-        listNames: ["Inbox", "Work", "Home admin", "Home"], literalRanges: []
+        listNames: ["Inbox", "Work", "Home admin", "Home"], contextNames: [], literalRanges: []
     )
     let lists: [TaskList] = ["Inbox", "Work", "Home admin", "Home"].enumerated().map { index, name in
         TaskList(id: "list-\(index)", name: name, color: .sky, icon: nil, sortKey: "a\(index)", isInbox: index == 0)
@@ -120,14 +120,17 @@ struct FieldFragmentTests {
         #expect(try value("med", .priority, task()) == .priority(.medium))
         #expect(try value("!low", .priority, task()) == .priority(.low))
         #expect(isInvalid("urgent", .priority, task()))
-        #expect(isInvalid("high @work", .priority, task()))
+        #expect(isInvalid("high +work", .priority, task()))
+        #expect(isInvalid("high @work", .priority, task()), "a context isn't a priority")
     }
 
-    @Test func listMatchesTheStartOfANameWithOrWithoutAt() throws {
+    @Test func listMatchesTheStartOfANameWithOrWithoutASigil() throws {
         #expect(try value("wor", .list, task()) == .list(lists[1]))
-        #expect(try value("@work", .list, task()) == .list(lists[1]))
+        #expect(try value("+work", .list, task()) == .list(lists[1]))
+        #expect(try value("@work", .list, task()) == .list(lists[1]), "`@` out of habit still picks a list here")
         #expect(try value("home", .list, task()) == .list(lists[3]), "an exact name beats a longer one")
         #expect(try value("home ad", .list, task()) == .list(lists[2]))
+        #expect(try value("+\"Home admin\"", .list, task()) == .list(lists[2]))
         #expect(try value("@\"Home admin\"", .list, task()) == .list(lists[2]))
         #expect(isInvalid("errands", .list, task()))
     }

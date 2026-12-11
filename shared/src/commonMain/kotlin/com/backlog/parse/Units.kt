@@ -35,8 +35,8 @@ internal enum class UnitShape {
     /** Starts with a quote: always title text, quotes kept. */
     QUOTED,
 
-    /** `@"Name with spaces"`, ending at its closing quote. */
-    QUOTED_LIST,
+    /** `+"List name"` or `@"Context name"`, ending at its closing quote. */
+    QUOTED_SIGIL,
 }
 
 internal class TextUnit(
@@ -57,6 +57,9 @@ internal class TextUnit(
 
 internal fun isQuote(c: Char) = c == '"' || c == '“' || c == '”'
 
+/** `+` starts a list (D30), `@` a context (D31). */
+internal fun isSigil(c: Char) = c == '+' || c == '@'
+
 private fun closingQuote(text: String, from: Int, to: Int): Int {
     for (i in from until to) if (isQuote(text[i])) return i
     return -1
@@ -75,14 +78,14 @@ internal fun unitsOf(text: String, from: Int, to: Int, literal: (Int, Int) -> Bo
         val c = text[i]
         val close = when {
             isQuote(c) -> closingQuote(text, i + 1, to)
-            c == '@' && i + 1 < to && isQuote(text[i + 1]) -> closingQuote(text, i + 2, to)
+            isSigil(c) && i + 1 < to && isQuote(text[i + 1]) -> closingQuote(text, i + 2, to)
             else -> -1
         }
         var shape = UnitShape.WORD
         var escaped = false
         if (close >= 0) {
             i = close + 1
-            shape = if (c == '@' && (i == to || text[i].isWhitespace())) UnitShape.QUOTED_LIST else UnitShape.QUOTED
+            shape = if (isSigil(c) && (i == to || text[i].isWhitespace())) UnitShape.QUOTED_SIGIL else UnitShape.QUOTED
             while (i < to && !text[i].isWhitespace()) i++
         } else {
             escaped = c == '\\' && i + 1 < to && !text[i + 1].isWhitespace()

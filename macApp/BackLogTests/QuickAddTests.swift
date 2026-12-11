@@ -59,7 +59,7 @@ struct QuickAddTests {
     // MARK: - Saving
 
     @Test func theSpecExampleSavesEveryField() async throws {
-        type("Call bank tomorrow 5pm !high @finance")
+        type("Call bank tomorrow 5pm !high +finance")
         let saved = try #require(await quickAdd.save())
         #expect(saved.title == "Call bank")
         #expect(saved.listId == finance)
@@ -76,13 +76,26 @@ struct QuickAddTests {
     }
 
     @Test func linesStartingWithADashBecomeSubtasksAndOtherLinesNotes() async throws {
-        type("Plan Goa trip @home // book early\n- book flights\n- book hotel")
+        type("Plan Goa trip +home // book early\n- book flights\n- book hotel")
         let saved = try #require(await quickAdd.save())
         let detail = try await stored(saved.taskId)
         #expect(detail.task.title == "Plan Goa trip")
         #expect(detail.task.listId == home)
         #expect(detail.task.notesMd == "book early")
         #expect(detail.checklist.items.map(\.title) == ["book flights", "book hotel"])
+    }
+
+    @Test func contextsAndFieldsAreSavedWithTheTask() async throws {
+        _ = try await data.contexts.create(name: "Phone")
+        type("Call bank +finance @phone @garden ref:AC-12")
+        #expect(quickAdd.chips.map(\.tint) == [.list(.mint), .context, .context, .field])
+        #expect(quickAdd.chips.map(\.label).suffix(3) == ["phone", "garden", "ref: AC-12"])
+        let saved = try #require(await quickAdd.save())
+        let detail = try await stored(saved.taskId)
+        #expect(detail.task.title == "Call bank")
+        // `@phone` attaches the existing context, and `@garden` makes one.
+        #expect(detail.contexts.map(\.name) == ["garden", "Phone"])
+        #expect(detail.fields == [TaskField(key: "ref", value: "AC-12")])
     }
 
     @Test func aTaskWithNoListGoesToTheDefaultList() async throws {
@@ -111,7 +124,7 @@ struct QuickAddTests {
         #expect(await quickAdd.submit(.close) == .close)
         #expect(await quickAdd.submit(.keepOpen) == .stay)
 
-        type("Pay rent @finance")
+        type("Pay rent +finance")
         #expect(await quickAdd.submit(.keepOpen) == .stay)
         #expect(quickAdd.status == .added(title: "Pay rent", listName: "Finance"))
         #expect(quickAdd.text.isEmpty)
@@ -119,7 +132,7 @@ struct QuickAddTests {
         type("Call mum")
         #expect(await quickAdd.submit(.close) == .close)
 
-        type("Book dentist @home")
+        type("Book dentist +home")
         guard case .show(let saved) = await quickAdd.submit(.show) else { Issue.record("not shown"); return }
         #expect(saved.listId == home)
         // What Cmd+Return does next: the task shows in its list, selected.
@@ -150,7 +163,7 @@ struct QuickAddTests {
     // MARK: - Chips
 
     @Test func chipsShowWhatEachTokenMeans() throws {
-        type("Call bank tomorrow 5pm !high @finance every mon ^30m")
+        type("Call bank tomorrow 5pm !high +finance every mon ^30m")
         let labels = quickAdd.chips.map(\.label)
         #expect(labels.contains("Tomorrow"))
         #expect(labels.contains("Finance"))
@@ -163,7 +176,7 @@ struct QuickAddTests {
         let text = quickAdd.text as NSString
         let finance = try #require(quickAdd.chips.first { $0.label == "Finance" })
         let range = NSRange(location: Int(finance.range.start), length: Int(finance.range.end - finance.range.start))
-        #expect(text.substring(with: range) == "@finance")
+        #expect(text.substring(with: range) == "+finance")
     }
 
     @Test func aReminderBeforeAMissingDueDateIsAWarning() {
@@ -232,7 +245,7 @@ struct QuickAddTests {
 
     @Test func anUnknownListIsOfferedAndCreatedWithoutChangingTheSelection() async throws {
         models.navigation.selection = .planned
-        type("Renew passport @travel")
+        type("Renew passport +travel")
         #expect(quickAdd.unknownListName == "travel")
         #expect(quickAdd.proposedListName == "Travel")
 
@@ -248,15 +261,15 @@ struct QuickAddTests {
         #expect(travel.color != .mint && travel.color != .rose)
         #expect(models.navigation.selection == .planned)
         #expect(try await stored(saved.taskId).task.listId == travel.id)
-        // Now `@travel` finds it, and a name typed with capitals is kept as typed.
-        type("Pack @travel")
+        // Now `+travel` finds it, and a name typed with capitals is kept as typed.
+        type("Pack +travel")
         #expect(quickAdd.unknownListName == nil)
-        quickAdd.update(text: "Pack @iPad")
+        quickAdd.update(text: "Pack +iPad")
         #expect(quickAdd.proposedListName == "iPad")
     }
 
     @Test func anUnknownListLeftAloneGoesToTheDefaultList() async throws {
-        type("Renew passport @travel")
+        type("Renew passport +travel")
         let saved = try #require(await quickAdd.save())
         #expect(saved.listName == "Inbox")
         #expect(try await stored(saved.taskId).task.title == "Renew passport")

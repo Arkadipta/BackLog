@@ -87,7 +87,7 @@ struct QuickAddField: NSViewRepresentable {
         textView.allowsUndo = true
         textView.usesFindBar = false
         // Quick-add syntax must reach the parser as typed: smart quotes would
-        // break `@"Home admin"`, and a dash or a correction would change words.
+        // break `+"Home admin"`, and a dash or a correction would change words.
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
@@ -264,6 +264,8 @@ extension QuickAddChip.Tint {
         case .notes: .secondary
         case .subtask: .teal
         case .warning: .orange
+        case .context: .indigo
+        case .field: .brown
         }
     }
 }

@@ -1,9 +1,11 @@
 package com.backlog.parse
 
 import com.backlog.model.Priority
+import com.backlog.model.TaskField
 import com.backlog.recur.Frequency
 import com.backlog.recur.RepeatRule
 import com.backlog.recur.WeekdayRule
+import com.backlog.sync.TagIds
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
@@ -24,6 +26,7 @@ internal class Env(
     val now: LocalTime,
     val dateOrder: DateOrder,
     val listNames: List<String>,
+    val contextNames: List<String>,
 )
 
 internal sealed interface Piece {
@@ -32,6 +35,14 @@ internal sealed interface Piece {
 
 internal class ListPiece(val match: ListMatch) : Piece {
     override val kind get() = TokenKind.LIST
+}
+
+internal class ContextPiece(val match: ContextMatch) : Piece {
+    override val kind get() = TokenKind.CONTEXT
+}
+
+internal class FieldPiece(val field: TaskField) : Piece {
+    override val kind get() = TokenKind.FIELD
 }
 
 internal class PriorityPiece(val priority: Priority) : Piece {
@@ -78,20 +89,43 @@ internal class Phrase(val length: Int, val piece: Piece)
 
 internal typealias Matcher = (Words, Int, Env) -> Phrase?
 
-internal val matchers: List<Matcher> = listOf(::listAt, ::priorityAt, ::dateAt, ::timeAt, ::repeatAt, ::reminderAt)
+internal val matchers: List<Matcher> =
+    listOf(::listAt, ::contextAt, ::fieldAt, ::priorityAt, ::dateAt, ::timeAt, ::repeatAt, ::reminderAt)
 
-// Lists
+// Lists and contexts
 
-private fun listAt(w: Words, i: Int, env: Env): Phrase? {
+/**
+ * The name after [sigil] in this unit: `+name`, or `+"Name with spaces"`
+ * (any characters, trimmed). Null when the unit isn't one, or [plain]
+ * refuses an unquoted name.
+ */
+private fun sigilName(w: Words, i: Int, sigil: Char, plain: (String) -> Boolean): String? {
     val unit = w.unit(i)
-    if (unit.literal) return null
+    if (unit.literal || unit.raw[0] != sigil) return null
     val name = when (unit.shape) {
-        UnitShape.QUOTED_LIST -> unit.raw.substring(2, unit.raw.length - 1).trim()
-        UnitShape.WORD -> if (unit.raw.length > 1 && unit.raw[0] == '@' && !isQuote(unit.raw[1])) unit.raw.substring(1) else return null
+        UnitShape.QUOTED_SIGIL -> unit.raw.substring(2, unit.raw.length - 1).trim()
+        UnitShape.WORD -> unit.raw.substring(1).takeIf { it.isNotEmpty() && !isQuote(it[0]) && plain(it) } ?: return null
         UnitShape.QUOTED -> return null
     }
-    if (name.isEmpty()) return null
-    return Phrase(1, ListPiece(matchList(name, env.listNames)))
+    return name.ifEmpty { null }
+}
+
+/** `+name` (D30). An unquoted name starts with a letter, so `+919876543210`, `+1` and `++` stay text. */
+private fun listAt(w: Words, i: Int, env: Env): Phrase? =
+    sigilName(w, i, '+') { it[0].isLetter() }?.let { Phrase(1, ListPiece(matchList(it, env.listNames))) }
+
+/**
+ * `@name` (D31): letters, digits, `_` and `-`, starting with a letter or a
+ * digit, so `@home,` and `@!` stay text. Quote anything else: `@"Deep work"`.
+ */
+private fun contextAt(w: Words, i: Int, env: Env): Phrase? =
+    sigilName(w, i, '@') { name -> name[0].isLetterOrDigit() && name.all { it.isLetterOrDigit() || it == '_' || it == '-' } }
+        ?.let { Phrase(1, ContextPiece(matchContext(it, env.contextNames))) }
+
+/** Exact, ignoring case: contexts never prefix-match, so `@work` can't attach "workout" (D31). */
+internal fun matchContext(name: String, contexts: List<String>): ContextMatch {
+    val key = TagIds.contextName(name)
+    return contexts.firstOrNull { TagIds.contextName(it) == key }?.let { ContextMatch.Found(it) } ?: ContextMatch.New(name)
 }
 
 /** Exact (ignoring case) beats prefix; among prefixes the first in sidebar order wins. */
@@ -99,6 +133,27 @@ internal fun matchList(name: String, lists: List<String>): ListMatch {
     val wanted = name.lowercase()
     val hit = lists.firstOrNull { it.lowercase() == wanted } ?: lists.firstOrNull { it.lowercase().startsWith(wanted) }
     return if (hit != null) ListMatch.Found(hit) else ListMatch.Unknown(name)
+}
+
+// Fields
+
+/**
+ * `key:value` in one unit (D32). The key is a letter, then letters, digits,
+ * `_` or `-`; the value is everything after the first colon, and can't be
+ * empty or start with `//`. A one-letter key before `\` or `/` is a drive
+ * letter, not a field. So `10:30`, `https://x`, `Re:`, `C:\tmp` and `D:/x`
+ * stay text, and `time:10:30` is the key `time` with the value `10:30`.
+ */
+private fun fieldAt(w: Words, i: Int, env: Env): Phrase? {
+    if (w.key(i) == null) return null
+    val raw = w.unit(i).raw
+    val colon = raw.indexOf(':')
+    if (colon < 1 || colon == raw.length - 1) return null
+    val key = raw.substring(0, colon)
+    if (!key[0].isLetter() || !key.all { it.isLetterOrDigit() || it == '_' || it == '-' }) return null
+    val value = raw.substring(colon + 1)
+    if (value.startsWith("//") || (key.length == 1 && (value[0] == '\\' || value[0] == '/'))) return null
+    return Phrase(1, FieldPiece(TaskField(key, value)))
 }
 
 // Priority

@@ -233,7 +233,9 @@ One line of text becomes a full task: recognised tokens are lifted out of the ti
 
 | Token | Sets | Examples |
 | --- | --- | --- |
-| `@name` | List (prefix match, case-insensitive; quote names with spaces) | `@work`, `@"Home admin"` |
+| `+name` | List (prefix match, case-insensitive; quote names with spaces). `+` followed by a digit isn't a list | `+work`, `+"Home admin"` |
+| `@name` | Context (exact match, case-insensitive, else a new context; quote names with spaces). Several per task | `@errands`, `@"Deep work"` |
+| `key:value` | Field (the key starts with a letter; no space around the colon). A repeated key's last value wins | `ref:AC-12`, `author:Tolkien` |
 | `!` / `!!` / `!!!` or `!low` / `!med` / `!high` | Priority low / medium / high | `!!!`, `!high` |
 | Date words | Due date | `today`, `tod`, `tomorrow`, `tmr`, `fri`, `next mon`, `in 3 days`, `in 2 weeks`, `dec 5`, `5 dec`, `2026-12-05`, `5/12` |
 | Time words | Due time | `5pm`, `17:00`, `at 9`, `noon`, `morning` (09:00), `evening` (18:00) |
@@ -250,19 +252,23 @@ One line of text becomes a full task: recognised tokens are lifted out of the ti
 - Month names count as dates only next to a number, so "Lunch with May" stays a title.
 - A time with no date means today if still ahead, else tomorrow.
 - A reminder offset with no due time is relative to 09:00 on the due date.
-- Escape a token with a backslash (`\@home`) or by putting that part of the title in quotes.
+- A sigil counts only at the start of a word, so `a@b.com`, `C++` and `+919876543210` stay in the title.
+- A URL (`https://…`), a time (`10:30`) and a drive path (`C:\tmp`) never become fields.
+- Escape a token with a backslash (`\+home`, `\@home`) or by putting that part of the title in quotes.
 - Backspace on a chip turns it back into plain title text: a one-key fix for a wrong guess.
-- Unknown `@list`: the Mac panel offers "Create list"; the widget files the task in the Inbox and flags it.
+- Unknown `+list`: the Mac panel offers "Create list"; the widget files the task in the Inbox and flags it.
+- Unknown `@context`: saving creates it. Its chip says so first.
 
 **Examples**
 
 | Input | Result |
 | --- | --- |
-| `Call bank tomorrow 5pm !high @finance` | "Call bank" in Finance, due tomorrow 17:00, high priority |
+| `Call bank tomorrow 5pm !high +finance` | "Call bank" in Finance, due tomorrow 17:00, high priority |
 | `Pay credit card every month on 5 ^9am` | Repeats monthly on the 5th; reminder at 09:00 |
 | `Water plants every 3 days after done` | Next due 3 days after each completion |
 | `Read Network Momentum paper fri // focus on the graph construction` | Due Friday, with notes |
-| `Plan Goa trip @personal` + lines `- book flights`, `- book hotel` | Task with two sub-tasks |
+| `Plan Goa trip +personal` + lines `- book flights`, `- book hotel` | Task with two sub-tasks |
+| `Call plumber sat @phone @home ref:HX-42` | Due Saturday, with the contexts phone and home, and the field ref = HX-42 |
 
 The parser needs a test table of at least 100 input/output pairs in `commonTest` before the UI is built.
 
