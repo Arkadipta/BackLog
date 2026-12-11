@@ -82,6 +82,8 @@ extension IndentRefusal {
         switch self {
         case .hasNotes: "A task with notes can’t be a sub-task."
         case .hasRepeat: "A repeating task can’t be a sub-task."
+        case .hasContexts: "A task with contexts can’t be a sub-task."
+        case .hasFields: "A task with fields can’t be a sub-task."
         case .hasSubtasks: "This task has sub-tasks, and a sub-task can’t have its own."
         case .isSubtask: "It’s already a sub-task."
         case .nothingAbove: "There’s no task above it to go under."

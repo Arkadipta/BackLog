@@ -176,12 +176,12 @@ struct RowMoveTests {
 
     /// a, [a1, a2, add], b, c
     private let rows: [TaskRow] = [
-        .task(TaskSummary(task: item("a"), progress: nil)),
+        .task(TaskSummary(task: item("a"), progress: nil, contexts: [], fields: [])),
         .subtask(item("a1", parent: "a"), parentId: "a"),
         .subtask(item("a2", parent: "a"), parentId: "a"),
         .addSubtask(parentId: "a"),
-        .task(TaskSummary(task: item("b"), progress: nil)),
-        .task(TaskSummary(task: item("c"), progress: nil)),
+        .task(TaskSummary(task: item("b"), progress: nil, contexts: [], fields: [])),
+        .task(TaskSummary(task: item("c"), progress: nil, contexts: [], fields: [])),
     ]
 
     /// A drop anywhere among a's sub-tasks goes right after a.

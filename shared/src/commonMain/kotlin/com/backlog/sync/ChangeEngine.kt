@@ -331,11 +331,17 @@ internal class ChangeEngine(
         }
 
     private fun repairInTransaction(touched: MutableSet<String>): List<Change> {
+        val tags = TagRepairs.plan(
+            sync.repairContexts().executeAsList().filter { it.arrived }.map { RepairContext(it.id, it.name, it.deleted_at) },
+            sync.repairLinks().executeAsList().filter { it.arrived }.map { RepairLink(it.id, it.task_id, it.context_id, it.deleted_at) },
+        )
+        val fielded = sync.repairFieldTasks().executeAsList().toHashSet()
         val tasks = sync.repairTasks().executeAsList().filter { it.arrived }.map {
-            RepairTask(it.id, it.list_id, it.parent_id, it.has_notes, it.has_repeat, it.deleted_at)
+            val tagged = it.id in tags.linkedTasks || it.id in fielded
+            RepairTask(it.id, it.list_id, it.parent_id, it.has_notes, it.has_repeat, it.deleted_at, tagged)
         }
         val lists = sync.repairLists().executeAsList().associate { it.id to it.deleted_at }
-        val edits = Repairs.plan(tasks, lists, Seeds.INBOX_ID)
+        val edits = tags.edits + Repairs.plan(tasks, lists, Seeds.INBOX_ID)
         if (edits.isEmpty()) return emptyList()
         return writeInTransaction(edits, edits.map { FieldRegistry.field(it.tbl, it.field)!! }, touched)
     }

@@ -8,6 +8,7 @@ import com.backlog.recur.Recurrence
 import com.backlog.recur.RepeatRule
 import com.backlog.sync.FieldEdit
 import com.backlog.sync.FieldRegistry
+import com.backlog.sync.TagIds
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -29,8 +30,9 @@ internal class NextInstance(val id: String, val edits: List<FieldEdit>)
  * or its series has ended (D22).
  *
  * The instance gets D21's id and the same list, title, priority, notes, due
- * time, repeat rule (`COUNT` lowered by one) and series, with unchecked
- * copies of the live sub-tasks, and goes just after [task] in the list. Its
+ * time, repeat rule (`COUNT` lowered by one), series, contexts and fields,
+ * with unchecked copies of the live sub-tasks, and goes just after [task] in
+ * the list. Its
  * due date comes from [Recurrence.next]: after the due date, or after today
  * for repeat-from-completion and for a task with no due date. The reminder
  * moves per D7: an offset follows the new due time, and an absolute reminder
@@ -90,8 +92,40 @@ internal fun WriteScope.nextInstance(task: TaskRow): NextInstance? {
         )
         edits += recreateOrCreate(sub, exists = q.taskById(subId).executeAsOneOrNull() != null)
     }
+    edits += copyTags(task.id, id)
     return NextInstance(id, edits)
 }
+
+/**
+ * The completed task's contexts and fields, for its next instance [nextId]
+ * (D31, D32). Their ids follow from the instance's, so two devices that
+ * complete the same instance offline make the same rows (D21). A new row
+ * writes only the fields that say what it is, not `deleted_at`, so a second
+ * device's copy can't bring back a context or field removed from the shared
+ * instance meanwhile. A row that's there already is a tombstone from an
+ * undone completion; it's written in full and comes back.
+ */
+private fun WriteScope.copyTags(sourceId: String, nextId: String): List<FieldEdit> {
+    val edits = mutableListOf<FieldEdit>()
+    for (contextId in q.liveContextIdsOfTask(sourceId).executeAsList()) {
+        val linkId = TagIds.link(nextId, contextId)
+        edits += FieldEdit.text(TASK_CONTEXT, linkId, "task_id", nextId)
+        edits += FieldEdit.text(TASK_CONTEXT, linkId, "context_id", contextId)
+        if (q.linkById(linkId).executeAsOneOrNull() != null) edits += FieldEdit.integer(TASK_CONTEXT, linkId, "deleted_at", null)
+    }
+    for (field in q.liveFieldsOfTask(sourceId).executeAsList()) {
+        val fieldId = TagIds.field(nextId, field.key)
+        edits += FieldEdit.text(TASK_FIELD, fieldId, "task_id", nextId)
+        edits += FieldEdit.text(TASK_FIELD, fieldId, "key", field.key)
+        edits += FieldEdit.text(TASK_FIELD, fieldId, "value", field.value_)
+        if (q.fieldById(fieldId).executeAsOneOrNull() != null) edits += FieldEdit.integer(TASK_FIELD, fieldId, "deleted_at", null)
+    }
+    return edits
+}
+
+private const val TASK_CONTEXT = "task_context"
+private const val TASK_FIELD = "task_field"
+
 
 /**
  * A new row's edits without the default values (keeping `list_id` and

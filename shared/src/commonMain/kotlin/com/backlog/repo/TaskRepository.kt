@@ -17,6 +17,7 @@ import com.backlog.parse.ListMatch
 import com.backlog.parse.ParseResult
 import com.backlog.parse.QuickAddReminder
 import com.backlog.sync.FieldEdit
+import com.backlog.sync.TagIds
 import com.backlog.sync.FieldValue
 import com.backlog.time.timeZoneOrNull
 import kotlinx.coroutines.flow.Flow
@@ -41,7 +42,8 @@ import com.backlog.db.sql.Task as TaskRow
  * integrity rules (spec, Data model) and returns its inverse (D15):
  * - Tasks nest two levels deep at most, and a sub-task is always in its
  *   parent's list.
- * - Sub-tasks have no notes, repeat rule or sub-tasks of their own.
+ * - Sub-tasks have no notes, repeat rule, contexts, fields or sub-tasks of
+ *   their own (contexts are in [ContextRepository]).
  * - Deleting a task tombstones its sub-tasks; moving it to another list takes
  *   them along, in the same batch.
  *
@@ -57,13 +59,14 @@ class TaskRepository internal constructor(private val store: Store) {
      * A list's open tasks, then its Completed group, each with sub-task
      * progress. Emits null while the list doesn't exist or is deleted.
      */
-    fun listContents(listId: String): Flow<ListContents?> = store.observe(Tables.LIST, Tables.TASK) {
+    fun listContents(listId: String): Flow<ListContents?> = store.observe(*Tables.ROWS) {
         val list = views.liveListById(listId).executeAsOneOrNull()?.toModel() ?: return@observe null
         val progress = progressMap(
             views.progressOfList(listId).executeAsList().map { Triple(it.parent_id, it.total, it.done) },
         )
+        val tags = Tags.of(views.tagsOfList(listId, ::TagRow).executeAsList())
         val (completed, open) = views.topLevelOfList(listId).executeAsList()
-            .summaries(progress)
+            .summaries(progress, tags)
             .partition { it.task.isCompleted }
         ListContents(list, open, completed)
     }
@@ -74,8 +77,9 @@ class TaskRepository internal constructor(private val store: Store) {
     }
 
     /** One task with its list, parent and sub-tasks. Emits null while it doesn't exist or is deleted. */
-    fun detail(taskId: String): Flow<TaskDetail?> = store.observe(Tables.LIST, Tables.TASK) {
+    fun detail(taskId: String): Flow<TaskDetail?> = store.observe(*Tables.ROWS) {
         val task = views.liveTaskById(taskId).executeAsOneOrNull()?.toModel() ?: return@observe null
+        val tags = if (task.isSubtask) Tags.NONE else Tags.of(views.tagsOfTask(taskId, ::TagRow).executeAsList())
         TaskDetail(
             task = task,
             list = views.liveListById(task.listId).executeAsOneOrNull()?.toModel(),
@@ -83,6 +87,8 @@ class TaskRepository internal constructor(private val store: Store) {
             checklist = Checklist(
                 if (task.isSubtask) emptyList() else views.childrenOf(taskId).executeAsList().map { it.toModel() },
             ),
+            contexts = tags.contextsOf(taskId),
+            fields = tags.fieldsOf(taskId),
         )
     }
 
@@ -299,6 +305,49 @@ class TaskRepository internal constructor(private val store: Store) {
     }
 
     /**
+     * Sets a `key:value` field on a top-level task (D32). Keys ignore case:
+     * setting `Due` where `due` is already set changes that field's value and
+     * keeps its key as first typed. Both are trimmed; a blank value removes
+     * the field, as [removeField] does.
+     *
+     * @throws IllegalArgumentException for a blank key.
+     * @throws IllegalStateException on a sub-task.
+     */
+    @Throws(Exception::class)
+    suspend fun setField(taskId: String, key: String, value: String): UndoSet = store.write {
+        val task = liveTask(taskId)
+        val k = key.trim()
+        require(k.isNotEmpty()) { "a field needs a key" }
+        val v = value.trim()
+        if (v.isEmpty()) return@write commit(fieldRemoval(taskId, k))
+        check(task.parent_id == null) { "sub-tasks can't have fields" }
+        val id = TagIds.field(taskId, k)
+        val existing = q.fieldById(id).executeAsOneOrNull()
+        val edits = if (existing != null && existing.deleted_at == null && existing.key.isNotEmpty()) {
+            listOf(field(id, "value", v))
+        } else {
+            // New, or removed earlier: write every field, deleted_at too, so it
+            // beats a removal another device made before this (D32).
+            listOf(field(id, "task_id", taskId), field(id, "key", k), field(id, "value", v), FieldEdit.integer(TASK_FIELD, id, "deleted_at", null))
+        }
+        commit(edits)
+    }
+
+    /** Removes the task's field with this key, ignoring case. Removing one that isn't there does nothing. */
+    @Throws(Exception::class)
+    suspend fun removeField(taskId: String, key: String): UndoSet = store.write {
+        liveTask(taskId)
+        commit(fieldRemoval(taskId, key))
+    }
+
+    private fun WriteScope.fieldRemoval(taskId: String, key: String): List<FieldEdit> {
+        val id = TagIds.field(taskId, key)
+        val existing = q.fieldById(id).executeAsOneOrNull() ?: return emptyList()
+        if (existing.deleted_at != null) return emptyList()
+        return listOf(FieldEdit.integer(TASK_FIELD, id, "deleted_at", now))
+    }
+
+    /**
      * Marks the task done. Its sub-tasks stay as they are unless
      * [includeSubtasks] is set; the result lists the ones still open, so the
      * UI can offer to complete them. Completing a task that's already done
@@ -412,6 +461,8 @@ class TaskRepository internal constructor(private val store: Store) {
             q.liveChildren(taskId).executeAsList().isNotEmpty() -> IndentRefusal.HAS_SUBTASKS
             !task.notes_md.isNullOrBlank() -> IndentRefusal.HAS_NOTES
             !task.rrule.isNullOrBlank() -> IndentRefusal.HAS_REPEAT
+            q.liveContextIdsOfTask(taskId).executeAsList().isNotEmpty() -> IndentRefusal.HAS_CONTEXTS
+            q.liveFieldsOfTask(taskId).executeAsList().isNotEmpty() -> IndentRefusal.HAS_FIELDS
             else -> null
         }
         if (reason != null) return@write IndentResult.Refused(reason)
@@ -496,6 +547,10 @@ internal fun WriteScope.completeTask(task: TaskRow, includeSubtasks: Boolean): C
 private fun text(id: String, field: String, value: String?) = FieldEdit.text("task", id, field, value)
 
 private fun integer(id: String, field: String, value: Long?) = FieldEdit.integer("task", id, field, value)
+
+private const val TASK_FIELD = "task_field"
+
+private fun field(id: String, name: String, value: String) = FieldEdit.text(TASK_FIELD, id, name, value)
 
 /** A wall time in [zone]; one in a DST gap resolves forward (D6). */
 @OptIn(ExperimentalTime::class)

@@ -39,7 +39,7 @@ class DateViewRepository internal constructor(private val store: Store) {
 
     /** [DueGroup.OVERDUE], then [DueGroup.TODAY]; empty groups are left out. */
     fun today(): Flow<List<DueSection>> = store.days.days.flatMapLatest { day ->
-        store.observe(Tables.LIST, Tables.TASK) { dated(day.date.toString()) }
+        store.observe(*Tables.ROWS) { dated(day.date.toString()) }
             .map { sections(it, day.date, day.firstDayOfWeek) }
     }.distinctUntilChanged()
 
@@ -48,7 +48,7 @@ class DateViewRepository internal constructor(private val store: Store) {
 
     /** Every open dated task in the five D10 groups, in order; empty groups are left out. */
     fun planned(): Flow<List<DueSection>> =
-        combine(store.days.days, store.observe(Tables.LIST, Tables.TASK) { dated(NO_UPPER_BOUND) }) { day, tasks ->
+        combine(store.days.days, store.observe(*Tables.ROWS) { dated(NO_UPPER_BOUND) }) { day, tasks ->
             sections(tasks, day.date, day.firstDayOfWeek)
         }.distinctUntilChanged()
 
@@ -59,7 +59,8 @@ class DateViewRepository internal constructor(private val store: Store) {
         val progress = progressMap(
             views.progressOfDatedThrough(lastDay).executeAsList().map { Triple(it.parent_id, it.total, it.done) },
         )
-        return rows.summaries(progress)
+        val tags = Tags.of(views.tagsOfDatedThrough(lastDay, ::TagRow).executeAsList())
+        return rows.summaries(progress, tags)
     }
 
     private companion object {

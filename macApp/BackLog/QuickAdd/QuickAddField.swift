@@ -72,7 +72,7 @@ struct QuickAddField: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeNSView(context: Context) -> NSScrollView {
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> NSScrollView {
         // TextKit 1, for the layout manager's temporary attributes, which
         // colour text without touching the text, its undo or typing attributes.
         let textView = QuickAddTextView(usingTextLayoutManager: false)
@@ -123,7 +123,7 @@ struct QuickAddField: NSViewRepresentable {
         return scrollView
     }
 
-    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+    func updateNSView(_ scrollView: NSScrollView, context: NSViewRepresentableContext<Self>) {
         context.coordinator.field = self
         guard let textView = context.coordinator.textView else { return }
         // Text set from outside: cleared after a save, or after a minute.

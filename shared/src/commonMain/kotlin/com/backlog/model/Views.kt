@@ -17,11 +17,15 @@ data class ListSummary(
 /** A task's checklist progress, shown on its row as `done/total`. */
 data class SubtaskProgress(val done: Int, val total: Int)
 
-/** A task row: the task and, if it has live sub-tasks, their progress. */
+/** A task row: the task, its sub-tasks' progress, and its contexts and fields as chips. */
 data class TaskSummary(
     val task: TaskItem,
     /** Null when the task has no live sub-tasks. */
     val progress: SubtaskProgress?,
+    /** By name, ignoring case. */
+    val contexts: List<ContextItem> = emptyList(),
+    /** By key, ignoring case. */
+    val fields: List<TaskField> = emptyList(),
 )
 
 /** A list's screen. */
@@ -51,7 +55,24 @@ data class TaskDetail(
     val parent: TaskItem?,
     /** The task's sub-tasks; always empty for a sub-task. */
     val checklist: Checklist,
+    /** By name, ignoring case; always empty for a sub-task. */
+    val contexts: List<ContextItem> = emptyList(),
+    /** By key, ignoring case; always empty for a sub-task. */
+    val fields: List<TaskField> = emptyList(),
 )
+
+/** A sidebar row in the Contexts section (D31). */
+data class ContextSummary(
+    val context: ContextItem,
+    /** Open, live, top-level tasks in live lists that carry it. */
+    val openCount: Int,
+)
+
+/**
+ * A context's screen (D31): its open, live, top-level tasks across all lists,
+ * in the sidebar's list order, then each list's own order (as in D10).
+ */
+data class ContextContents(val context: ContextItem, val tasks: List<TaskSummary>)
 
 /** The groups of the Today and Planned views (D10). */
 enum class DueGroup {

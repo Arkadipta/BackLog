@@ -250,13 +250,13 @@ private struct OfferBanner: View {
 private struct WindowReader: NSViewRepresentable {
     let onWindow: (NSWindow?) -> Void
 
-    func makeNSView(context: Context) -> ReaderView {
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> ReaderView {
         let view = ReaderView()
         view.onWindow = onWindow
         return view
     }
 
-    func updateNSView(_ view: ReaderView, context: Context) {
+    func updateNSView(_ view: ReaderView, context: NSViewRepresentableContext<Self>) {
         view.onWindow = onWindow
     }
 

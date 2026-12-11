@@ -178,7 +178,7 @@ private struct KeyHints: View {
 /// The panel's translucent background. It stays active when BackLog isn't,
 /// which is most of the time the panel is open.
 private struct VisualEffect: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> NSVisualEffectView {
         let view = NSVisualEffectView()
         view.material = .popover
         view.blendingMode = .behindWindow
@@ -186,7 +186,7 @@ private struct VisualEffect: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+    func updateNSView(_ view: NSVisualEffectView, context: NSViewRepresentableContext<Self>) {}
 }
 
 /// Lays its views out in rows, wrapping when a row is full.

@@ -5,6 +5,7 @@ import app.cash.sqldelight.db.SqlDriver
 import com.backlog.backup.BackupRepository
 import com.backlog.db.LocalDatabase
 import com.backlog.remind.ReminderRepository
+import com.backlog.repo.ContextRepository
 import com.backlog.repo.DateViewRepository
 import com.backlog.repo.ListRepository
 import com.backlog.repo.Store
@@ -32,6 +33,7 @@ import kotlinx.datetime.TimeZone
 class LocalData internal constructor(internal val store: Store) {
     val lists = ListRepository(store)
     val tasks = TaskRepository(store)
+    val contexts = ContextRepository(store)
     val undo = UndoRepository(store)
     val dates = DateViewRepository(store)
     val reminders = ReminderRepository(store)

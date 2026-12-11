@@ -55,6 +55,16 @@ class BackupTest {
         val cleared = tasks.create(inbox, TaskDraft("cleared", dueDate = LocalDate(2026, 1, 1), notesMd = "x")).id
         tasks.setDue(cleared, null, null)
         tasks.setNotes(cleared, null)
+        // Contexts and fields (D34): live, renamed, deleted and removed ones.
+        val errands = contexts.attachNamed(cleared, "Errands").contextId
+        contexts.attachNamed(absolute, "Calls \"quoted\" 🎉")
+        contexts.attach(absolute, errands)
+        contexts.detach(cleared, errands)
+        contexts.delete(contexts.attachNamed(cleared, "Gone").contextId)
+        contexts.rename(errands, "errands", merge = false)
+        tasks.setField(absolute, "Amount", "1,200 \"£\"")
+        tasks.setField(absolute, "Due", "Friday")
+        tasks.removeField(absolute, "due")
         return full
     }
 
@@ -73,6 +83,10 @@ class BackupTest {
         assertEquals(0, result.skipped)
         // Values and clocks, tombstones included.
         assertEquals(f.engine.dump(withClocks = true), fresh.engine.dump(withClocks = true))
+        // D34: the new tables are there, beside list and task.
+        for (table in listOf("context", "task_context", "task_field")) {
+            assertTrue(fresh.dump().lines().count { it.startsWith("$table ") } >= 2, "$table rows")
+        }
         // And the copy exports the same file, apart from when.
         fresh.clock.set(f.clock.nowMillis())
         assertEquals(file, fresh.backups.exportJson())
@@ -84,7 +98,7 @@ class BackupTest {
         f.fill()
         val before = f.engine.dump(withClocks = true)
         val file = f.backups.exportJson()
-        for (table in listOf("task", "list", "field_clock", "change_log")) f.db.driver.execute(null, "DELETE FROM $table", 0)
+        for (table in listOf("task", "list", "context", "task_context", "task_field", "field_clock", "change_log")) f.db.driver.execute(null, "DELETE FROM $table", 0)
         Seeds.apply(f.db.queries)
         f.import(file)
         assertEquals(before, f.engine.dump(withClocks = true))
