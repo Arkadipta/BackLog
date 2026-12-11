@@ -81,6 +81,12 @@ final class ContextsModel {
 
     // MARK: - The context view
 
+    /// A context view went away. Only its own context stops: the next
+    /// view, of another context, may have started before this one left.
+    func stopShowing(_ id: String) {
+        if shownId == id { showContents(nil) }
+    }
+
     /// Shows this context's tasks instead of the last one's. Showing it again does nothing.
     func showContents(_ id: String?) {
         guard id != shownId else { return }

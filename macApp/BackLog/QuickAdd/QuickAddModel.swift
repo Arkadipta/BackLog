@@ -121,7 +121,18 @@ final class QuickAddModel {
     /// The tokens the parser lifted out, as chips, in text order.
     var chips: [QuickAddChip] {
         // The parser reads "today" from the system clock, so the chips do too.
-        QuickAddChip.chips(for: result, lists: lists.lists, today: PickerDates.localDate(.now))
+        let chips = QuickAddChip.chips(for: result, lists: lists.lists, today: PickerDates.localDate(.now))
+        // The word a suggestion would finish isn't a new context yet: its
+        // chip says what Tab or Return adds.
+        guard let suggestion else { return chips }
+        return chips.map { chip in
+            guard chip.tint == .context, Int(chip.range.start) == suggestion.start, Int(chip.range.end) == suggestion.end
+            else { return chip }
+            return QuickAddChip(
+                id: "suggestion:" + suggestion.name, label: "⇥ " + suggestion.name, symbol: "at", tint: .context,
+                range: chip.range
+            )
+        }
     }
 
     /// The name `+name` gave when no list starts with it: the panel offers to

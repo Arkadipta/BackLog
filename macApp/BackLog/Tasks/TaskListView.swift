@@ -109,7 +109,7 @@ struct ContextTasksView: View {
         .navigationTitle("@" + context.name)
         .navigationSubtitle("Context")
         .onChange(of: context.id, initial: true) { model.showContents(context.id) }
-        .onDisappear { model.showContents(nil) }
+        .onDisappear { model.stopShowing(context.id) }
     }
 }
 

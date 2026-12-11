@@ -107,6 +107,22 @@ struct ContextsTests {
         try await eventually { contexts.contents?.tasks.isEmpty == true && contexts.summaries.first?.openCount == 0 }
     }
 
+    @Test func theLastContextViewToGoDoesNotStopTheNextOne() async throws {
+        quickAdd.update(text: "Buy milk @errands @phone")
+        _ = await quickAdd.save()
+        let contexts = models.contexts
+        try await eventually { contexts.summaries.count == 2 }
+        let errands = try #require(summary("errands")).context.id
+        let phone = try #require(summary("phone")).context.id
+        contexts.showContents(errands)
+        // The phone view starts before the errands view has gone.
+        contexts.showContents(phone)
+        contexts.stopShowing(errands)
+        try await eventually { contexts.contents?.context.id == phone && contexts.contents?.tasks.count == 1 }
+        contexts.stopShowing(phone)
+        #expect(contexts.contents == nil)
+    }
+
     // MARK: - Chips and the parser's names
 
     @Test func aNewContextsChipSaysSoAndAnExistingOnesDoesNot() async throws {
@@ -172,6 +188,7 @@ struct ContextsTests {
         try await makeContexts("errands", "Deep work")
         type("Buy milk @er")
         #expect(quickAdd.suggestion?.name == "errands")
+        #expect(quickAdd.chips.map(\.label) == ["⇥ errands"], "the chip says what Tab adds, not a new context")
         quickAdd.select(caret: 3)
         #expect(quickAdd.suggestion == nil, "the caret moved away")
         quickAdd.select(caret: nil)
@@ -179,6 +196,7 @@ struct ContextsTests {
         quickAdd.select(caret: quickAdd.text.utf16.count)
         quickAdd.dismissSuggestion()
         #expect(quickAdd.suggestion == nil)
+        #expect(quickAdd.chips.map(\.label) == ["New context “er”"])
         type("r")
         #expect(quickAdd.suggestion == nil, "still hidden for this word")
         type(" @de")
