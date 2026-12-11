@@ -363,3 +363,4 @@ Gate (spec): every scripted scenario converges, and a 7-day soak stays under 5% 
   | --- | --- | --- | --- | --- |
   | 10 Dec | 1,722 | 684 | 0.03% / 0.68% | Setup day: the first full push of 330 fields, the client's bootstrap |
   | 11 Dec | 715 | 58 | 0.01% / 0.06% | Ordinary use on the Mac; 616 read and 39 write queries |
+  | 12 Dec | 851 | 15 | 0.02% / 0.02% | Ordinary use on the Mac; 453 read and 15 write queries |
