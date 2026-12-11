@@ -102,6 +102,6 @@ extension ListContents {
         func sorted(_ group: [TaskSummary]) -> [TaskSummary] {
             Set(group.map(\.task.id)) == Set(order) ? group.ordered(by: order, id: \.task.id) : group
         }
-        return ListContents(list: list, open: sorted(open), completed: sorted(completed))
+        return ListContents(list: list, open: sorted(open), completed: sorted(completed), statuses: statuses)
     }
 }

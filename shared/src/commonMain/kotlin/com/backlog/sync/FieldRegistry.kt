@@ -2,6 +2,7 @@ package com.backlog.sync
 
 import com.backlog.model.ListColor
 import com.backlog.model.RepeatFrom
+import com.backlog.model.StatusCategory
 
 internal enum class ColumnType { TEXT, INTEGER }
 
@@ -81,6 +82,23 @@ internal object FieldRegistry {
         text("sort_key", "")
         integerOrNull("deleted_at")
         integerOrNull("snoozed_until")
+        /** D33: NULL reads as TODO or DONE, by `completed_at`. Written together with `completed_at`. */
+        textOrNull("status_id")
+    }
+
+    /** D33: a status. Its category never changes after it's made. */
+    val status = table("status") {
+        text("name", "")
+        text("category", StatusCategory.OPEN.token)
+        text("sort_key", "")
+        integerOrNull("deleted_at")
+    }
+
+    /** D33: a status a list uses besides TODO and DONE; its id follows from the pair ([StatusIds.inList]). */
+    val listStatus = table("list_status") {
+        text("list_id", "")
+        text("status_id", "")
+        integerOrNull("deleted_at")
     }
 
     /** D31. */
@@ -104,7 +122,13 @@ internal object FieldRegistry {
         integerOrNull("deleted_at")
     }
 
-    val tables: List<TableSpec> = listOf(list, task, context, taskContext, taskField)
+    /**
+     * In the order a full push and an export send them. Statuses and list
+     * sets come before tasks, so a device that pulls a full push half way
+     * through never sees a task's status before the status and its list's set,
+     * and doesn't fall the task back (D33's repairs).
+     */
+    val tables: List<TableSpec> = listOf(list, status, listStatus, task, context, taskContext, taskField)
 
     private val byName = tables.associateBy { it.name }
 

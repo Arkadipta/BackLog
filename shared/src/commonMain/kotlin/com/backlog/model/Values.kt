@@ -59,3 +59,34 @@ enum class ListColor(val token: String) {
         fun fromToken(token: String): ListColor = entries.firstOrNull { it.token == token } ?: SKY
     }
 }
+
+/**
+ * A status's category (D33), stored in `status.category`. Fixed in code: logic
+ * checks the category, never a status's name. A status's category is chosen
+ * when it's made and never changes.
+ */
+enum class StatusCategory(val token: String) {
+    /** Not started: TODO, PLANNING. */
+    OPEN("open"),
+
+    /** Under way: ONGOING, ALMOST. */
+    ACTIVE("active"),
+
+    /** Held up: WAITING, DELEGATED, BLOCKED. */
+    STALLED("stalled"),
+
+    /** Closed as done: DONE. Entering it completes the task. */
+    DONE("done"),
+
+    /** Closed without doing it: CANCELLED. Entering it completes the task, as [DONE] does. */
+    CANCELLED("cancelled"),
+    ;
+
+    /** [DONE] and [CANCELLED]: a task in one has `completedAt` set, and in any other it doesn't. */
+    val isClosed: Boolean get() = this == DONE || this == CANCELLED
+
+    companion object {
+        /** Unknown tokens read as [OPEN], the column's default. */
+        fun fromToken(token: String): StatusCategory = entries.firstOrNull { it.token == token } ?: OPEN
+    }
+}

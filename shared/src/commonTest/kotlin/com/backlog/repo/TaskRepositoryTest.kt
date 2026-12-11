@@ -129,7 +129,8 @@ class TaskRepositoryTest {
         assertEquals(emptyList(), all.openSubtaskIds)
         assertEquals(parentTime, f.task(p).completed_at)
         assertEquals(f.clock.nowMillis(), f.task(c1).completed_at)
-        assertEquals(2, all.undo.edits.size)
+        // Each sub-task's completed_at, and its status_id with it (D33).
+        assertEquals(4, all.undo.edits.size)
 
         f.tasks.uncomplete(p)
         assertNull(f.task(p).completed_at)

@@ -68,6 +68,11 @@ extension ContextSummary: @retroactive @unchecked Sendable {}
 extension ContextContents: @retroactive @unchecked Sendable {}
 extension Attached: @retroactive @unchecked Sendable {}
 
+// Task statuses (1.12): a repository like the others, and the immutable
+// status it and the views return.
+extension StatusRepository: @retroactive @unchecked Sendable {}
+extension TaskStatus: @retroactive @unchecked Sendable {}
+
 // Sync (3.5). The engine runs one cycle at a time under its own lock and
 // publishes a StateFlow; secrets, statuses, reports and test results are
 // immutable.

@@ -1,0 +1,56 @@
+-- Schema version 4 to 5 (task 1.12): task statuses (D33). The same sync
+-- rules as 1.sqm: no foreign keys, no CHECK constraints, and a default for
+-- every NOT NULL column, so remote apply can create a row from its id and
+-- fill it in field by field.
+
+-- A status, such as ONGOING. Its category is fixed in code and never changes
+-- after the status is made: 'open', 'active', 'stalled', 'done' or
+-- 'cancelled' (StatusCategory). The nine built-in statuses are seeds with
+-- fixed ids, uuidV5(NS_BACKLOG, "status:" + key), at Hlc.ZERO (D5); others
+-- have UUIDv7 ids. Ordered by (sort_key, id) everywhere, like lists.
+CREATE TABLE status (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'open',
+    sort_key TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    deleted_at INTEGER
+);
+
+-- A status a list uses besides TODO and DONE, which every list has. The id
+-- is uuidV5(NS_BACKLOG, "ls:" + list_id + ":" + status_id), so the same pair
+-- added on two devices is one row. Removing it tombstones it.
+CREATE TABLE list_status (
+    id TEXT NOT NULL PRIMARY KEY,
+    list_id TEXT NOT NULL DEFAULT '',
+    status_id TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    deleted_at INTEGER
+);
+
+-- NULL reads as TODO while completed_at is NULL and as DONE once it's set, so
+-- existing tasks need no writes. completed_at stays the source of truth for
+-- open versus closed; a write that changes either field writes both (D33).
+ALTER TABLE task ADD COLUMN status_id TEXT;
+
+-- A list's statuses.
+CREATE INDEX list_status_by_list ON list_status(list_id) WHERE deleted_at IS NULL;
+
+-- The tasks a status deletion or a removal from a list falls back.
+CREATE INDEX task_by_status ON task(status_id) WHERE status_id IS NOT NULL AND deleted_at IS NULL;
+
+-- Tombstones, for purging (6.1).
+CREATE INDEX status_tombstones ON status(deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX list_status_tombstones ON list_status(deleted_at) WHERE deleted_at IS NOT NULL;
+
+-- Every existing list gets ONGOING and CANCELLED as ordinary logged changes,
+-- so a device that bootstraps later receives them. SQL can't stamp HLCs, so
+-- this marker asks LocalData.open to write them through the change engine
+-- (StatusBackfill). A new database skips it: its only list is the Inbox,
+-- whose two rows are seeds.
+INSERT OR REPLACE INTO local_meta(key, value) VALUES ('status_backfill', '1');
+
+-- New synced tables and a new synced field: bootstrap each transport again,
+-- to fetch what the previous version skipped (1.3). Applying it again is
+-- harmless.
+UPDATE sync_state SET pull_cursor = NULL;

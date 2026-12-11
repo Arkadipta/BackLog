@@ -10,6 +10,8 @@ import com.backlog.model.ListColor
 import com.backlog.order.FractionalIndex
 import com.backlog.sync.FieldRegistry
 import com.backlog.sync.Hlc
+import com.backlog.sync.StatusIds
+import com.backlog.sync.StatusSeeds
 import com.backlog.time.Clock
 import com.backlog.time.SystemClock
 
@@ -58,10 +60,17 @@ internal object MetaKeys {
      * repairs yet (3.2), so a cycle cut short still repairs on the next one.
      */
     const val REPAIR_PENDING = "sync_repair_pending"
+
+    /**
+     * Set by `4.sqm` when it migrates a database (1.12): its lists still need
+     * their ONGOING and CANCELLED rows, which `StatusBackfill` writes on open.
+     */
+    const val STATUS_BACKFILL = "status_backfill"
 }
 
 /**
- * Rows every device creates for itself with the same ids (D5). Each field's
+ * Rows every device creates for itself with the same ids (D5): the Inbox,
+ * the nine built-in statuses and the Inbox's two (D33). Each field's
  * clock is [Hlc.ZERO], so any real edit beats a seed and two seeds merge
  * silently. Seeds never reach `change_log`, and applying them again is a no-op.
  */
@@ -87,6 +96,18 @@ internal object Seeds {
         val zero = Hlc.ZERO.encode()
         for (field in LIST_FIELDS) {
             queries.seedQueries.insertFieldClockIfAbsent("list", INBOX_ID, field, zero)
+        }
+
+        // D33: the built-in statuses, and the Inbox's two, which every list starts with.
+        val keys = FractionalIndex.keysBetween(null, null, StatusSeeds.ALL.size)
+        StatusSeeds.ALL.forEachIndexed { n, seed ->
+            queries.seedQueries.insertStatusIfAbsent(seed.id, seed.name, seed.category.token, keys[n])
+            for (field in FieldRegistry.status.fields) queries.seedQueries.insertFieldClockIfAbsent("status", seed.id, field.name, zero)
+        }
+        for (statusId in StatusSeeds.NEW_LIST) {
+            val id = StatusIds.inList(INBOX_ID, statusId)
+            queries.seedQueries.insertListStatusIfAbsent(id, INBOX_ID, statusId)
+            for (field in FieldRegistry.listStatus.fields) queries.seedQueries.insertFieldClockIfAbsent("list_status", id, field.name, zero)
         }
     }
 }

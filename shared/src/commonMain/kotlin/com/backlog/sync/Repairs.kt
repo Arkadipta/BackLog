@@ -38,6 +38,9 @@ internal data class RepairTask(
  *    of a live parent (rule 6 then moves it with the parent).
  * 6. A sub-task takes its live parent's list.
  *
+ * D33's status repairs ([StatusRepairs]) run after these, on the state they
+ * leave.
+ *
  * A parent or list that hasn't arrived yet is left alone: it may still be in
  * transit, and the rules run again when it lands. The engine passes only
  * tasks whose `list_id` and `parent_id` have arrived, so a task that a batch

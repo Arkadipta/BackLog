@@ -33,9 +33,11 @@ internal object Tables {
     const val CONTEXT = "context"
     const val TASK_CONTEXT = "task_context"
     const val TASK_FIELD = "task_field"
+    const val STATUS = "status"
+    const val LIST_STATUS = "list_status"
 
-    /** What a task row shows: the task, its list's order, and its chips. */
-    val ROWS = arrayOf(LIST, TASK, CONTEXT, TASK_CONTEXT, TASK_FIELD)
+    /** What a task row shows: the task, its list's order, its chips and its status. */
+    val ROWS = arrayOf(LIST, TASK, CONTEXT, TASK_CONTEXT, TASK_FIELD, STATUS, LIST_STATUS)
 }
 
 /** A task's contexts and fields, as a tag query returns them (View.sq). */
@@ -99,9 +101,9 @@ internal fun <T> Store.observe(vararg tables: String, read: () -> T): Flow<T> = 
     .distinctUntilChanged()
     .flowOn(context)
 
-/** Rows to [TaskSummary]s, with done/total from [progress] (parent id to counts) and chips from [tags]. */
-internal fun List<TaskRow>.summaries(progress: Map<String, SubtaskProgress>, tags: Tags): List<TaskSummary> =
-    map { TaskSummary(it.toModel(), progress[it.id], tags.contextsOf(it.id), tags.fieldsOf(it.id)) }
+/** Rows to [TaskSummary]s, with done/total from [progress] (parent id to counts), chips from [tags] and statuses from [statuses]. */
+internal fun List<TaskRow>.summaries(progress: Map<String, SubtaskProgress>, tags: Tags, statuses: StatusBook): List<TaskSummary> =
+    map { TaskSummary(it.toModel(), progress[it.id], tags.contextsOf(it.id), tags.fieldsOf(it.id), statuses.effective(it)) }
 
 internal fun progressMap(rows: List<Triple<String?, Long, Long>>): Map<String, SubtaskProgress> =
     rows.mapNotNull { (parent, total, done) ->

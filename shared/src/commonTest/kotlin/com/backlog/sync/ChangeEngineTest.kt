@@ -183,9 +183,12 @@ class ChangeEngineTest {
         d.edit(newTask("t1", title = "Hi"))
         val dump = d.engine.dump().lines()
         assertEquals("list ${Seeds.INBOX_ID} name=\"Inbox\" color=\"sky\" icon=null sort_key=\"a0\" is_inbox=1 deleted_at=null", dump[0])
-        assertTrue(dump[1].startsWith("task t1 list_id=\"${Seeds.INBOX_ID}\" parent_id=null title=\"Hi\" notes_md=null priority=0"), dump[1])
+        // Then the seeded statuses and the Inbox's two list_status rows (D33), then tasks.
+        val task = dump.indexOfFirst { it.startsWith("task ") }
+        assertEquals(1 + 9 + 2, task)
+        assertTrue(dump[task].startsWith("task t1 list_id=\"${Seeds.INBOX_ID}\" parent_id=null title=\"Hi\" notes_md=null priority=0"), dump[task])
         val clocked = d.engine.dump(withClocks = true).lines()
         assertTrue("name=\"Inbox\"@${Hlc.ZERO.encode()}" in clocked[0], clocked[0])
-        assertTrue("priority=0@${Hlc.ZERO.encode()}" in clocked[1], "unwritten fields read as zero: ${clocked[1]}")
+        assertTrue("priority=0@${Hlc.ZERO.encode()}" in clocked[task], "unwritten fields read as zero: ${clocked[task]}")
     }
 }
