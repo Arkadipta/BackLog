@@ -90,8 +90,8 @@ private struct MiddleColumn: View {
                 Button("Leave Open", role: .cancel) { tasks.respond(to: offer, completingSubtasks: false) }
             } message: { offer in
                 Text(offer.openCount == 1
-                    ? "“\(offer.title)” is done, but one of its sub-tasks is still open."
-                    : "“\(offer.title)” is done, but \(offer.openCount) of its sub-tasks are still open.")
+                    ? "“\(offer.title)” is \(offer.closedWord), but one of its sub-tasks is still open."
+                    : "“\(offer.title)” is \(offer.closedWord), but \(offer.openCount) of its sub-tasks are still open.")
             }
             .alert("That didn’t work", isPresented: isPresent($tasks.errorMessage), presenting: tasks.errorMessage) { _ in
                 Button("OK") {}

@@ -34,7 +34,10 @@ private struct InspectorForm: View {
     var body: some View {
         Form {
             Section {
-                TitleField(task: task, color: detail.list?.color.color ?? .secondary, model: models.tasks)
+                TitleField(
+                    task: task, color: detail.list?.color.color ?? .secondary, model: models.tasks,
+                    cancelled: detail.status.category == .cancelled
+                )
                 if let parent = detail.parent {
                     LabeledContent("Sub-task of") {
                         Button(parent.title) { models.open(parent) }
@@ -46,6 +49,10 @@ private struct InspectorForm: View {
             if !task.isSubtask {
                 Section {
                     ListPicker(task: task, models: models)
+                    // A list that uses only TODO and DONE shows no status UI (D33).
+                    if detail.statuses.count > 2 {
+                        StatusPicker(detail: detail, model: models.tasks)
+                    }
                     PriorityPicker(task: task, model: models.tasks)
                 }
                 ContextsSection(detail: detail, models: models)
@@ -70,19 +77,21 @@ private struct TitleField: View {
     let task: TaskItem
     let color: Color
     let model: TasksModel
+    let cancelled: Bool
     @State private var title: String
     @FocusState private var focused: Bool
 
-    init(task: TaskItem, color: Color, model: TasksModel) {
+    init(task: TaskItem, color: Color, model: TasksModel, cancelled: Bool) {
         self.task = task
         self.color = color
         self.model = model
+        self.cancelled = cancelled
         _title = State(initialValue: task.title)
     }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Checkbox(item: task, color: color, model: model)
+            Checkbox(item: task, color: color, model: model, cancelled: cancelled)
             TextField("Title", text: $title, axis: .vertical)
                 .labelsHidden()
                 .textFieldStyle(.plain)
@@ -121,6 +130,30 @@ private struct ListPicker: View {
         Picker("List", selection: selection) {
             ForEach(models.lists.lists, id: \.id) { list in
                 Label(list.name, systemImage: list.symbolName).tag(list.id)
+            }
+        }
+    }
+}
+
+/// The list's statuses (D33). A closed one completes the task, an open one
+/// reopens it. Sub-tasks have none: their `statuses` is empty.
+private struct StatusPicker: View {
+    let detail: TaskDetail
+    let model: TasksModel
+
+    var body: some View {
+        let task = detail.task
+        let statuses = detail.statuses
+        let selection = Binding(
+            get: { detail.status.id },
+            set: { id in
+                guard id != detail.status.id, let status = statuses.first(where: { $0.id == id }) else { return }
+                Task { await model.setStatus(task, to: status) }
+            }
+        )
+        Picker("Status", selection: selection) {
+            ForEach(statuses, id: \.id) { status in
+                StatusLabel(status: status).tag(status.id)
             }
         }
     }

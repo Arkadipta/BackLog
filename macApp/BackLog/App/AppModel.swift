@@ -117,6 +117,7 @@ final class ReadyModels {
     let undo: UndoModel
     let lists: ListsModel
     let contexts: ContextsModel
+    let statuses: StatusesModel
     let dateViews: DateViewsModel
     let tasks: TasksModel
     let taskList: TaskListModel
@@ -139,7 +140,8 @@ final class ReadyModels {
         self.settings = settings
         navigation = NavigationModel()
         undo = UndoModel(repository: data.undo)
-        lists = ListsModel(repository: data.lists, navigation: navigation, undo: undo)
+        statuses = StatusesModel(repository: data.statuses, undo: undo)
+        lists = ListsModel(repository: data.lists, navigation: navigation, undo: undo, statuses: statuses)
         contexts = ContextsModel(repository: data.contexts, navigation: navigation, undo: undo)
         dateViews = DateViewsModel(repository: data.dates)
         tasks = TasksModel(repository: data.tasks, contexts: data.contexts, undo: undo)
@@ -157,6 +159,7 @@ final class ReadyModels {
         sync = SyncModel(data: data, settings: settings, secrets: secrets ?? InMemorySecretStore(), timing: secrets == nil ? nil : SyncTriggers.Timing())
         lists.start()
         contexts.start()
+        statuses.start()
         dateViews.start()
         reminders.start()
         if secrets != nil { sync.start() }

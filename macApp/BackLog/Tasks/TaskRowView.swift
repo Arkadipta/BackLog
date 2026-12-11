@@ -37,7 +37,7 @@ struct TaskRowView: View {
         let item = summary.task
         return HStack(spacing: 8) {
             disclosure(item, hasSubtasks: summary.progress != nil)
-            Checkbox(item: item, color: color(of: item), model: models.tasks)
+            Checkbox(item: item, color: color(of: item), model: models.tasks, cancelled: summary.status.category == .cancelled)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     TaskTitle(item: item, model: models.tasks)
@@ -54,6 +54,9 @@ struct TaskRowView: View {
                 }
             }
             Spacer(minLength: 8)
+            if summary.status.showsOnRow {
+                StatusChip(status: summary.status, closed: item.isCompleted)
+            }
             if let progress = summary.progress {
                 Label("\(progress.done)/\(progress.total)", systemImage: "checklist")
                     .font(.caption.monospacedDigit())
@@ -170,6 +173,8 @@ struct Checkbox: View {
     let color: Color
     let model: TasksModel
     var surface: TasksModel.Surface = .main
+    /// Closed by a Cancelled status (D33): a cross, not a tick.
+    var cancelled = false
     /// Increased on a selected row, whose accent background would hide colours.
     @Environment(\.backgroundProminence) private var prominence
 
@@ -177,7 +182,7 @@ struct Checkbox: View {
         Button {
             Task { await model.setCompleted(item, !item.isCompleted, on: surface) }
         } label: {
-            Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
+            Image(systemName: item.isCompleted ? (cancelled ? "xmark.circle.fill" : "checkmark.circle.fill") : "circle")
                 .font(.system(size: 17))
                 .foregroundStyle(prominence == .increased ? .white : color)
                 .frame(width: 24, height: 28)
@@ -185,6 +190,7 @@ struct Checkbox: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(item.isCompleted ? "Mark “\(item.title)” as not done" : "Complete “\(item.title)”")
+        .accessibilityValue(item.isCompleted ? (cancelled ? "Cancelled" : "Done") : "")
     }
 }
 

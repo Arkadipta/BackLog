@@ -69,7 +69,7 @@ private struct MenuBarContent: View {
                                 .padding(.horizontal, 14)
                                 .frame(height: Self.headerHeight, alignment: .bottomLeading)
                             ForEach(section.tasks, id: \.task.id) { summary in
-                                MenuBarTaskRow(item: summary.task, models: models) { open(summary.task) }
+                                MenuBarTaskRow(item: summary.task, status: summary.status, models: models) { open(summary.task) }
                                     .frame(height: Self.rowHeight)
                             }
                         }
@@ -176,6 +176,7 @@ private struct MenuBarContent: View {
 /// A Today task: tick it, or click it to open it in the main window.
 private struct MenuBarTaskRow: View {
     let item: TaskItem
+    let status: TaskStatus
     let models: ReadyModels
     let open: () -> Void
     @State private var hovering = false
@@ -194,6 +195,9 @@ private struct MenuBarTaskRow: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                    }
+                    if status.showsOnRow {
+                        StatusChip(status: status)
                     }
                     if showsDue {
                         DueChip(item: item, today: models.dateViews.currentDate)
@@ -228,8 +232,8 @@ private struct OfferBanner: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(offer.openCount == 1
-                ? "“\(offer.title)” is done. Complete its open sub-task too?"
-                : "“\(offer.title)” is done. Complete its \(offer.openCount) open sub-tasks too?")
+                ? "“\(offer.title)” is \(offer.closedWord). Complete its open sub-task too?"
+                : "“\(offer.title)” is \(offer.closedWord). Complete its \(offer.openCount) open sub-tasks too?")
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()

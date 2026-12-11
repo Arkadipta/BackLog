@@ -28,6 +28,14 @@ struct SettingsView: View {
             }
             .tabItem { Label("Contexts", systemImage: "at") }
             Group {
+                if let statuses = app.ready?.statuses {
+                    StatusesSettings(statuses: statuses)
+                } else {
+                    Text("Your tasks aren’t open.").foregroundStyle(.secondary).padding(40)
+                }
+            }
+            .tabItem { Label("Statuses", systemImage: "circle.lefthalf.filled") }
+            Group {
                 if let sync = app.ready?.sync {
                     SyncSettings(sync: sync)
                 } else {

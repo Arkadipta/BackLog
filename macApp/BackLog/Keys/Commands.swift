@@ -9,6 +9,8 @@ enum Command: Hashable {
     case complete, rename, addSubtask
     case indent, outdent
     case field(FieldKind)
+    /// S and Shift+S (2.10): the next or previous status of the task's list.
+    case status(forward: Bool)
     case moveUp, moveDown
     case delete
     case undo, redo
@@ -18,7 +20,7 @@ enum Command: Hashable {
     /// In the palette's order. The lists come separately.
     static let all: [Command] = [
         .newTask, .complete, .rename, .addSubtask, .field(.due), .field(.reminder), .field(.repeats),
-        .field(.priority), .field(.list), .field(.contexts), .indent, .outdent, .moveUp, .moveDown, .delete,
+        .field(.priority), .field(.list), .field(.contexts), .status(forward: true), .status(forward: false), .indent, .outdent, .moveUp, .moveDown, .delete,
         .undo, .redo, .newList, .search, .toggleInspector, .go(.today), .go(.planned), .go(.calendar),
     ]
 
@@ -33,6 +35,7 @@ enum Command: Hashable {
         case .indent: "⇥"
         case .outdent: "⇧⇥"
         case .field(let kind): String(kind.key).uppercased()
+        case .status(let forward): forward ? "S" : "⇧S"
         case .moveUp: "⌘↑"
         case .moveDown: "⌘↓"
         case .delete: "⌘⌫"
@@ -62,6 +65,7 @@ enum Command: Hashable {
         case .field(.priority): "exclamationmark"
         case .field(.list): "tray.and.arrow.up"
         case .field(.contexts): "at"
+        case .status(let forward): forward ? "arrow.forward.circle" : "arrow.backward.circle"
         case .moveUp: "arrow.up"
         case .moveDown: "arrow.down"
         case .delete: "trash"
@@ -164,6 +168,8 @@ extension ReadyModels {
             return context.currentTask != nil
         case .rename, .field:
             return selectedRow != nil
+        case .status(let forward):
+            return statusStep(from: selectedRow, forward: forward) != nil
         case .addSubtask:
             if case .task = selectedRow { return true } else { return false }
         case .indent:
@@ -200,6 +206,9 @@ extension ReadyModels {
         case .field(.priority): "Set Priority…"
         case .field(.list): "Move to List…"
         case .field(.contexts): "Edit Contexts…"
+        case .status(let forward):
+            (forward ? "Next Status" : "Previous Status")
+                + (statusStep(from: context.selectedRow, forward: forward).map { ": \($0.name)" } ?? "")
         case .moveUp: "Move Up"
         case .moveDown: "Move Down"
         case .delete: "Delete"
@@ -230,6 +239,7 @@ extension ReadyModels {
         case .indent: indent()
         case .outdent: outdent()
         case .field(let kind): edit(kind)
+        case .status(let forward): stepStatus(forward: forward)
         case .moveUp: moveSelected(by: -1)
         case .moveDown: moveSelected(by: 1)
         case .delete: deleteCurrent()
@@ -264,6 +274,38 @@ extension ReadyModels {
         guard let task = currentTask else { return }
         if !task.isCompleted { selectNeighbourWhenGone(task.id) }
         Task { await tasks.setCompleted(task, !task.isCompleted) }
+    }
+
+    /// The status S (or Shift+S) would set on the row's task: the next (or
+    /// previous) one its list uses, wrapping at either end. Nil for a
+    /// sub-task, and for a list that uses only TODO and DONE (D33).
+    func statusStep(from row: TaskRow?, forward: Bool) -> TaskStatus? {
+        guard case .task(let summary) = row, statuses.usesStatuses(summary.task.listId) else { return nil }
+        return StatusesModel.step(from: summary.status, in: statuses.set(ofList: summary.task.listId), forward: forward)
+    }
+
+    /// S and Shift+S. The task stays selected when it stays in view: in a
+    /// list, a closed step opens the Completed group and the task moves
+    /// there, so the next S goes on from it. Today, Planned and a context
+    /// show only open tasks, so there the selection moves on, as Space's does.
+    private func stepStatus(forward: Bool) {
+        guard let row = selectedRow, let item = row.item else { return }
+        guard case .task = row else {
+            return navigation.show(notice: "A sub-task has only its checkbox. Select its parent to set a status.")
+        }
+        guard let target = statusStep(from: row, forward: forward) else {
+            let name = lists.list(item.listId)?.name ?? "This list"
+            return navigation.show(notice: "“\(name)” uses only TODO and DONE. Choose more statuses in Edit List.")
+        }
+        if target.category.isClosed != item.isCompleted {
+            if isShowingList {
+                if target.category.isClosed { taskList.showsCompleted = true }
+                navigation.revealTaskId = item.id
+            } else if target.category.isClosed {
+                selectNeighbourWhenGone(item.id)
+            }
+        }
+        Task { await tasks.setStatus(item, to: target) }
     }
 
     /// Tab, in a list. Today and Planned have no "task above" to go under.
