@@ -208,6 +208,7 @@ private struct TaskListContainer<Content: View>: View {
         case "p": return run(.field(.priority))
         case "m": return run(.field(.list))
         case "c": return run(.field(.contexts))
+        case "s": return run(.status(forward: !press.modifiers.contains(.shift)))
         default: return .ignored
         }
     }

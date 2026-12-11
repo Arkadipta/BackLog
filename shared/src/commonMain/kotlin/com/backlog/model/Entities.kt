@@ -106,5 +106,8 @@ data class TaskStatus(
 
         /** DONE's fixed id: `uuidV5(NS_BACKLOG, "status:done")`. */
         val DONE_ID: String = com.backlog.sync.StatusIds.seed("done")
+
+        /** What a new list uses besides TODO and DONE (D33): ONGOING and CANCELLED, by their fixed ids. */
+        val NEW_LIST_IDS: List<String> get() = com.backlog.sync.StatusSeeds.NEW_LIST
     }
 }

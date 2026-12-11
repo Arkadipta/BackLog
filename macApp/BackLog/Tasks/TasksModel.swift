@@ -17,6 +17,14 @@ final class TasksModel {
         /// The completion's inverse. It goes to Undo once the offer is
         /// answered, joined with the sub-tasks' if they're completed too.
         let undo: UndoSet
+        /// The undo step's name: "Complete", or "Set Status" when a status
+        /// closed the task (2.10).
+        var undoName = "Complete"
+        /// Closed by a Cancelled status, so the question says "cancelled".
+        var cancelled = false
+
+        /// "done" or "cancelled", for the question.
+        var closedWord: String { cancelled ? "cancelled" : "done" }
     }
 
     /// The last write's failure, shown as an alert.
@@ -187,16 +195,37 @@ final class TasksModel {
     private func complete(_ task: TaskItem, on surface: Surface) async {
         await write("Complete") {
             let completion = try await self.repository.complete(taskId: task.id, includeSubtasks: false)
-            let open = completion.openSubtaskIds.count
-            guard open > 0 else { return completion.undo }
-            // Undo waits for the answer, so one step covers both writes.
-            let offer = SubtaskOffer(
-                taskId: task.id, surface: surface, title: task.title, openCount: open, undo: completion.undo
-            )
-            self.subtaskOffer = offer
-            self.unansweredOffer = offer
-            return .companion.EMPTY
+            return self.offerSubtasks(after: completion, of: task, on: surface)
         }
+    }
+
+    /// Sets the task's status (D33): the inspector's picker, and S and
+    /// Shift+S. A closed status completes the task, as ticking it does, and
+    /// asks about open sub-tasks the same way; an open one reopens it.
+    func setStatus(_ task: TaskItem, to status: TaskStatus, on surface: Surface = .main) async {
+        await write("Set Status") {
+            let completion = try await self.repository.setStatus(taskId: task.id, statusId: status.id)
+            return self.offerSubtasks(
+                after: completion, of: task, on: surface, undoName: "Set Status", cancelled: status.category == .cancelled
+            )
+        }
+    }
+
+    /// The completion's inverse, or, with open sub-tasks, an empty set and
+    /// the question: Undo waits for the answer, so one step covers both writes.
+    private func offerSubtasks(
+        after completion: Completion, of task: TaskItem, on surface: Surface,
+        undoName: String = "Complete", cancelled: Bool = false
+    ) -> UndoSet {
+        let open = completion.openSubtaskIds.count
+        guard open > 0 else { return completion.undo }
+        let offer = SubtaskOffer(
+            taskId: task.id, surface: surface, title: task.title, openCount: open, undo: completion.undo,
+            undoName: undoName, cancelled: cancelled
+        )
+        subtaskOffer = offer
+        unansweredOffer = offer
+        return .companion.EMPTY
     }
 
     private func uncomplete(_ task: TaskItem) async {
@@ -218,16 +247,16 @@ final class TasksModel {
     }
 
     private func completeSubtasks(of offer: SubtaskOffer, after completion: UndoSet) async {
-        let saved = await write("Complete") {
+        let saved = await write(offer.undoName) {
             try await self.repository.complete(taskId: offer.taskId, includeSubtasks: true).undo.then(earlier: completion)
         }
-        if !saved { undo?.register(completion, named: "Complete") }
+        if !saved { undo?.register(completion, named: offer.undoName) }
     }
 
     /// Leaves the sub-tasks open: Undo then undoes the completion alone.
     /// An offer that's already answered is left alone.
     func decline(_ offer: SubtaskOffer) {
-        undo?.register(answer(offer), named: "Complete")
+        undo?.register(answer(offer), named: offer.undoName)
     }
 
     /// The dialog went away, by Escape or a button. Declines once the

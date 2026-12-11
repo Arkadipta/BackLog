@@ -8,6 +8,9 @@ struct ListDraft: Equatable {
     var color: ListColor = .sky
     /// An SF Symbol name; nil is the default symbol.
     var icon: String?
+    /// The statuses the list uses besides TODO and DONE (D33). Nil leaves
+    /// them as they are, or for a new list the ones every new list gets.
+    var statusIds: Set<String>?
 
     var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     var isValid: Bool { !trimmedName.isEmpty }
@@ -43,16 +46,20 @@ final class ListsModel {
     /// The last write's failure, shown as an alert.
     var errorMessage: String?
 
+    /// Which statuses each list uses, for the editor. Without it, the
+    /// editor has no Statuses section and drafts' `statusIds` are ignored.
+    let statuses: StatusesModel?
     private let repository: ListRepository
     private let navigation: NavigationModel
     private let undo: UndoModel?
     private var observation: Task<Void, Never>?
 
     /// Without `undo`, writes can't be undone.
-    init(repository: ListRepository, navigation: NavigationModel, undo: UndoModel? = nil) {
+    init(repository: ListRepository, navigation: NavigationModel, undo: UndoModel? = nil, statuses: StatusesModel? = nil) {
         self.repository = repository
         self.navigation = navigation
         self.undo = undo
+        self.statuses = statuses
     }
 
     func start() {
@@ -89,7 +96,10 @@ final class ListsModel {
     /// A new list starts with the first colour no other list uses.
     var newDraft: ListDraft {
         let used = Set(lists.map(\.color))
-        return ListDraft(color: ListColor.allCases.first { !used.contains($0) } ?? .sky)
+        return ListDraft(
+            color: ListColor.allCases.first { !used.contains($0) } ?? .sky,
+            statusIds: statuses?.chosenIds(forList: nil)
+        )
     }
 
     // MARK: - Writes
@@ -102,8 +112,13 @@ final class ListsModel {
         await write("New List") {
             let created = try await self.repository.create(name: draft.trimmedName, color: draft.color, icon: draft.icon)
             id = created.id
+            var undo = created.undo
+            if let chosen = draft.statusIds, let statuses = self.statuses {
+                let given = Set(TaskStatus.companion.NEW_LIST_IDS)
+                undo = try await statuses.apply(listId: created.id, from: given, to: chosen).then(earlier: undo)
+            }
             if selecting { self.navigation.selection = .list(created.id) }
-            return created.undo
+            return undo
         }
         return id
     }
@@ -121,6 +136,11 @@ final class ListsModel {
             }
             if draft.icon != list.icon {
                 undo = try await self.repository.setIcon(listId: id, icon: draft.icon).then(earlier: undo)
+            }
+            // Taking a status off falls its tasks back; the editor has asked.
+            if let chosen = draft.statusIds, let statuses = self.statuses {
+                let current = statuses.chosenIds(forList: id)
+                undo = try await statuses.apply(listId: id, from: current, to: chosen).then(earlier: undo)
             }
             return undo
         }
