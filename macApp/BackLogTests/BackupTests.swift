@@ -36,10 +36,10 @@ struct BackupTests {
         for text in [
             "Call bank tomorrow 5pm !high ^30m", "Water plants every 3 days after done", "Pay rent\n - find cheque\n - post it",
         ] {
-            _ = try await data.tasks.createFromQuickAdd(result: QuickAddParser.shared.parse(text: text, ctx: context), fallbackListId: work)
+            _ = try await data.tasks.createFromQuickAdd(result: QuickAddParser.shared.parse(text: text, ctx: context), fallbackListId: work, fallbackDueDate: nil)
         }
         let done = try await data.tasks.createFromQuickAdd(
-            result: QuickAddParser.shared.parse(text: "Done already", ctx: context), fallbackListId: nil
+            result: QuickAddParser.shared.parse(text: "Done already", ctx: context), fallbackListId: nil, fallbackDueDate: nil
         ).id
         _ = try await data.tasks.complete(taskId: done, includeSubtasks: false)
         _ = try await data.tasks.setNotes(taskId: done, notesMd: "# Notes\n- [ ] a box")
@@ -90,7 +90,7 @@ struct MenuBarTests {
         let models = ReadyModels(data: data, settings: AppSettings(defaults: scratchDefaults()))
         let context = models.settings.quickAddContext(lists: [])
         let parent = try await data.tasks.createFromQuickAdd(
-            result: QuickAddParser.shared.parse(text: "Pay rent today\n - find cheque", ctx: context), fallbackListId: nil
+            result: QuickAddParser.shared.parse(text: "Pay rent today\n - find cheque", ctx: context), fallbackListId: nil, fallbackDueDate: nil
         ).id
         try await eventually { models.dateViews.todayCount == 1 }
         let item = try #require(models.dateViews.today.first?.tasks.first?.task)

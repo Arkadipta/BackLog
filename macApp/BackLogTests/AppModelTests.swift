@@ -56,7 +56,7 @@ struct DateViewsModelTests {
         let context = AppSettings(defaults: scratchDefaults()).quickAddContext(lists: [])
         for text in ["Pay rent today", "Call bank tomorrow", "Undated"] {
             let parsed = QuickAddParser.shared.parse(text: text, ctx: context)
-            _ = try await data.tasks.createFromQuickAdd(result: parsed, fallbackListId: nil)
+            _ = try await data.tasks.createFromQuickAdd(result: parsed, fallbackListId: nil, fallbackDueDate: nil)
         }
         try await eventually { model.todayCount == 1 && model.plannedCount == 2 }
         model.stop()
@@ -79,7 +79,7 @@ struct DateViewsModelTests {
         let tasks = TasksModel(repository: data.tasks)
         let inbox = try await data.tasks.createFromQuickAdd(
             result: QuickAddParser.shared.parse(text: "Undated", ctx: AppSettings(defaults: scratchDefaults()).quickAddContext(lists: [])),
-            fallbackListId: nil
+            fallbackListId: nil, fallbackDueDate: nil
         )
         let listId = try #require(try await first(data.tasks.detail(taskId: inbox.id))).task.listId
         for day: Int32 in [1, 2, 3, 4] {

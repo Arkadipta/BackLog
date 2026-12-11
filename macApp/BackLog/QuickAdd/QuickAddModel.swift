@@ -2,11 +2,12 @@ import BackLogCore
 import Foundation
 import Observation
 
-/// The quick-add panel's text and what it means (spec, Quick-add syntax; Mac
-/// app › Quick-add panel keys). The shared parser reads the text on every
-/// change. Its tokens become chips. Backspace on a chip turns it back into
-/// title text by adding its range to `literalRanges`, which move with later
-/// edits. AppKit stays out of here, in `QuickAddPanel`.
+/// A quick-add field's text and what it means (spec, Quick-add syntax; Mac
+/// app › Quick-add panel keys): the panel's, the menu bar's, and the task
+/// add fields' in the main window (2.8). The shared parser reads the text on
+/// every change. Its tokens become chips. Backspace on a chip turns it back
+/// into title text by adding its range to `literalRanges`, which move with
+/// later edits. AppKit stays out of here, in `QuickAddPanel`.
 @MainActor @Observable
 final class QuickAddModel {
     /// What Return does, by its modifier.
@@ -34,6 +35,20 @@ final class QuickAddModel {
         let listName: String
     }
 
+    /// What a field supplies when the text doesn't say (2.8). Typed tokens win.
+    struct Defaults: Equatable {
+        /// The list's own field files into it. Nil: Settings' default list.
+        var listId: String?
+        /// Today's and Planned's field: due today unless a date is typed.
+        var dueToday = false
+        /// N's field: just after `TasksModel.cursorAnchor`, when the task
+        /// goes to `listId`. A `+other` task goes to the end of the other list.
+        var atCursor = false
+
+        /// The panel and the menu bar: the default list, no date.
+        static let quickAdd = Defaults()
+    }
+
     /// The line under the chips.
     enum Status: Equatable {
         /// Option+Return saved this; the panel is ready for the next one.
@@ -46,6 +61,10 @@ final class QuickAddModel {
     private(set) var literalRanges: [TextSpan] = []
     private(set) var status: Status?
     private(set) var isSaving = false
+    /// Set by the field that's showing the model; see `Defaults`.
+    var defaults = Defaults.quickAdd {
+        didSet { if defaults != oldValue { status = nil } }
+    }
 
     /// Lists made from the "Create list" offer, by lowercased name. A save
     /// that comes before the list's Flow catches up still files the task there.
@@ -85,7 +104,7 @@ final class QuickAddModel {
     }
 
     /// The name `+name` gave when no list starts with it: the panel offers to
-    /// create it. Without the list, the task goes to the default list.
+    /// create it. Without the list, the task goes to `fallbackList`.
     var unknownListName: String? {
         guard let match = result.list, case .unknown(let unknown) = onEnum(of: match) else { return nil }
         return createdLists[unknown.name.lowercased()] == nil ? unknown.name : nil
@@ -98,6 +117,14 @@ final class QuickAddModel {
         guard let name = unknownListName else { return nil }
         guard name == name.lowercased() else { return name }
         return name.prefix(1).uppercased() + name.dropFirst()
+    }
+
+    /// Where a task goes when the text names no list, or an unknown one: the
+    /// field's own list, or the default list.
+    var fallbackList: TaskList? {
+        let all = lists.lists
+        if let id = defaults.listId, let list = all.first(where: { $0.id == id }) { return list }
+        return settings.defaultList(in: all)
     }
 
     // MARK: - Editing
@@ -153,6 +180,12 @@ final class QuickAddModel {
         keptUntil = text.isEmpty ? nil : now().addingTimeInterval(Self.keepTextFor)
     }
 
+    /// An add field closed, or opened for somewhere else: its text goes.
+    func reset() {
+        clear()
+        status = nil
+    }
+
     private func clear() {
         text = ""
         literalRanges = []
@@ -175,6 +208,14 @@ final class QuickAddModel {
         }
     }
 
+    /// Return in a task add field (2.8): saves, and the field stays open for
+    /// the next. A task filed into another list says where it went, since it
+    /// won't show here.
+    func addFromRow() async {
+        guard let saved = await save(), let own = defaults.listId, saved.listId != own else { return }
+        status = .added(title: saved.title, listName: saved.listName)
+    }
+
     /// Saves the task and clears the field. Returns nil when nothing was
     /// saved; `status` then says why.
     func save() async -> Saved? {
@@ -190,10 +231,16 @@ final class QuickAddModel {
             status = .problem("There’s no list to save to.")
             return nil
         }
+        // N's anchor counts only for a task that stays in the field's list.
+        let atCursor = defaults.atCursor && list.id == defaults.listId
+        // The system clock's today, as the parser and the chips read it.
+        let dueDate = defaults.dueToday ? PickerDates.localDate(.now) : nil
         isSaving = true
         defer { isSaving = false }
         do {
-            let id = try await tasks.createFromQuickAdd(result, fallbackListId: list.id)
+            let id = try await tasks.createFromQuickAdd(
+                result, fallbackListId: list.id, fallbackDueDate: dueDate, atCursor: atCursor
+            )
             // Typing that landed during the save stays.
             if text == typed { clear() }
             status = nil
@@ -205,7 +252,7 @@ final class QuickAddModel {
     }
 
     /// Where the task goes: the list `+name` found, a list just made from the
-    /// offer, or the default list (an unknown name too, as the widget does).
+    /// offer, or the fallback list (an unknown name too, as the widget does).
     private func targetList(for result: ParseResult) -> (id: String, name: String)? {
         let all = lists.lists
         if let match = result.list {
@@ -216,7 +263,7 @@ final class QuickAddModel {
                 if let created = createdLists[unknown.name.lowercased()] { return created }
             }
         }
-        return settings.defaultList(in: all).map { ($0.id, $0.name) }
+        return fallbackList.map { ($0.id, $0.name) }
     }
 
     /// The "Create list" offer: makes the list `+name` named, with the next

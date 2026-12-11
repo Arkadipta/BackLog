@@ -33,26 +33,28 @@ struct QuickAddView: View {
     }
 }
 
-/// The field, its chips and the status line: the panel's, and the menu bar
-/// window's at a smaller size.
+/// The field, its chips and the status line: the panel's, the menu bar
+/// window's at a smaller size, and the task add fields' in a list (2.8).
 struct QuickAddEditor: View {
     let model: QuickAddModel
     let metrics: QuickAddField.Metrics
+    /// The hint in the empty field.
+    var prompt = "Call bank tomorrow 5pm !high +finance"
     let onKey: (QuickAddKey) -> Void
+    /// A row's field lost the keyboard.
+    var onBlur: () -> Void = {}
     @State private var fieldHeight: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let chips = model.chips
         let size = metrics.font.pointSize
-        let iconWidth = (size * 1.5).rounded()
-        VStack(alignment: .leading, spacing: (size * 0.6).rounded()) {
+        let iconWidth = metrics.inRow ? AddField.iconWidth + AddField.spacing : (size * 1.5).rounded()
+        VStack(alignment: .leading, spacing: metrics.inRow ? 6 : (size * 0.6).rounded()) {
             // The field has no baseline SwiftUI can see, so both align at the
             // top, the icon centred on the first line.
             HStack(alignment: .top, spacing: 0) {
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: metrics.font.pointSize))
-                    .foregroundStyle(.tint)
+                icon
                     .frame(width: iconWidth, height: metrics.lineHeight, alignment: .leading)
                     .accessibilityHidden(true)
                 QuickAddField(
@@ -62,12 +64,13 @@ struct QuickAddEditor: View {
                     height: Binding(get: { fieldHeight ?? metrics.lineHeight }, set: { fieldHeight = $0 }),
                     onChange: { text, edit in model.update(text: text, edit: edit) },
                     onKey: onKey,
-                    onBackspace: { model.revertChip(endingAt: $0) }
+                    onBackspace: { model.revertChip(endingAt: $0) },
+                    onBlur: onBlur
                 )
                 .frame(height: fieldHeight ?? metrics.lineHeight)
                 .overlay(alignment: .topLeading) {
                     if model.text.isEmpty {
-                        Text("Call bank tomorrow 5pm !high +finance")
+                        Text(prompt)
                             .font(.system(size: metrics.font.pointSize))
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
@@ -79,7 +82,7 @@ struct QuickAddEditor: View {
             if !chips.isEmpty {
                 FlowLayout(spacing: 6) {
                     ForEach(chips) { chip in
-                        ChipView(chip: chip)
+                        ChipView(chip: chip, small: metrics.inRow)
                             .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
                     }
                 }
@@ -87,7 +90,19 @@ struct QuickAddEditor: View {
                 .animation(chipAnimation, value: chips.map(\.id))
             }
             StatusLine(model: model, onKey: onKey)
+                .font(metrics.inRow ? .caption : .callout)
                 .padding(.leading, iconWidth)
+        }
+    }
+
+    /// The panel's filled plus, or a row's plain one under the checkboxes.
+    @ViewBuilder private var icon: some View {
+        if metrics.inRow {
+            AddField.icon.frame(width: AddField.iconWidth, alignment: .center)
+        } else {
+            Image(systemName: "plus.circle.fill")
+                .font(.system(size: metrics.font.pointSize))
+                .foregroundStyle(.tint)
         }
     }
 
@@ -99,14 +114,16 @@ struct QuickAddEditor: View {
 
 private struct ChipView: View {
     let chip: QuickAddChip
+    /// In a list's add field, at the rows' due-chip size.
+    var small = false
 
     var body: some View {
         Label(chip.label, systemImage: chip.symbol)
-            .font(.callout)
+            .font(small ? .caption : .callout)
             .monospacedDigit()
             .lineLimit(1)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .padding(.horizontal, small ? 7 : 8)
+            .padding(.vertical, small ? 2 : 3)
             .foregroundStyle(chip.tint.color)
             .background(chip.tint.color.opacity(0.14), in: .capsule)
     }
@@ -124,17 +141,14 @@ private struct StatusLine: View {
                 HStack(spacing: 8) { offer(name); create(proposed) }
                 VStack(alignment: .leading, spacing: 6) { offer(name); create(proposed) }
             }
-            .font(.callout)
         } else if let status = model.status {
             switch status {
             case .added(let title, let listName):
                 Label("Added “\(title)” to \(listName)", systemImage: "checkmark.circle.fill")
-                    .font(.callout)
                     .foregroundStyle(.green)
                     .lineLimit(2)
             case .problem(let message):
                 Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -142,9 +156,15 @@ private struct StatusLine: View {
     }
 
     private func offer(_ name: String) -> some View {
-        Text("No list starts with “\(name)”, so this goes to your default list.")
+        Text("No list starts with “\(name)”, so this goes to \(destination).")
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The field's own list by name; the panel's is Settings' choice.
+    private var destination: String {
+        guard model.defaults.listId != nil, let list = model.fallbackList else { return "your default list" }
+        return "“\(list.name)”"
     }
 
     private func create(_ proposed: String) -> some View {

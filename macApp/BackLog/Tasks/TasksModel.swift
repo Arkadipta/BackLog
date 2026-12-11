@@ -28,7 +28,12 @@ final class TasksModel {
     /// The task or sub-task whose title is a text field.
     var renamingId: String?
     /// Where the inline add field is open.
-    var adding: AddTarget?
+    var adding: AddTarget? {
+        didSet { if adding != oldValue { addingChanged?() } }
+    }
+    /// Another add field opened, or none: `ReadyModels` clears the task add
+    /// fields' text, which belongs to the field it was typed in.
+    @ObservationIgnored var addingChanged: (() -> Void)?
     /// With `adding == .cursor`, the task the next new one goes after. Each
     /// new task becomes the next one's anchor, so they stay in typing order.
     private(set) var cursorAnchor: String?
@@ -109,12 +114,10 @@ final class TasksModel {
 
     // MARK: - Writes
 
-    /// Adds the task at the end of the list, or just after `anchorId`. A
-    /// blank title adds nothing. Returns the new task's id.
+    /// Adds the task at the end of the list. A blank title adds nothing.
+    /// Returns the new task's id. The add fields use `createFromQuickAdd`.
     @discardableResult
-    func create(
-        title: String, listId: String, dueDate: Kotlinx_datetimeLocalDate? = nil, after anchorId: String? = nil
-    ) async -> String? {
+    func create(title: String, listId: String, dueDate: Kotlinx_datetimeLocalDate? = nil) async -> String? {
         let title = title.trimmed
         guard !title.isEmpty else { return nil }
         let draft = TaskDraft(
@@ -125,26 +128,33 @@ final class TasksModel {
         await write("New Task") {
             let created = try await self.repository.create(listId: listId, draft: draft)
             id = created.id
-            guard let anchorId else { return created.undo }
-            // The anchor may have gone since N; then the task stays at the end.
-            let placed = try? await self.repository.reorder(taskId: created.id, afterTaskId: anchorId)
-            return placed.map { $0.then(earlier: created.undo) } ?? created.undo
+            return created.undo
         }
         return id
     }
 
-    /// The cursor's add field: adds after the anchor, which the new task then becomes.
-    func createAtCursor(title: String, listId: String) async {
-        guard let id = await create(title: title, listId: listId, after: cursorAnchor) else { return }
-        cursorAnchor = id
-    }
-
     /// Creates the task a quick-add describes, with its sub-tasks, as one
     /// "New Task" step. Unlike the other writes, a failure is thrown rather
-    /// than shown in the main window, because the panel shows it.
-    func createFromQuickAdd(_ result: ParseResult, fallbackListId: String?) async throws -> String {
-        let created = try await repository.createFromQuickAdd(result: result, fallbackListId: fallbackListId)
-        undo?.register(created.undo, named: "New Task")
+    /// than shown in the main window, because the field shows it.
+    ///
+    /// With `atCursor`, the task goes just after `cursorAnchor` and becomes
+    /// the next anchor, as `createAtCursor` does (N's field, 2.8).
+    func createFromQuickAdd(
+        _ result: ParseResult, fallbackListId: String?, fallbackDueDate: Kotlinx_datetimeLocalDate? = nil,
+        atCursor: Bool = false
+    ) async throws -> String {
+        let created = try await repository.createFromQuickAdd(
+            result: result, fallbackListId: fallbackListId, fallbackDueDate: fallbackDueDate
+        )
+        var inverse = created.undo
+        if atCursor, let anchorId = cursorAnchor {
+            // The anchor may have gone since N; then the task stays at the end.
+            if let placed = try? await repository.reorder(taskId: created.id, afterTaskId: anchorId) {
+                inverse = placed.then(earlier: created.undo)
+            }
+        }
+        if atCursor { cursorAnchor = created.id }
+        undo?.register(inverse, named: "New Task")
         return created.id
     }
 

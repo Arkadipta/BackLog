@@ -19,9 +19,7 @@ struct TaskListView: View {
             .onMove { source, destination in
                 Task { await model.move(in: openRows, from: source, to: destination) }
             }
-            AddTaskRow(prompt: "Add a task", models: models) { title in
-                await models.tasks.create(title: title, listId: list.id)
-            }
+            AddTaskRow(prompt: "Add a task", defaults: .init(listId: list.id), models: models)
             if isCurrent, let completed = model.contents?.completed, !completed.isEmpty {
                 CompletedHeader(count: completed.count, model: model)
                 ForEach(completedRows) { row in
@@ -60,7 +58,7 @@ struct DateTasksView: View {
                     }
                 }
             }
-            AddTaskRow(prompt: "Add a task due today", models: models, add: addDueToday)
+            AddTaskRow(prompt: "Add a task due today", defaults: .init(dueToday: true), models: models)
         }
         .overlay {
             if sections.isEmpty {
@@ -79,12 +77,6 @@ struct DateTasksView: View {
     private var subtitle: String {
         guard kind == .today, let date = models.dateViews.currentDate else { return "" }
         return date.utc.formatted(Date.FormatStyle(timeZone: .gmt).weekday(.wide).day().month(.wide))
-    }
-
-    private func addDueToday(_ title: String) async {
-        guard let date = models.dateViews.currentDate,
-              let list = models.settings.defaultList(in: models.lists.lists) else { return }
-        await models.tasks.create(title: title, listId: list.id, dueDate: date)
     }
 }
 
@@ -214,14 +206,14 @@ private struct TaskListContainer<Content: View>: View {
     }
 }
 
-/// The inline add button at the end of a list.
+/// The inline add field at the end of a list, or of Today or Planned.
 private struct AddTaskRow: View {
     let prompt: String
+    let defaults: QuickAddModel.Defaults
     let models: ReadyModels
-    let add: (String) async -> Void
 
     var body: some View {
-        AddField(prompt: prompt, target: .task, model: models.tasks, add: add)
+        TaskAddField(prompt: prompt, target: .task, defaults: defaults, models: models)
             // Under the rows' checkboxes: their padding, triangle and space.
             .padding(.leading, 28)
             .rowHeight()

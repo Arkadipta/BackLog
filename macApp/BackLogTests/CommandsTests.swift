@@ -60,8 +60,12 @@ struct CommandsTests {
         models.perform(.newTask)
         #expect(models.tasks.adding == .cursor)
         #expect(titles == ["A", "+", "B"], "the field opens under A")
-        await models.tasks.createAtCursor(title: "A1", listId: work)
-        await models.tasks.createAtCursor(title: "A2", listId: work)
+        let field = models.addField
+        field.defaults = .init(listId: work, atCursor: true)
+        for title in ["A1", "A2"] {
+            field.update(text: title)
+            await field.addFromRow()
+        }
         try await eventually { titles == ["A", "A1", "A2", "+", "B"] }
         #expect(manager.undoActionName == "New Task")
         manager.undo()

@@ -16,8 +16,11 @@ enum QuickAddKey: Equatable {
     private static let enterKey: UInt16 = 76
     private static let escapeKey: UInt16 = 53
 
-    /// Nil for a key the text view handles itself.
-    static func action(keyCode: UInt16, modifiers: NSEvent.ModifierFlags, characters: String?) -> QuickAddKey? {
+    /// Nil for a key the text view handles itself. In a task add field
+    /// (`inRow`), Cmd+W closes the window, as it does everywhere else in it.
+    static func action(
+        keyCode: UInt16, modifiers: NSEvent.ModifierFlags, characters: String?, inRow: Bool = false
+    ) -> QuickAddKey? {
         let modifiers = modifiers.intersection([.shift, .control, .option, .command])
         switch keyCode {
         case returnKey, enterKey:
@@ -30,7 +33,7 @@ enum QuickAddKey: Equatable {
         default:
             guard modifiers == .command else { return nil }
             switch characters?.lowercased() {
-            case "w": return .cancel
+            case "w": return inRow ? nil : .cancel
             case "l": return .createList
             default: return nil
             }
@@ -38,26 +41,34 @@ enum QuickAddKey: Equatable {
     }
 }
 
-/// The multi-line field, with each recognised token coloured in place.
-/// SwiftUI's `TextField` can't colour a range or see Backspace at a
-/// particular spot, so this wraps an `NSTextView`.
+/// The field, with each recognised token coloured in place. SwiftUI's
+/// `TextField` can't colour a range or see Backspace at a particular spot,
+/// so this wraps an `NSTextView`. The panel's and the menu bar's take several
+/// lines; a task add field's (`Metrics.row`) takes one, which wraps.
 struct QuickAddField: NSViewRepresentable {
     /// The type size, and how far the field grows before it scrolls.
     struct Metrics {
         let font: NSFont
         let lineHeight: CGFloat
         let maxLines: CGFloat
+        /// A task add field in a list (2.8): one line of text, no Shift+Return
+        /// lines, and the window's own Cmd+W.
+        let inRow: Bool
 
-        @MainActor init(size: CGFloat, maxLines: CGFloat) {
+        @MainActor init(size: CGFloat, maxLines: CGFloat, inRow: Bool = false) {
             font = .systemFont(ofSize: size)
             lineHeight = NSLayoutManager().defaultLineHeight(for: font).rounded(.up)
             self.maxLines = maxLines
+            self.inRow = inRow
         }
 
         /// The quick-add panel's.
         @MainActor static let panel = Metrics(size: 20, maxLines: 8)
         /// The menu bar window's.
         @MainActor static let menuBar = Metrics(size: 15, maxLines: 5)
+        /// The task add fields', at the rows' size. Long text wraps up to five
+        /// lines, then scrolls, so the caret stays in view (dogfood.md item 5).
+        @MainActor static let row = Metrics(size: NSFont.systemFontSize, maxLines: 5, inRow: true)
     }
 
     var metrics: Metrics = .panel
@@ -69,6 +80,8 @@ struct QuickAddField: NSViewRepresentable {
     let onKey: (QuickAddKey) -> Void
     /// Backspace at this UTF-16 offset; true if a chip took it.
     let onBackspace: (Int) -> Bool
+    /// The field lost the keyboard to another view in its window.
+    var onBlur: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -108,6 +121,7 @@ struct QuickAddField: NSViewRepresentable {
         textView.autoresizingMask = [.width]
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        textView.inRow = metrics.inRow
         textView.setAccessibilityLabel("New task")
         textView.string = text
 
@@ -145,6 +159,12 @@ struct QuickAddField: NSViewRepresentable {
         init(_ field: QuickAddField) { self.field = field }
 
         func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
+            // One line in a row: a pasted line break becomes a space.
+            if field.metrics.inRow, let replacementString, replacementString.contains(where: \.isNewline) {
+                let flat = replacementString.split(whereSeparator: \.isNewline).joined(separator: " ")
+                textView.insertText(flat, replacementRange: range)
+                return false
+            }
             pendingEdit = (
                 TextSpan(start: Int32(range.location), end: Int32(NSMaxRange(range))),
                 (replacementString as NSString?)?.length ?? 0
@@ -162,6 +182,8 @@ struct QuickAddField: NSViewRepresentable {
         func key(_ key: QuickAddKey) { field.onKey(key) }
 
         func backspace(at offset: Int) -> Bool { field.onBackspace(offset) }
+
+        func blurred() { field.onBlur() }
 
         /// Colours each chip's text in the chip's colour.
         func paint() {
@@ -214,6 +236,8 @@ struct QuickAddField: NSViewRepresentable {
 /// while an input method is composing, when they're the input method's.
 final class QuickAddTextView: NSTextView {
     weak var coordinator: QuickAddField.Coordinator?
+    /// See `QuickAddField.Metrics.inRow`.
+    var inRow = false
 
     override func keyDown(with event: NSEvent) {
         if handle(event) { return }
@@ -229,10 +253,11 @@ final class QuickAddTextView: NSTextView {
     private func handle(_ event: NSEvent) -> Bool {
         guard !hasMarkedText(), let coordinator,
               let key = QuickAddKey.action(
-                  keyCode: event.keyCode, modifiers: event.modifierFlags, characters: event.charactersIgnoringModifiers
+                  keyCode: event.keyCode, modifiers: event.modifierFlags, characters: event.charactersIgnoringModifiers,
+                  inRow: inRow
               )
         else { return false }
-        if key == .newLine {
+        if key == .newLine, !inRow {
             insertNewline(nil)
         } else {
             coordinator.key(key)
@@ -248,8 +273,20 @@ final class QuickAddTextView: NSTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        window?.initialFirstResponder = self
-        window?.makeFirstResponder(self)
+        guard let window else { return }
+        // A row's field is one of many views in the main window; it takes
+        // the keyboard as it opens, but it isn't the window's first stop.
+        if !inRow { window.initialFirstResponder = self }
+        window.makeFirstResponder(self)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned, inRow {
+            // After the change of responder, so the handler sees where the keyboard went.
+            DispatchQueue.main.async { [weak self] in self?.coordinator?.blurred() }
+        }
+        return resigned
     }
 }
 
