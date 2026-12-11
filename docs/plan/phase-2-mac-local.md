@@ -590,7 +590,41 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac. Write d
 - Removing a status used by a closed task leaves that task closed.
 - The installed copy is updated.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | Item | File |
+  | --- | --- |
+  | `StatusesModel`: `statuses`, `sets` (every live list's set), `groups` (by category), `step(from:in:forward:)`, Settings' writes (`create`, `rename`, `move(in:from:to:)`, `move(_:by:)`, `requestDeletion` with `pendingDeletion`, `delete`), the editor's `chosenIds(forList:)`, `fallbackCount` and `apply` | `macApp/BackLog/Statuses/StatusesModel.swift` |
+  | `StatusChip` (rows), `StatusLabel` (picker, Settings, editor), `StatusCategory.title`/`symbol`/`tint`/`explanation`, `TaskStatus.showsOnRow` | `macApp/BackLog/Statuses/StatusChip.swift` |
+  | `StatusesSettings` (Settings › Statuses) | `macApp/BackLog/Settings/StatusesSettings.swift` |
+  | `TasksModel.setStatus(_:to:on:)`, the sub-task offer's `undoName` and `cancelled` | `macApp/BackLog/Tasks/TasksModel.swift` |
+  | `Command.status(forward:)`, `statusStep(from:forward:)`, `stepStatus` | `macApp/BackLog/Keys/Commands.swift` |
+  | `StatusPicker` (inspector) | `macApp/BackLog/Inspector/InspectorView.swift` |
+  | `ListDraft.statusIds`, `ListsModel.statuses`; the editor's checklist and `PendingRemoval` | `macApp/BackLog/Lists/ListsModel.swift`, `ListEditor.swift` |
+  | `StatusRepository.listStatusSets()`, `TaskStatus.NEW_LIST_IDS` (shared, added here) | `shared/…/repo/StatusRepository.kt`, `model/Entities.kt` |
+
+- **Decisions.** D33's "Refined in 2.10 (Mac)" has them; the short version:
+  - A row's chip shows only for a status other than TODO and DONE, so a TODO + DONE list is unchanged. A Cancelled task's checkbox has a cross.
+  - **S / Shift+S** (recorded in the spec's key table): next or previous status of the task's list, wrapping. In a list the task stays selected and a closed step opens Completed; in Today, Planned and contexts a closed step moves the selection on, like Space. On a sub-task, or in a list with only TODO and DONE, a notice says why. Menu and palette: "Next Status: ONGOING".
+  - A new status goes at the end of its category (shared `create` changed; it was the end of the whole order). Settings groups by category and drags only within a group.
+- **Rows.** The chip sits before the sub-task count and the due chip, in the category's colour (Open and Cancelled grey, Active blue, Stalled orange, Done green), grey on a closed task, white on a selected row. It's capped at 120 pt with `CappedWidth` and has layout priority over the title: the first version used `frame(maxWidth:)`, which widened every chip to 120 pt and cut titles short; the screenshots showed it. The menu bar's Today rows show the chip too.
+- **Inspector.** "Status" sits between List and Priority while the task's `TaskDetail.statuses` has more than two; sub-tasks' is empty, so they have none. Picking goes through `TasksModel.setStatus`.
+- **Closing with open sub-tasks.** `setStatus` into a closed category asks the same question as ticking, worded "is cancelled" for a Cancelled status. One "Set Status" undo step covers both writes.
+- **Settings › Statuses.** A `List` (for `onMove`) with a section per category, each header with the category's symbol and a tooltip saying what it does. Each row: a drag handle, the editable name (Return or leaving saves, Escape reverts, blank reverts), and Delete, or a lock for TODO and DONE. The rows' menu has Move Up and Move Down. Below the list: a name field, a category picker, Add, and a footer that explains the chosen category, or shows the last error. Deleting asks with `tasksUsing`'s count. Undo goes to the main window's undo manager, as Contexts' does.
+- **List editor.** A two-column checklist of every live status; TODO and DONE are ticked and disabled. A new list starts with `NEW_LIST_IDS` (ONGOING and CANCELLED); `ListsModel.create` writes the difference after creating, so one "New List" step undoes all of it. Quick-add's Create list passes no `statusIds` and gets the default. Saving an existing list asks "Take ONGOING off “Work”?" with the count from `tasksUsingInList` when any of the list's tasks have a removed status, then writes everything as one "Edit List" step.
+- **Checking the UI.** A temporary hosted test (deleted before the commit) put `MainView`, `StatusesSettings` and `ListEditor` in windows, in dark and light mode, with a shell loop answering `screencapture -l<window> -o -x` requests, as in 2.9. Checked by eye: ONGOING, BLOCKED and CANCELLED chips beside the due chip and !!!; a cancelled task's cross; the inspector's picker on a list with statuses and none on Groceries (TODO + DONE), whose rows look as before; Today with chips on Work's tasks and none on Groceries'; S taking a task from ONGOING to BLOCKED; Settings' groups; the editor's checklist. Not checked: a real drag in Settings (covered by `move(in:from:to:)` tests), and the real S key in the running app (the key handler maps S and Shift+S to the commands the tests run).
+- **Evidence, 12 Dec 2026.**
+  - `xcodebuild … test`: 166 Swift Testing tests in 22 suites pass (13 new in `StatusesTests`). Debug and Release build with no Swift warnings.
+  - The Done-when items map to:
+    - S stepping TODO → ONGOING → DONE → CANCELLED → TODO, leaving and rejoining the open group, each step undone: `sStepsThroughTheDefaultSetAndEachStepIsUndone`;
+    - cancelling a recurring task: `cancellingARecurringTaskCreatesItsNextInstance` (and undo takes the next instance away);
+    - a TODO + DONE list unchanged: `aTodoAndDoneListShowsNoStatusUI` (no chips open or completed, no picker, S not offered in menu or palette and writes nothing, the same rows in Today), plus the screenshots;
+    - removing a status used by a closed task: `takingAStatusOffAListAsksWithACountAndClosedTasksStayClosed` and `deletingAStatusInSettingsAsksWithACountAndClosedTasksStayClosed`;
+    - undo of every status change: those tests and `closingATaskWithOpenSubtasksAsksAndOneUndoCoversBoth`, `settingsAddsToTheEndOfACategoryRenamesAndReordersWithinIt`, `aNewListsEditorStartsWithTheDefaultSetAndSavesAnotherInOneStep`;
+    - the keys: `sAndShiftSClashWithNoOtherKey`, `steppingWrapsAtEitherEnd`.
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :shared:verifySqlDelightMigration :androidApp:assembleDebug`: 428 tests on jvm and the Android host, 430 on macosArm64, 0 failures. New: `aNewStatusGoesAtTheEndOfItsCategoryAndKeepsIt` (replacing `aNewStatusGoesLastAndKeepsItsCategory`), `everyLiveListsSetIsOneFlow`, `todayShowsAStatusSetAfterTheTaskWasShown`. No schema change; `Status.sq` gained the `liveListIds` query.
+  - The Release build was `ditto`ed over `/Applications/BackLog.app` and reopened; its binary matches the tested build and `codesign --verify` passes.
 
 ---
 

@@ -321,6 +321,13 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - Unchecking an open task does nothing, whatever its status.
 - The model is `TaskStatus`, because `Status` is the generated row class for the `status` table, which Swift would find first (as with `Context`).
 
+*Refined in 2.10 (Mac):*
+- **Row chips.** A row shows a chip only for a status other than TODO and DONE; the checkbox already says those. So a TODO + DONE list looks as it did, and in a list with statuses an untouched task has no chip. A task closed by a Cancelled status shows a cross in its checkbox, not a tick.
+- **S and Shift+S** step to the next or previous status of the task's list, in its order, wrapping at either end. Neither key was taken in Main window keys, and S is the first letter. On a sub-task, or in a list that uses only TODO and DONE, they only say why. The Task menu and the palette have them as "Next Status: X" and "Previous Status: X".
+- **Selection.** In a list, the task stays selected: a closed step opens the Completed group and the task moves there, so the next S goes on from it. Today, Planned and context views show only open tasks, so there a closed step moves the selection on, as Space does.
+- **Order.** A new status goes at the end of its category: just after the last live status of the same or an earlier category (`StatusRepository.create`). Settings shows statuses grouped by category and reorders only within a group, so the global order, which S follows, stays grouped.
+- **Confirmations.** Deleting a status always asks, with the number of tasks that fall back. Taking statuses off a list asks when the editor is saved, and only if some of the list's tasks have them.
+
 **D34. Export of the new tables.** The D20 format stays at version 1. `context`, `task_context`, `task_field`, `status` and `list_status` appear under `tables` like `list` and `task`, with per-field HLCs. So import stays merge-safe, and older readers skip what they don't know. There's no separate export with tasks nested inside contexts.
 
 **D35. Dock icon.** Settings › General gets "Show in Dock: Always / While a window is open". The default is Always, which is how the app behaves now.

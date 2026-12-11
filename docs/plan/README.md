@@ -86,7 +86,7 @@ Gate (spec): `commonTest` is green, including 100+ parser cases, recurrence case
 | 2.7 | Trial fixes: quick-add underline, inspector animation, add fields, toolbar highlight | 2.6 | done |
 | 2.8 | Quick-add parsing in the add fields | 2.7, 1.11 | done |
 | 2.9 | Contexts and fields on the Mac, and a rotating quick-add hint | 1.10, 1.11, 2.8 | done |
-| 2.10 | Task statuses on the Mac | 1.12, 2.9 | todo |
+| 2.10 | Task statuses on the Mac | 1.12, 2.9 | done |
 | 2.11 | Recurring marker, title-bar icons, Dock setting | 2.9 | todo |
 | 2.12 | Menu bar: switch views, expand sub-tasks | 2.9 | todo |
 
