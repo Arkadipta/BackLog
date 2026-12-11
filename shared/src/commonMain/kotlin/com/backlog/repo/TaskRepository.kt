@@ -155,11 +155,19 @@ class TaskRepository internal constructor(private val store: Store) {
      *
      * An [QuickAddReminder.At] reminder is read in the device's current zone.
      *
+     * [fallbackDueDate] is the due date when the text gives none: the Mac's
+     * Today and Planned add fields pass today (2.8). A typed date, time or
+     * repeat wins, since each of those sets [ParseResult.dueDate].
+     *
      * @throws IllegalArgumentException if the title is empty (the text held
      *   only tokens), or [fallbackListId] isn't a live list.
      */
     @Throws(Exception::class)
-    suspend fun createFromQuickAdd(result: ParseResult, fallbackListId: String? = null): Created = store.write {
+    suspend fun createFromQuickAdd(
+        result: ParseResult,
+        fallbackListId: String? = null,
+        fallbackDueDate: LocalDate? = null,
+    ): Created = store.write {
         val title = cleanTitle(result.title)
         if (fallbackListId != null) liveList(fallbackListId)
         val listId = (result.list as? ListMatch.Found)?.let { listNamed(it.name) } ?: fallbackListId ?: Seeds.INBOX_ID
@@ -171,7 +179,7 @@ class TaskRepository internal constructor(private val store: Store) {
         val draft = TaskDraft(
             title = title,
             priority = result.priority,
-            dueDate = result.dueDate,
+            dueDate = result.dueDate ?: fallbackDueDate,
             dueTime = result.dueTime,
             reminder = reminder,
             rrule = result.repeat?.toRRule(),

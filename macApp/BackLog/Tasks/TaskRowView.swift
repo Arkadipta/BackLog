@@ -21,10 +21,10 @@ struct TaskRowView: View {
             .rowHeight()
         case .addTask:
             // N's field, just below the selected task, lined up with the checkboxes.
-            AddField(prompt: "Add a task", target: .cursor, model: models.tasks) { title in
-                guard let listId = models.taskList.contents?.list.id else { return }
-                await models.tasks.createAtCursor(title: title, listId: listId)
-            }
+            TaskAddField(
+                prompt: "Add a task", target: .cursor,
+                defaults: .init(listId: models.taskList.contents?.list.id, atCursor: true), models: models
+            )
             .padding(.leading, 28)
             .rowHeight()
         }
@@ -263,8 +263,18 @@ struct PriorityMark: View {
 }
 
 /// A button that turns into a text field. Return adds and stays open for the
-/// next one; Escape, or leaving it empty, closes it.
+/// next one; Escape, or leaving it empty, closes it. Sub-tasks use it as it
+/// is, in plain text (2.8); tasks use `TaskAddField`, which reads quick-add.
 struct AddField: View {
+    /// The plus, in the checkboxes' column, and the gap after it.
+    static let iconWidth: CGFloat = 24
+    static let spacing: CGFloat = 8
+    static var icon: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.secondary)
+    }
+
     let prompt: String
     let target: TasksModel.AddTarget
     let model: TasksModel
@@ -273,7 +283,7 @@ struct AddField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Self.spacing) {
             if model.adding == target {
                 icon
                 // The prompt is the placeholder, never a label: inside the
@@ -292,25 +302,13 @@ struct AddField: View {
                         if !isFocused, title.trimmed.isEmpty { close() }
                     }
             } else {
-                Button { model.adding = target } label: {
-                    HStack(spacing: 8) {
-                        icon
-                        Text(prompt)
-                        Spacer(minLength: 0)
-                    }
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                AddButton(prompt: prompt) { model.adding = target }
             }
         }
     }
 
     private var icon: some View {
-        Image(systemName: "plus")
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(.secondary)
-            .frame(width: 24, height: 28)
+        Self.icon.frame(width: Self.iconWidth, height: 28)
     }
 
     private func submit() {
@@ -325,6 +323,70 @@ struct AddField: View {
     private func close() {
         title = ""
         if model.adding == target { model.adding = nil }
+    }
+}
+
+/// A closed add field: the plus and the prompt.
+private struct AddButton: View {
+    let prompt: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: AddField.spacing) {
+                AddField.icon.frame(width: AddField.iconWidth, height: 28)
+                Text(prompt)
+                Spacer(minLength: 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// A task add field: the end-of-list field, N's field, and Today's and
+/// Planned's (2.8). Open, it's the quick-add editor on one line, with chips,
+/// warnings and Create list ⌘L. `defaults` say what the text needn't. One
+/// model serves every such field, since only one is open at a time.
+struct TaskAddField: View {
+    let prompt: String
+    let target: TasksModel.AddTarget
+    let defaults: QuickAddModel.Defaults
+    let models: ReadyModels
+
+    var body: some View {
+        let model = models.addField
+        if models.tasks.adding == target {
+            QuickAddEditor(model: model, metrics: .row, prompt: prompt, onKey: handle, onBlur: blurred)
+                .onChange(of: defaults, initial: true) { model.defaults = defaults }
+        } else {
+            AddButton(prompt: prompt) { models.tasks.adding = target }
+        }
+    }
+
+    private func handle(_ key: QuickAddKey) {
+        let model = models.addField
+        switch key {
+        case .cancel: close()
+        // One line: Shift+Return has nothing to start.
+        case .newLine: break
+        case .createList: Task { await model.createList() }
+        // Every Return adds and stays open for the next task, as before 2.8.
+        case .submit:
+            if model.text.trimmed.isEmpty { return close() }
+            Task { await model.addFromRow() }
+        }
+    }
+
+    /// Clicking away keeps typed text, which nobody said to add; an empty field closes.
+    private func blurred() {
+        guard models.tasks.adding == target, models.addField.text.trimmed.isEmpty else { return }
+        close()
+    }
+
+    private func close() {
+        if models.tasks.adding == target { models.tasks.adding = nil }
     }
 }
 

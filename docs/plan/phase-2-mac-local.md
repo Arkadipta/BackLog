@@ -470,7 +470,41 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac. Write d
 - 2.7's long-text check still passes in each field.
 - The installed copy is updated.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | Item | Location |
+  | --- | --- |
+  | `TaskAddField`: the end-of-list field, N's field, and Today's and Planned's. Closed, it's the plus and the prompt (`AddButton`); open, it's `QuickAddEditor` on one line | `macApp/BackLog/Tasks/TaskRowView.swift` |
+  | `QuickAddModel.Defaults` (`listId`, `dueToday`, `atCursor`), `fallbackList`, `addFromRow()`, `reset()` | `macApp/BackLog/QuickAdd/QuickAddModel.swift` |
+  | `QuickAddField.Metrics.row` (`inRow`): one line that wraps, no Shift+Return, the window's own Cmd+W, `onBlur` | `macApp/BackLog/QuickAdd/QuickAddField.swift` |
+  | `ReadyModels.addField`: one model for every task add field, cleared by `TasksModel.addingChanged` | `macApp/BackLog/App/AppModel.swift` |
+  | `TasksModel.createFromQuickAdd(_:fallbackListId:fallbackDueDate:atCursor:)` | `macApp/BackLog/Tasks/TasksModel.swift` |
+  | `TaskRepository.createFromQuickAdd(result, fallbackListId, fallbackDueDate)` | `shared/…/repo/TaskRepository.kt` |
+
+- **Defaults.** A list's field passes its list as the fallback list, so a typed `+other` wins, and an unknown `+name` goes to this list. Today's and Planned's field passes no list (Settings' default list) and today as `fallbackDueDate`. That date applies only when the parse has no `dueDate`. A typed date, a time alone and a repeat alone all set one, so each of them wins. "Today" is the system clock's, as the parser and the chips read it. N's field adds after `cursorAnchor` and moves the anchor, in one "New Task" undo step, only when the task stays in the field's list. A `+other` task goes to the end of the other list, and the anchor stays.
+- **Where a `+other` task went.** After a save into another list, a list's field says "Added “…” to Home", because the task doesn't show in this list. Typing clears the message. Today's and Planned's field says nothing, since its rows show their list.
+- **The unknown-list offer** names where the task will go: "so this goes to “Work”" in a list's field, and "your default list" in Today's, Planned's, the panel's and the menu bar's.
+- **Keys in a row.** Return of any kind adds and keeps the field open, as before. Return on an empty field closes it. Escape closes it and drops the text. ⌘L takes the offer. Shift+Return does nothing. A pasted line break becomes a space, which covers every other way to insert one. Cmd+W isn't the field's: it closes the window, as it does elsewhere there. Clicking away keeps typed text and closes an empty field, as before. The text belongs to the field: opening another add field, or changing views (`endEditing`), clears it.
+- **One model for all task add fields.** Only one is open at a time (`TasksModel.adding`). A shared model keeps the text when the `List` recycles the row while scrolling. `TasksModel.adding`'s `didSet` calls `addingChanged`, which `ReadyModels` points at `addField.reset()`.
+- **Sub-task fields stay plain.** They're `AddField` with a SwiftUI `TextField`, as before. A test saves `book flights tomorrow !high` as a sub-task, and the title stays as typed, with no date or priority.
+- **Limitation.** `^30m` in Today's field, with no date typed, is still a warning, and the text stays in the title. The parser doesn't know the field's default date; type a date or time with it.
+- **Removed.** `TasksModel.createAtCursor` and `create(…after:)`. The app adds tasks through quick-add now, and `create(title:listId:dueDate:)` remains for tests.
+- **Shared change.** `createFromQuickAdd` takes `fallbackDueDate` (default null). Swift sees no Kotlin defaults, so every Swift call passes it. `QuickAddCreateTest.theFallbackDueDateAppliesOnlyWhenTheTextGivesNone` covers it.
+- **Checking it without Accessibility.** A temporary hosted test, deleted before the commit, put `MainView` in an `NSWindow` whose `isKeyWindow` is true. It typed with `window.sendEvent` (CGEvent key events with their Unicode string) and took `cacheDisplay` snapshots.
+  - The list's single-key commands check `NSApp.keyWindow?.firstResponder is NSText`, and `NSApp.keyWindow` stays nil for such a window. So once the `List` held SwiftUI focus (after Escape), it took N, D, Space and the rest from the field. The test swapped `NSApplication.keyWindow`'s getter for one returning the hosted window. With that, every key reached the field. In the real app, `NSApp.keyWindow` is the main window.
+  - Activating the test host with System Events `set frontmost` didn't work this time; the window never became key.
+- **Evidence, 11 Dec 2026.**
+  - In the hosted window, in dark mode:
+    - **The list's field:** `Call bank tomorrow 5pm !high` coloured, with Tomorrow, 5:00 PM and High priority chips, then saved as a row with "Tomorrow 5:00 PM" and !!!. `Fix the tap +home` went to Home, with "Added … to Home". `Renew passport +travel` showed the warning chip and "No list starts with “travel”, so this goes to “Work”. Create “Travel” ⌘L". ⌘L created Travel, and Return filed the task there.
+    - **N's field:** it opened under "Prepare slides" with the same chips. The task saved there, and the field moved below it. `+home` went to the end of Home.
+    - **Today's field:** `Water plants` was due today in the Inbox. `Call bank tomorrow 5pm !high` moved to Planned. `+nowhere` offered ⌘L and said "your default list".
+    - **2.7's long-text check:** a 170-character title wrapped onto two lines in each of the three fields, with the end and the caret in view. It saved whole.
+    - Shift+Return inserted nothing, and pasting `two\nthree` gave `two three`.
+  - Snapshots were checked by eye. Not checked: light mode, and a real click on "Add a task" in the installed app.
+  - `xcodebuild … test`: 138 Swift Testing tests in 20 suites pass (9 new in `AddFieldTests`). Debug and Release build with no Swift warnings.
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest`: 384 tests on jvm and the Android host, 386 on macosArm64, 0 failures.
+  - The Release build was `ditto`ed over `/Applications/BackLog.app` and reopened.
 
 ---
 

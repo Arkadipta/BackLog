@@ -125,6 +125,8 @@ final class ReadyModels {
     let quickAdd: QuickAddModel
     /// The menu bar's own field, so its text is apart from the panel's.
     let menuBarQuickAdd: QuickAddModel
+    /// The open task add field's, in the main window (2.8).
+    let addField: QuickAddModel
     let reminders: RemindersModel
     let backup: BackupModel
     let sync: SyncModel
@@ -145,6 +147,9 @@ final class ReadyModels {
         palette = PaletteModel(repository: data.tasks)
         quickAdd = QuickAddModel(tasks: tasks, lists: lists, settings: settings)
         menuBarQuickAdd = QuickAddModel(tasks: tasks, lists: lists, settings: settings)
+        let addField = QuickAddModel(tasks: tasks, lists: lists, settings: settings)
+        self.addField = addField
+        tasks.addingChanged = { [weak addField] in addField?.reset() }
         reminders = RemindersModel(repository: data.reminders, tasks: data.tasks, undo: undo, notifications: notifications)
         backup = BackupModel(repository: data.backups)
         sync = SyncModel(data: data, settings: settings, secrets: secrets ?? InMemorySecretStore(), timing: secrets == nil ? nil : SyncTriggers.Timing())

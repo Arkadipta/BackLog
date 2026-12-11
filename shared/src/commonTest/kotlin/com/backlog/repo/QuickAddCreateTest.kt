@@ -144,6 +144,32 @@ class QuickAddCreateTest {
     }
 
     @Test
+    fun theFallbackDueDateAppliesOnlyWhenTheTextGivesNone() = runTest {
+        val s = setup("Work")
+        val f = s.f
+        val today = kotlinx.datetime.LocalDate(2026, 11, 25)
+        val plain = f.task(f.tasks.createFromQuickAdd(s.parse("Call bank !high"), null, today).id)
+        assertEquals("2026-11-25", plain.due_date)
+        assertNull(plain.due_time)
+        assertNull(plain.time_zone, "no time and no reminder, so no zone (D7)")
+        assertEquals(3, plain.priority)
+        // A typed date, a time alone or a repeat alone each set the date themselves.
+        assertEquals("2026-11-26", f.task(f.tasks.createFromQuickAdd(s.parse("Call bank tomorrow"), null, today).id).due_date)
+        val evening = f.task(f.tasks.createFromQuickAdd(s.parse("Call bank 9am"), null, today).id)
+        assertEquals("2026-11-26", evening.due_date, "09:00 has passed at 10:30, so tomorrow")
+        assertEquals(9 * 60L, evening.due_time)
+        assertEquals("2026-11-27", f.task(f.tasks.createFromQuickAdd(s.parse("Call bank every fri"), null, today).id).due_date)
+        // With a list and a fallback list, both fallbacks apply independently.
+        val filed = f.task(f.tasks.createFromQuickAdd(s.parse("Email +work"), inbox, today).id)
+        assertEquals(s.lists["Work"], filed.list_id)
+        assertEquals("2026-11-25", filed.due_date)
+        // An absolute reminder with no date keeps its own instant; the task gets the fallback date.
+        val reminded = f.task(f.tasks.createFromQuickAdd(s.parse("Call bank ^9am"), null, today).id)
+        assertEquals("2026-11-25", reminded.due_date)
+        assertEquals(millis("2026-11-26T09:00"), reminded.reminder_at)
+    }
+
+    @Test
     fun aTitleOfOnlyTokensIsRefused() = runTest {
         val s = setup()
         val before = s.f.dump()

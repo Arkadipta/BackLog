@@ -70,7 +70,7 @@ struct RepeatTests {
         for test in Self.cases {
             let label = "\(test.phrase) on \(test.due)"
             let parsed = QuickAddParser.shared.parse(text: "Chore \(test.due) \(test.phrase)", ctx: context)
-            let quickAdded = try await data.tasks.createFromQuickAdd(result: parsed, fallbackListId: listId).id
+            let quickAdded = try await data.tasks.createFromQuickAdd(result: parsed, fallbackListId: listId, fallbackDueDate: nil).id
             let expected = try await detail(quickAdded, in: data).task
             let due = try #require(expected.dueDate, "\(label): quick-add gave no date")
             #expect(expected.rrule != nil, "\(label): quick-add found no repeat")
