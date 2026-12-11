@@ -308,6 +308,7 @@ Every action can be done without the mouse; the global hotkey adds a task from a
 | Space | Complete / un-complete |
 | Tab / Shift+Tab | Make it a sub-task of the task above / back to top level |
 | D, R, E, P, M | Set due date, reminder, repeat, priority, move to list (each opens a small popover that accepts quick-add words, such as `fri 5pm`) |
+| C | Edit the task's contexts (a popover with suggestions from the existing ones) |
 | Cmd+Up / Cmd+Down | Reorder |
 | Cmd+I | Show or hide the inspector |
 | Cmd+K | Command palette: any action, any list, any task by name |

@@ -532,7 +532,37 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac. Write d
 - Every hint example parses cleanly.
 - The installed copy is updated.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | Item | Location |
+  | --- | --- |
+  | `ContextsModel`: sidebar summaries, the context view's `contents` (`showContents`, `stopShowing`), `attach(named:to:)`, `detach`, `rename(…, merge:)` with `pendingMerge`, `delete` with `pendingDeletion`, `errorMessage` (main window) and `settingsError` | `macApp/BackLog/Contexts/ContextsModel.swift` |
+  | `ContextChip`, `CappedWidth`, `ContextEditor` (chips with ✕ and an add field with suggestions; the inspector's section and C's popover) | `macApp/BackLog/Contexts/ContextEditor.swift` |
+  | `ContextSuggestion`: `find(in:caret:names:)` for quick-add, `names(startingWith:…)` for the inspector, `isPlain` | `macApp/BackLog/QuickAdd/ContextSuggestion.swift` |
+  | `ContextsSection`, `FieldsSection` (inspector) | `macApp/BackLog/Inspector/TagSections.swift` |
+  | `ContextTasksView` (the context view) and the C key | `macApp/BackLog/Tasks/TaskListView.swift` |
+  | `RowContexts` (row chips) | `macApp/BackLog/Tasks/TaskRowView.swift` |
+  | `ContextsSettings` (Settings › Contexts) | `macApp/BackLog/Settings/ContextsSettings.swift` |
+  | `SidebarItem.context(id)`; `FieldKind.contexts` | `App/NavigationModel.swift`; `Keys/FieldFragment.swift` |
+  | `QuickAddHints.examples` and `pick(random)` (shared, so Android's add sheet can use them) | `shared/…/parse/QuickAddHints.kt` |
+
+- **Quick-add.** `AppSettings.quickAddContext(lists:contextNames:literalRanges:)` now gets `ContextsModel.names`, so `@name` parses as `Found` (chip: the name as stored) or `New` (chip: "New context “gym”", `at.badge.plus`). `QuickAddModel` takes `contexts:` and a `random:` closure for the hint.
+  - **Autocomplete** (decisions.md, D31 refined in 2.9). `QuickAddModel.caret` comes from the text view's selection (`onCaret`; `update(text:edit:)` also sets it, so the suggestion doesn't lag a keystroke). `QuickAddTextView` draws the rest of the name after the caret in tertiary grey (`Ghost`, drawn in `draw(_:)`, not part of the text). Tab or Return calls `insertText(replacement + " ", replacementRange:)`, so it's one undoable edit and the parser sees it like typing. Escape hides it until that `@` goes (`dismissedSuggestionAt`); a second Escape closes the panel as before. While a suggestion shows, the chip of the word being typed reads "⇥ errands", not "New context “err”".
+  - **Hint.** The panel and the menu bar show `QuickAddModel.hint`, re-picked in `willShow()` and never the same twice running. The row fields keep their own prompts. 14 examples; `QuickAddHintsTest` (shared) and `ContextsTests.everyHintExampleParsesCleanlyInTheApp` parse each with no warning token, a non-empty title, and no `+ @ : ^ !` left in the title, and pin each title. "tonight" isn't parser vocabulary, so that example uses `today 9pm`.
+- **Rows.** Up to two context chips after the title, each capped at 110 pt (`CappedWidth`: a `frame(maxWidth:)` would widen short chips), then "+N" with the rest in its tooltip. They have layout priority over the title, so a long title truncates first and the due chip and priority mark always fit. A chip is a button that opens the context's view. Fields don't show in rows.
+- **Sidebar and the context view.** Contexts section under Lists, by name, with open counts; hidden while there are none. The view lists `ContextContents.tasks` with each row's list (like Today), titled "@name", subtitle "Context". Its add field (`Defaults.contextId`) creates the task, then `TasksModel.createFromQuickAdd(…contextId:)` attaches the context and joins both inverses, so one undo removes both. J/K, Space, D/R/E/P/M/C and delete work there; Tab and Cmd+Up/Down say to open the list. A context deleted or merged away moves the selection to the survivor, else to Today.
+  - **Pitfall.** `ContextTasksView.onDisappear` calls `stopShowing(id)`, not `showContents(nil)`: the next context's view can start before the last one's disappear arrives, and clearing would blank it. Found in the snapshots; `theLastContextViewToGoDoesNotStopTheNextOne` covers it.
+- **Inspector.** "Contexts" (chips with ✕, then "Add a context" with suggestion chips: the first has ⇥, Tab or Return adds it, a click adds any, Escape hides them so Return adds the text as typed, and the line under the field says whether Return adds or creates) and "Fields" (key and value fields, saved on Return or on leaving the line, Escape reverts, an empty value removes, ✕ removes, and "Add a field" adds once both are typed). A new key is `removeField(old)` + `setField(new)` in one "Set Field" step, case-only changes too, since a live field keeps its key's casing. Both sections are hidden for sub-tasks.
+- **C.** `FieldKind.contexts` reuses the D/R/E/P/M popover plumbing; `FieldPopover` shows a `ContextEditor` for it, with Return or Escape on an empty field closing it. On a sub-task it says "Only top-level tasks have contexts…". In the Task menu as "Edit Contexts…" and in the palette. The spec's key table has it.
+- **Settings › Contexts.** Each context's name is editable (Return or leaving saves, Escape reverts), with its task count and a delete button. A rename onto another name asks "Merge “a” into “b”?" and then `rename(merge: true)`; Cancel puts the old name back. Delete says "N tasks lose it. The tasks stay." from `ContextSummary.taskCount` (shared, added here: live top-level tasks in live lists, completed included). Errors show in the tab's footer. Undo goes to the main window's undo manager.
+- **Shared changes.** `ContextSummary.taskCount` (defaults to `openCount`, so Kotlin callers needn't pass it) from a second subquery in `contextsWithOpenCounts`; `ContextRepositoryTest` checks it. `QuickAddHints`. No schema change.
+- **Checking the UI.** A temporary hosted test (deleted before the commit) put `MainView`, `QuickAddView`, the C popover and `ContextsSettings` in windows, in dark and light mode, and wrote a request file per shot; a shell loop answered with `screencapture -l<window> -o -x`. `cacheDisplay` isn't enough here: it drew the inspector's grouped form as white boxes with missing text. Checked by eye: row chips with "+1" beside a long title that truncates, with the due chip and !!! in place; the sidebar section and counts; the context view with list names; the add field's ghost ("@fin" + grey "ance-admin"); the panel's chips (found, new, field, and "⇥ errands"); a rotated hint; the popover; Settings with counts. Not checked: real Tab/Return in the running app (a test sends `keyDown` to a `QuickAddTextView` instead), and the inspector's suggestion row with typed text.
+- **Evidence, 12 Dec 2026.**
+  - `xcodebuild … test`: 153 Swift Testing tests in 21 suites pass (15 new in `ContextsTests`; `QuickAddTests.contextsAndFieldsAreSavedWithTheTask` now expects "Phone" and "New context “garden”"). Debug and Release build with no Swift warnings.
+  - The Done-when items map to: `aContextTypedInQuickAddShowsOnTheRowInTheSidebarAndInItsView`; `renamingOntoAnotherNameAsksThenMerges` (asks, writes nothing, merges, the view follows, undo splits them); `fieldsTypedInQuickAddCanBeEditedInTheInspector`; `everyHintExampleParsesCleanlyInTheApp` and shared `QuickAddHintsTest` (5 tests).
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :androidApp:assembleDebug`: 389 tests on jvm and the Android host, 391 on macosArm64, 0 failures.
+  - The Release build was `ditto`ed over `/Applications/BackLog.app` and reopened.
 
 ---
 

@@ -257,6 +257,12 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - Attaching a context, or setting a field that's new or removed, also writes `deleted_at = null`, so it beats an earlier removal on a device that never saw the row. A next instance's copies don't, as D21's refinement requires.
 - The model type is `ContextItem`, because `Context` clashes with `android.content.Context`.
 
+*Refined in 2.9 (Mac):*
+- **C** opens a contexts popover on the selected task, beside D, R, E, P and M, and the palette has it as "Edit Contexts…". C was free, and it's the first letter.
+- Autocomplete is a suggestion for the `@word` at the caret: the first existing context, in sidebar order, whose name starts with the typed text (ignoring case), unless a context has the typed name exactly. Tab or Return takes it, Escape hides it for that word, and typing on (a space included) keeps the text as typed. A name that needs quotes is written quoted. The inspector and the popover suggest the same way.
+- A context view's add field gives the new task that context, in the same undo step as the task.
+- Deleting a context in Settings counts the live top-level tasks in live lists that have it, completed ones included (`ContextSummary.taskCount`).
+
 *Refined in 1.11 (quick-add):*
 - An unquoted `@name` holds only letters, digits, `_` and `-`, and starts with a letter or a digit. So punctuation stuck to it (`@home,`), `@!`, `@-5` and `@phone:22` stay text. Quote anything else: `@"Deep work"`, `@"🏠"`. A quoted name is trimmed, and an empty one is text.
 - The parser matches against `QuickAddContext.contextNames`, giving `ContextMatch.Found` (spelled as the context is) or `ContextMatch.New` (spelled as typed). The repository matches again when it saves, so a `New` name that exists by then attaches the existing context.
