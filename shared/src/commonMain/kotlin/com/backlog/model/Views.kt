@@ -66,6 +66,8 @@ data class ContextSummary(
     val context: ContextItem,
     /** Open, live, top-level tasks in live lists that carry it. */
     val openCount: Int,
+    /** The same, completed ones included: the tasks that deleting it takes it from. */
+    val taskCount: Int = openCount,
 )
 
 /**

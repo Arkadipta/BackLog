@@ -310,6 +310,8 @@ class ContextRepositoryTest {
         s.f.tasks.delete(s.b)
         val empty = s.f.contexts.create("Empty").id
         assertEquals(listOf("calls" to 0, "Empty" to 0, "Errands" to 0), sidebar.last.map { it.context.name to it.openCount })
+        // What deleting each takes it from: the completed task counts, the deleted one doesn't.
+        assertEquals(listOf("calls" to 1, "Empty" to 0, "Errands" to 1), sidebar.last.map { it.context.name to it.taskCount })
         s.f.contexts.delete(empty)
         assertEquals(listOf("calls", "Errands"), sidebar.last.map { it.context.name })
     }
