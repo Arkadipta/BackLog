@@ -672,7 +672,50 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
 
 `3.sqm` also migrates a copy of the Mac app's database (`integrity_check` ok), and the migration is checked on the `BackLog_API_31` emulator's SQLite.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | Item | Visibility | File |
+  | --- | --- | --- |
+  | `ContextRepository`: `contexts()`, `names()`, `contents(contextId)`, `create`, `rename(…, merge)`, `delete`, `attach`, `attachNamed`, `detach`; `LocalData.contexts` | public | `repo/ContextRepository.kt` |
+  | `TaskRepository.setField`, `removeField` | public | `repo/TaskRepository.kt` |
+  | `ContextItem`, `TaskField` | public | `model/Entities.kt` |
+  | `ContextSummary`, `ContextContents`; `TaskSummary` and `TaskDetail` gained `contexts` and `fields` | public | `model/Views.kt` |
+  | `Attached`, `ContextRenameResult` (`Renamed`, `NameTaken`), `IndentRefusal.HAS_CONTEXTS` / `HAS_FIELDS` | public | `repo/Results.kt` |
+  | `TagIds` (the D31/D32 ids and name/key comparison), `TagRepairs` (pure) | internal | `sync/TagRepairs.kt` |
+  | Next-instance copies (`copyTags`) | internal | `repo/Recurring.kt` |
+  | Tag, sidebar and context-view queries | generated `ViewQueries` | `db/sql/View.sq` |
+  | Reads inside writes; repair inputs | generated `RepoQueries`, `SyncQueries` | `db/sql/Repo.sq`, `db/sql/Sync.sq` |
+
+- **Schema version 4.** `3.sqm` adds the three tables, partial indexes on `task_context(task_id)`, `task_context(context_id)` and `task_field(task_id)` (live rows), tombstone indexes for 6.1, and resets every `pull_cursor`. The next schema change is `4.sqm` (1.12). The registry lists the three tables after `list` and `task`, so `dump()`, export (D34) and sync pick them up with no other change. The Worker needed none: `tbl` is opaque to it.
+- **Names and deviations from the Build list.**
+  - The model is `ContextItem`, not `Context`, which would clash with `android.content.Context` in the Android app. Fields are a `List<TaskField>` sorted by key, not a map: a Swift dictionary loses the order, and keys compare ignoring case.
+  - SQLDelight's generated row class for the `context` table is named `Context`. SKIE makes it unavailable in Swift, but Swift still finds it before an `NSViewRepresentable`'s inherited `Context` typealias, so the Mac app's three representables now write `NSViewRepresentableContext<Self>` (CLAUDE.md says so).
+- **Rules as built.**
+  - Names are trimmed, never empty, and unique by `trim().lowercase()` (`TagIds.contextName`; field keys use the same, `TagIds.fieldKey`). `create` throws on a taken name; the UI checks `contexts()` first. `rename` returns `NameTaken` unless `merge` is set; a merge keeps the lower id with the typed name, moves the other's links and tombstones it, as the repair would. `attachNamed` is quick-add's `@name`: the existing context or a new one, in one write.
+  - Attaching, and setting a field that's new or was removed, write every field of the row, `deleted_at = null` included. Otherwise a device that never saw an earlier removal would add a row whose `deleted_at` loses to that removal (`anAddOnADeviceThatNeverSawAnEarlierRemovalWins`). A live field keeps its key's casing and changes only its value. A blank value removes the field.
+  - Contexts and fields on a sub-task throw `IllegalStateException`. Indent checks, in order, `IS_SUBTASK`, `NOTHING_ABOVE`, `HAS_SUBTASKS`, `HAS_NOTES`, `HAS_REPEAT`, `HAS_CONTEXTS`, `HAS_FIELDS`. A link to a deleted context doesn't count.
+  - Deleting a task or list leaves its links and fields, so a restore brings them back. Views only show live tasks.
+- **D14 repairs (D31 refined, see decisions.md).** `TagRepairs` runs before the task repairs, once per repair:
+  1. live, arrived contexts with the same name merge into the lowest id; the others get `deleted_at` = their own UUIDv7 time (0 for any other id), because a repair can't read the clock and still converge;
+  2. a live link to a deleted context moves to the live context of the same name if there is one, else it's tombstoned with the context's `deleted_at`. This also rescues a link an offline device made to a context that was merged away meanwhile (`aLinkMadeOfflineToAContextMergedAwayMovesToTheSurvivor`).
+  Then D14's promotion lifts a sub-task with a live link to a live context or a live field (`RepairTask.hasTags`). "Arrived" means `context.name` has a clock, a link's `task_id` and `context_id` do, and a field's `task_id` and `key` do.
+- **Next instances (D21).** `copyTags` writes links and fields with ids from the instance's id. A new row writes only `task_id`, `context_id` / `key`, `value`, not `deleted_at`, so a second device's offline copy can't bring back a context or field removed from the shared instance; a tombstone from an undone completion is written in full. Contexts that are deleted and fields that are removed aren't copied.
+- **Views.** `TaskSummary.contexts` / `fields` are filled by `listContents`, `today`, `planned` and `contents(contextId)`, and `TaskDetail` has them too (empty for a sub-task). Contexts sort by name ignoring case, then id; fields by key ignoring case. Every one of these views now listens to the three new tables (`Tables.ROWS`). The sidebar count and the context view take open, live, top-level tasks in live lists. `names()` is the autocomplete source.
+- **For 1.11 / 2.8.** `createFromQuickAdd` doesn't attach contexts or set fields yet; when `ParseResult` carries them (1.11), add them to the same write: `attachNamed`'s logic for each `@name` and `setField`'s for each `key:value`, so one undo removes everything.
+- **Swift.** `KotlinSendable.swift` declares `ContextRepository`, `ContextItem`, `TaskField`, `ContextSummary`, `ContextContents` and `Attached`. `IndentRefusal.message` covers the two new reasons. `TaskSummary`'s initializer now takes `contexts:` and `fields:` (Swift gets no default arguments).
+- **Evidence, 11 Dec 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :shared:verifySqlDelightMigration :androidApp:assembleDebug`: BUILD SUCCESSFUL. 377 tests on jvm and the Android host and 379 on macosArm64 (two macOS-only), with 0 failures. The 33 new ones are `ContextRepositoryTest` 16, `ContextSyncTest` 8, `TagRepairsTest` 7 and `DatabaseSchemaTest` +2. `BackupTest` and `assertIntegrity` (used by every sync test) cover the new tables too.
+  - The Done-when items map to these tests:
+    - every write and its undo: `everyWriteIsUndoneByItsInverseAndRedoneByTheUndosInverse` (13 writes; rows that existed come back exactly, new link and field rows are tombstoned, and redo restores), `undoingACreateTombstonesTheNewRows`, `writesThatChangeNothingReturnAnEmptySetAndLogNothing`;
+    - the same context on two devices: `theSameContextCreatedOnTwoDevicesMergesIntoOne` (paired with a secret, so sealed), and a rename onto an existing name: `aRenameOntoAnExistingNameMergesOnEveryDevice`, `aRenameMergeKeepsTheLowerIdWithTheNewName`;
+    - promotion and indent refusal: `aSubTaskThatGainsAContextOrAFieldElsewhereIsPromoted`, `indentRefusesATaskWithAContextOrAFieldAndWritesNothing`;
+    - next instances: `aNextInstanceGetsTheSameContextsAndFields`, `twoDevicesCompletingTheSameInstanceOfflineMakeOneSetOfChipsAndKeepARemoval`;
+    - export and import: `BackupTest.exportWipeImportGivesTheSameDump` and the other round-trip tests, with contexts (live, renamed, deleted) and fields (live, removed) in `fill()`.
+  - Mutation check: 12 deliberate breakages (promotion, both repair rules, the merge time, the copies' `deleted_at` rule, the copies themselves, both "write `deleted_at`" rules, the `HAS_FIELDS` refusal, the merge survivor, the registry entry, keeping a key's casing) each failed at least one test.
+  - Migration: `DatabaseSchemaTest.version3MigratesWithItsData`. A copy of the Mac app's version 3 database (62 tasks, taken with `.backup`) migrated with `integrity_check` ok and the FTS check passing, `pushed_seq` kept and `pull_cursor` reset. On `BackLog_API_31` (SQLite 3.32.2), `3.sqm` ran on a version 3 database and the 12 new queries gave output identical to the host's sqlite3 3.51.2.
+  - `xcodegen generate && xcodebuild -scheme BackLog test`: 128 tests passed.
+  - `synctest/run.sh`: all 9 scenarios converged against a local `wrangler dev`.
 
 ---
 

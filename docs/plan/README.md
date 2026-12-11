@@ -66,7 +66,7 @@ Gate: the spike proves that the SQLDelight → `Flow` → SKIE → SwiftUI chain
 | 1.8 | Quick-add parser B: repeats and reminders | 1.6, 1.7 | done |
 | 1.9 | Reminder planner, JSON export/import, phase gate | 1.6 | done |
 | 1.9b | Snooze without changing later reminders (D24) | 1.9 | done |
-| 1.10 | Contexts and key:value fields: data and sync | 1.9b | todo |
+| 1.10 | Contexts and key:value fields: data and sync | 1.9b | done |
 | 1.11 | Quick-add parser C: `+list`, `@context`, `key:value` | 1.10 | todo |
 | 1.12 | Task statuses: data and sync | 1.10 | todo |
 
