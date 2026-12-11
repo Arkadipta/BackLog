@@ -2,6 +2,7 @@ package com.backlog.parse
 
 import com.backlog.model.Priority
 import com.backlog.model.RepeatFrom
+import com.backlog.model.TaskField
 import com.backlog.model.TextSpan
 import com.backlog.recur.RepeatRule
 import com.backlog.time.Clock
@@ -31,8 +32,10 @@ enum class DateOrder {
  *
  * - [timeZone] gives "today" and "now": a time with no date means today if
  *   it's still ahead in this zone, else tomorrow.
- * - [listNames] are the lists `@name` can match, in sidebar order. A prefix
+ * - [listNames] are the lists `+name` can match, in sidebar order. A prefix
  *   that matches several picks an exact match first, then the first in order.
+ * - [contextNames] are the contexts that exist. `@name` matches one exactly,
+ *   ignoring case; any other name is a new context (D31).
  * - [literalRanges] are ranges of the text the user turned back into plain
  *   title text (Backspace on a chip). Any unit of text that overlaps one is
  *   never read as a token. Ranges are UTF-16 offsets into the text being
@@ -44,17 +47,19 @@ class QuickAddContext internal constructor(
     val timeZone: TimeZone,
     val dateOrder: DateOrder,
     val listNames: List<String>,
+    val contextNames: List<String>,
     val literalRanges: List<TextSpan>,
 ) {
     constructor(
         timeZone: TimeZone,
         dateOrder: DateOrder = DateOrder.DAY_MONTH,
         listNames: List<String> = emptyList(),
+        contextNames: List<String> = emptyList(),
         literalRanges: List<TextSpan> = emptyList(),
-    ) : this(SystemClock, timeZone, dateOrder, listNames, literalRanges)
+    ) : this(SystemClock, timeZone, dateOrder, listNames, contextNames, literalRanges)
 }
 
-/** What `@name` matched. */
+/** What `+name` matched (D30). */
 sealed interface ListMatch {
     /** A known list; [name] is spelled as in [QuickAddContext.listNames]. */
     data class Found(val name: String) : ListMatch
@@ -66,9 +71,20 @@ sealed interface ListMatch {
     data class Unknown(val name: String) : ListMatch
 }
 
+/** What `@name` matched (D31). */
+sealed interface ContextMatch {
+    val name: String
+
+    /** A context that exists; [name] is spelled as in [QuickAddContext.contextNames]. */
+    data class Found(override val name: String) : ContextMatch
+
+    /** No context has this name, ignoring case: saving creates it, spelled as typed. */
+    data class New(override val name: String) : ContextMatch
+}
+
 /** What a chip stands for, for styling. */
 enum class TokenKind {
-    LIST, PRIORITY, DATE, TIME, NOTES, SUBTASK, REPEAT, REMINDER,
+    LIST, PRIORITY, DATE, TIME, NOTES, SUBTASK, REPEAT, REMINDER, CONTEXT, FIELD,
 
     /** Text that looks like a token but couldn't be used; it stays in the title. See [QuickAddToken.Warning]. */
     WARNING,
@@ -99,7 +115,7 @@ enum class QuickAddWarning {
 
 /**
  * A recognised piece of the text. [range] covers it in the input, quotes,
- * `@`, `//` and the sub-task marker included, so a UI can draw it as a chip
+ * sigils, `//` and the sub-task marker included, so a UI can draw it as a chip
  * and, on Backspace, pass the same range back in
  * [QuickAddContext.literalRanges].
  */
@@ -109,6 +125,16 @@ sealed interface QuickAddToken {
 
     data class ListName(override val range: TextSpan, val match: ListMatch) : QuickAddToken {
         override val kind: TokenKind get() = TokenKind.LIST
+    }
+
+    /** `@name` or `@"Name with spaces"`. */
+    data class ContextName(override val range: TextSpan, val match: ContextMatch) : QuickAddToken {
+        override val kind: TokenKind get() = TokenKind.CONTEXT
+    }
+
+    /** `key:value`; the key keeps the casing typed. */
+    data class Field(override val range: TextSpan, val field: TaskField) : QuickAddToken {
+        override val kind: TokenKind get() = TokenKind.FIELD
     }
 
     data class PriorityLevel(override val range: TextSpan, val priority: Priority) : QuickAddToken {
@@ -168,6 +194,13 @@ data class ParseResult(
     val title: String,
     /** Null when the text names no list: the task goes to the Inbox. */
     val list: ListMatch?,
+    /**
+     * Every `@name`, in text order. A name typed twice (ignoring case) is
+     * here once, as first typed; both its tokens leave the title.
+     */
+    val contexts: List<ContextMatch>,
+    /** Every `key:value`, in text order. When a key repeats (ignoring case), the last one wins. */
+    val fields: List<TaskField>,
     val priority: Priority,
     /**
      * Set whenever [dueTime] or [repeat] is: a time alone means today or

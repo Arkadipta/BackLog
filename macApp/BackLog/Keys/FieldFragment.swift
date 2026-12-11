@@ -154,14 +154,17 @@ enum FieldFragment: Equatable {
         return .value(.priority(result.priority), summary: names[result.priority] ?? "No priority")
     }
 
-    /// The start of a list's name, with or without `@`.
+    /// The start of a list's name, with or without `+` (D30). A leading `@`,
+    /// typed out of habit, reads as `+`: this popover only picks lists.
     private static func list(_ text: String, lists: [TaskList], context: QuickAddContext) -> Outcome {
         let typed: String
-        if text.hasPrefix("@") {
+        if text.hasPrefix("+") {
             typed = text
+        } else if text.hasPrefix("@") {
+            typed = "+" + text.dropFirst()
         } else {
             // Quoted, so a name with spaces is one token.
-            typed = "@\"" + text.replacingOccurrences(of: "\"", with: "") + "\""
+            typed = "+\"" + text.replacingOccurrences(of: "\"", with: "") + "\""
         }
         let result = QuickAddParser.shared.parse(text: typed, ctx: context)
         if let problem = leftovers(result, allowed: [.list]) { return .invalid(problem) }
@@ -220,6 +223,8 @@ enum FieldFragment: Equatable {
         case .subtask: "sub-tasks"
         case .`repeat`: "a repeat"
         case .reminder: "a reminder"
+        case .context: "a context"
+        case .field: "a field"
         default: "that"
         }
     }

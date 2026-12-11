@@ -67,7 +67,7 @@ struct QuickAddEditor: View {
                 .frame(height: fieldHeight ?? metrics.lineHeight)
                 .overlay(alignment: .topLeading) {
                     if model.text.isEmpty {
-                        Text("Call bank tomorrow 5pm !high @finance")
+                        Text("Call bank tomorrow 5pm !high +finance")
                             .font(.system(size: metrics.font.pointSize))
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)

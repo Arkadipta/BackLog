@@ -121,11 +121,8 @@ class ContextRepository internal constructor(private val store: Store) {
     @Throws(Exception::class)
     suspend fun attachNamed(taskId: String, name: String): Attached = store.write {
         taggableTask(taskId)
-        val clean = cleanName(name)
-        val existing = named(clean)
-        val contextId = existing?.id ?: store.newId()
-        val edits = if (existing == null) listOf(text(CONTEXT, contextId, "name", clean)) else emptyList()
-        Attached(contextId, commit(edits + linkEdits(taskId, contextId)))
+        val (contextId, edits) = attachNamedEdits(taskId, cleanName(name))
+        Attached(contextId, commit(edits))
     }
 
     /** Takes a context off a task. Detaching one it doesn't have does nothing. */
@@ -150,30 +147,43 @@ class ContextRepository internal constructor(private val store: Store) {
         check(task.parent_id == null) { "sub-tasks can't have contexts" }
     }
 
-    /** The live context with this name ignoring case; the lowest id, should a merge be pending. */
-    private fun WriteScope.named(name: String): ContextItem? {
-        val key = TagIds.contextName(name)
-        return q.liveContexts().executeAsList().firstOrNull { TagIds.contextName(it.name) == key }?.let { ContextItem(it.id, it.name) }
-    }
-
-    /**
-     * A live link from [taskId] to [contextId]. On a new or removed link,
-     * every field is written, `deleted_at` too, so adding it beats a removal
-     * another device made earlier. The commit drops what's already so.
-     */
-    private fun linkEdits(taskId: String, contextId: String): List<FieldEdit> {
-        val id = TagIds.link(taskId, contextId)
-        return listOf(text(TASK_CONTEXT, id, "task_id", taskId), text(TASK_CONTEXT, id, "context_id", contextId), deletedAt(TASK_CONTEXT, id, null))
-    }
-
     private fun cleanName(name: String): String = name.trim().also { require(it.isNotEmpty()) { "a context needs a name" } }
-
-    private fun text(table: String, id: String, field: String, value: String) = FieldEdit.text(table, id, field, value)
-
-    private fun deletedAt(table: String, id: String, at: Long?) = FieldEdit.integer(table, id, "deleted_at", at)
-
-    private companion object {
-        const val CONTEXT = "context"
-        const val TASK_CONTEXT = "task_context"
-    }
 }
+
+/** The live context with this name ignoring case; the lowest id, should a merge be pending. */
+internal fun WriteScope.named(name: String): ContextItem? {
+    val key = TagIds.contextName(name)
+    return q.liveContexts().executeAsList().firstOrNull { TagIds.contextName(it.name) == key }?.let { ContextItem(it.id, it.name) }
+}
+
+/**
+ * Attaching the context named [name] to [taskId], creating it first if
+ * there's none: `@name` in quick-add. [name] is trimmed and not blank.
+ */
+internal fun WriteScope.attachNamedEdits(taskId: String, name: String): Pair<String, List<FieldEdit>> {
+    val existing = named(name)
+    val contextId = existing?.id ?: store.newId()
+    val create = if (existing == null) listOf(text(Tables.CONTEXT, contextId, "name", name)) else emptyList()
+    return contextId to create + linkEdits(taskId, contextId)
+}
+
+/**
+ * A live link from [taskId] to [contextId]. On a new or removed link,
+ * every field is written, `deleted_at` too, so adding it beats a removal
+ * another device made earlier. The commit drops what's already so.
+ */
+internal fun linkEdits(taskId: String, contextId: String): List<FieldEdit> {
+    val id = TagIds.link(taskId, contextId)
+    return listOf(
+        text(Tables.TASK_CONTEXT, id, "task_id", taskId),
+        text(Tables.TASK_CONTEXT, id, "context_id", contextId),
+        deletedAt(Tables.TASK_CONTEXT, id, null),
+    )
+}
+
+private fun text(table: String, id: String, field: String, value: String) = FieldEdit.text(table, id, field, value)
+
+private fun deletedAt(table: String, id: String, at: Long?) = FieldEdit.integer(table, id, "deleted_at", at)
+
+private const val CONTEXT = Tables.CONTEXT
+private const val TASK_CONTEXT = Tables.TASK_CONTEXT

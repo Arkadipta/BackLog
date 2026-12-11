@@ -3,11 +3,11 @@ import Foundation
 
 /// One recognised token of the quick-add text, as the chip under the field
 /// shows it: the value it resolved to, not the words typed ("Tomorrow" for
-/// `tmr`, "Finance" for `@fin`).
+/// `tmr`, "Finance" for `+fin`).
 struct QuickAddChip: Identifiable, Equatable {
     enum Tint: Equatable {
         case list(ListColor)
-        case date, priority, repeats, reminder, notes, subtask, warning
+        case date, priority, repeats, reminder, notes, subtask, warning, context, field
     }
 
     /// Stable while the value stays the same, so a chip pops in only when
@@ -43,6 +43,11 @@ struct QuickAddChip: Identifiable, Equatable {
             case .unknown(let unknown):
                 return ("No list “\(unknown.name)”", "questionmark.folder", .warning)
             }
+        case .contextName(let token):
+            // 2.9 marks a context that saving will create; the parser needs the names for that.
+            return (token.match.name, "at", .context)
+        case .field(let token):
+            return ("\(token.field.key): \(token.field.value)", "tag", .field)
         case .priorityLevel(let token):
             switch token.priority {
             case .low: return ("Low priority", "exclamationmark", .priority)

@@ -84,7 +84,7 @@ final class QuickAddModel {
         QuickAddChip.chips(for: result, lists: lists.lists, today: PickerDates.localDate(.now))
     }
 
-    /// The name `@name` gave when no list starts with it: the panel offers to
+    /// The name `+name` gave when no list starts with it: the panel offers to
     /// create it. Without the list, the task goes to the default list.
     var unknownListName: String? {
         guard let match = result.list, case .unknown(let unknown) = onEnum(of: match) else { return nil }
@@ -92,7 +92,7 @@ final class QuickAddModel {
     }
 
     /// What "Create list" names it: as typed, with a capital first letter if
-    /// it was typed all in lower case (`@finance` makes "Finance"). `@name`
+    /// it was typed all in lower case (`+finance` makes "Finance"). `+name`
     /// ignores case, so the typed name still matches it.
     var proposedListName: String? {
         guard let name = unknownListName else { return nil }
@@ -204,7 +204,7 @@ final class QuickAddModel {
         }
     }
 
-    /// Where the task goes: the list `@name` found, a list just made from the
+    /// Where the task goes: the list `+name` found, a list just made from the
     /// offer, or the default list (an unknown name too, as the widget does).
     private func targetList(for result: ParseResult) -> (id: String, name: String)? {
         let all = lists.lists
@@ -219,7 +219,7 @@ final class QuickAddModel {
         return settings.defaultList(in: all).map { ($0.id, $0.name) }
     }
 
-    /// The "Create list" offer: makes the list `@name` named, with the next
+    /// The "Create list" offer: makes the list `+name` named, with the next
     /// unused colour, and leaves the main window's selection alone.
     func createList() async {
         guard let typed = unknownListName, let name = proposedListName else { return }

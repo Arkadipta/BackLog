@@ -138,7 +138,7 @@ internal val PART_B_CASES = listOf(
     Case("Gym \\every day", "Gym every day"),
     Case("Gym \"every day\"", "Gym \"every day\""),
     Case("Gym every mon", "Gym every mon", literal = listOf("every mon")),
-    Case("Standup every weekday !high @work", "Standup", found("Work"), HIGH, date = "2026-11-25", repeat = WEEKDAYS,
+    Case("Standup every weekday !high +work", "Standup", found("Work"), HIGH, date = "2026-11-25", repeat = WEEKDAYS,
         kinds = listOf(REPEAT, PRIORITY, LIST)),
     Case("Standup // every day", "Standup", notes = "every day"),
 
@@ -190,7 +190,7 @@ internal val PART_B_CASES = listOf(
     Case("Call bank fri // ^1h", "Call bank", date = "2026-11-27", notes = "^1h"),
 
     // Everything together
-    Case("Plan trip every fri ^9am @personal\n- pack\n- book", "Plan trip", found("Personal"), date = "2026-11-27",
+    Case("Plan trip every fri ^9am +personal\n- pack\n- book", "Plan trip", found("Personal"), date = "2026-11-27",
         subtasks = listOf("pack", "book"), repeat = "FREQ=WEEKLY;BYDAY=FR", reminder = at("2026-11-27", "09:00"),
         kinds = listOf(REPEAT, REMINDER, LIST, SUBTASK, SUBTASK)),
     Case("Pay rent every month on 1 ^1d !!! // transfer from savings", "Pay rent", priority = HIGH, date = "2026-12-01",
@@ -214,7 +214,7 @@ class QuickAddRepeatTest {
     @Test
     fun theSpecsExamples() {
         val ctx = context()
-        val bank = QuickAddParser.parse("Call bank tomorrow 5pm !high @finance", ctx)
+        val bank = QuickAddParser.parse("Call bank tomorrow 5pm !high +finance", ctx)
         assertEquals("Call bank", bank.title)
         assertEquals(found("Finance"), bank.list)
         assertEquals(LocalDate(2026, 11, 26), bank.dueDate)
@@ -243,7 +243,7 @@ class QuickAddRepeatTest {
         assertEquals(LocalDate(2026, 11, 27), paper.dueDate)
         assertEquals("focus on the graph construction", paper.notes)
 
-        val goa = QuickAddParser.parse("Plan Goa trip @personal\n- book flights\n- book hotel", ctx)
+        val goa = QuickAddParser.parse("Plan Goa trip +personal\n- book flights\n- book hotel", ctx)
         assertEquals("Plan Goa trip", goa.title)
         assertEquals(found("Personal"), goa.list)
         assertEquals(listOf("book flights", "book hotel"), goa.subtasks)

@@ -26,8 +26,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.ExperimentalTime
 
-/** The lists `@name` can match, in sidebar order. */
+/** The lists `+name` can match, in sidebar order. */
 internal val LISTS = listOf("Inbox", "Work", "Finance", "Personal", "Home admin", "Health", "Shopping")
+
+/** The contexts `@name` can match. */
+internal val CONTEXTS = listOf("errands", "Deep work", "Phone", "workout")
 
 /** Wednesday 25 November 2026, 10:30 in Kolkata, unless a case says otherwise. */
 internal const val NOW = "2026-11-25T10:30"
@@ -39,12 +42,14 @@ internal fun context(
     zone: TimeZone = ZONE,
     order: DateOrder = DAY_MONTH,
     lists: List<String> = LISTS,
+    contexts: List<String> = CONTEXTS,
     literal: List<TextSpan> = emptyList(),
 ) = QuickAddContext(
     clock = TestClock(LocalDateTime.parse(now).toInstant(zone).toEpochMilliseconds()),
     timeZone = zone,
     dateOrder = order,
     listNames = lists,
+    contextNames = contexts,
     literalRanges = literal,
 )
 
@@ -67,9 +72,13 @@ internal class Case(
     val repeat: String? = null,
     val from: RepeatFrom = RepeatFrom.DUE,
     val reminder: QuickAddReminder? = null,
+    val contexts: List<ContextMatch> = emptyList(),
+    /** `key=value` pairs. */
+    val fields: List<String> = emptyList(),
     val order: DateOrder = DAY_MONTH,
     val now: String = NOW,
     val lists: List<String> = LISTS,
+    val contextNames: List<String> = CONTEXTS,
     /** Substrings of [input] to pass as literal ranges (the first occurrence of each). */
     val literal: List<String> = emptyList(),
     /** When given, the kinds of the tokens, in text order. */
@@ -81,7 +90,7 @@ internal class Case(
             check(at >= 0) { "literal '$it' not in '$input'" }
             TextSpan(at, at + it.length)
         }
-        val r = QuickAddParser.parse(input, context(now = now, order = order, lists = lists, literal = ranges))
+        val r = QuickAddParser.parse(input, context(now = now, order = order, lists = lists, contexts = contextNames, literal = ranges))
         val want = listOf(
             "title" to title,
             "list" to list,
@@ -93,9 +102,12 @@ internal class Case(
             "repeat" to repeat,
             "from" to from,
             "reminder" to reminder,
+            "contexts" to contexts,
+            "fields" to fields,
         )
         val got = listOf(
             r.title, r.list, r.priority, r.dueDate, r.dueTime, r.notes, r.subtasks, r.repeat?.toRRule(), r.repeatFrom, r.reminder,
+            r.contexts, r.fields.map { "${it.key}=${it.value}" },
         )
         val wrong = want.zip(got).filter { (w, g) -> w.second != g }.map { (w, g) -> "${w.first}: want ${w.second}, got $g" }
         val kindsWrong = kinds?.takeIf { it != r.tokens.map { t -> t.kind } }?.let { listOf("kinds: want $it, got ${r.tokens.map { t -> t.kind }}") }
@@ -110,34 +122,34 @@ private fun unknown(name: String) = ListMatch.Unknown(name)
 /** Today is Wed 25 Nov 2026; tomorrow Thu 26; Fri 27; next week starts Mon 30 Nov. */
 internal val PART_A_CASES = listOf(
     // The spec's examples that this part covers.
-    Case("Call bank tomorrow 5pm !high @finance", "Call bank", found("Finance"), HIGH, "2026-11-26", "17:00",
+    Case("Call bank tomorrow 5pm !high +finance", "Call bank", found("Finance"), HIGH, "2026-11-26", "17:00",
         kinds = listOf(DATE, TIME, PRIORITY, LIST)),
     Case("Read Network Momentum paper fri // focus on the graph construction", "Read Network Momentum paper",
         date = "2026-11-27", notes = "focus on the graph construction", kinds = listOf(DATE, NOTES)),
-    Case("Plan Goa trip @personal\n- book flights\n- book hotel", "Plan Goa trip", found("Personal"),
+    Case("Plan Goa trip +personal\n- book flights\n- book hotel", "Plan Goa trip", found("Personal"),
         subtasks = listOf("book flights", "book hotel"), kinds = listOf(LIST, SUBTASK, SUBTASK)),
     Case("Book flights // check Revolut fx first", "Book flights", notes = "check Revolut fx first"),
 
     // Lists
-    Case("Email Sam @work", "Email Sam", found("Work")),
-    Case("Email Sam @WORK", "Email Sam", found("Work")),
-    Case("Email Sam @wo", "Email Sam", found("Work")),
-    Case("Fix tap @h", "Fix tap", found("Home admin")),
-    Case("Fix tap @hea", "Fix tap", found("Health")),
-    Case("Fix tap @\"Home admin\"", "Fix tap", found("Home admin")),
-    Case("Fix tap @“home ad”", "Fix tap", found("Home admin")),
-    Case("Fix tap @\"Garden shed\"", "Fix tap", unknown("Garden shed")),
-    Case("Buy gift @birthday", "Buy gift", unknown("birthday")),
-    Case("Email Sam @work", "Email Sam", unknown("work"), lists = emptyList()),
-    Case("@work Email Sam", "Email Sam", found("Work")),
-    Case("Email Sam @work @finance", "Email Sam @work", found("Finance")),
-    Case("@inbox stuff", "stuff", found("Inbox")),
+    Case("Email Sam +work", "Email Sam", found("Work")),
+    Case("Email Sam +WORK", "Email Sam", found("Work")),
+    Case("Email Sam +wo", "Email Sam", found("Work")),
+    Case("Fix tap +h", "Fix tap", found("Home admin")),
+    Case("Fix tap +hea", "Fix tap", found("Health")),
+    Case("Fix tap +\"Home admin\"", "Fix tap", found("Home admin")),
+    Case("Fix tap +“home ad”", "Fix tap", found("Home admin")),
+    Case("Fix tap +\"Garden shed\"", "Fix tap", unknown("Garden shed")),
+    Case("Buy gift +birthday", "Buy gift", unknown("birthday")),
+    Case("Email Sam +work", "Email Sam", unknown("work"), lists = emptyList()),
+    Case("+work Email Sam", "Email Sam", found("Work")),
+    Case("Email Sam +work +finance", "Email Sam +work", found("Finance")),
+    Case("+inbox stuff", "stuff", found("Inbox")),
     Case("Email bob@example.com", "Email bob@example.com"),
-    Case("Meet @ cafe", "Meet @ cafe"),
-    Case("Meet @", "Meet @"),
-    Case("Fix tap @\"Home admin", "Fix tap @\"Home admin"),
-    Case("Fix tap \\@home", "Fix tap @home"),
-    Case("Fix tap @\"\"", "Fix tap @\"\""),
+    Case("Meet + cafe", "Meet + cafe"),
+    Case("Meet +", "Meet +"),
+    Case("Fix tap +\"Home admin", "Fix tap +\"Home admin"),
+    Case("Fix tap \\+home", "Fix tap +home"),
+    Case("Fix tap +\"\"", "Fix tap +\"\""),
 
     // Priority
     Case("Pay rent !", "Pay rent", priority = LOW),
@@ -254,7 +266,7 @@ internal val PART_A_CASES = listOf(
     // Notes
     Case("Book flights //check fx", "Book flights", notes = "check fx"),
     Case("Book flights //", "Book flights", kinds = listOf(NOTES)),
-    Case("Book flights // check fx tomorrow !high @work", "Book flights", notes = "check fx tomorrow !high @work"),
+    Case("Book flights // check fx tomorrow !high +work", "Book flights", notes = "check fx tomorrow !high +work"),
     Case("Book flights // a // b", "Book flights", notes = "a // b"),
     Case("// only notes", "", notes = "only notes"),
     Case("Read https://example.com/a fri", "Read https://example.com/a", date = "2026-11-27"),
@@ -286,7 +298,7 @@ internal val PART_A_CASES = listOf(
     Case("Call mom fri", "Call mom fri", literal = listOf("fri")),
     Case("Call mom next mon", "Call mom next mon", literal = listOf("next mon")),
     Case("Call fri tomorrow", "Call tomorrow", date = "2026-11-27", literal = listOf("tomorrow")),
-    Case("Email @work", "Email @work", literal = listOf("@work")),
+    Case("Email +work", "Email +work", literal = listOf("+work")),
     Case("Pay rent !!!", "Pay rent !!!", literal = listOf("!!!")),
     Case("Book // x fri", "Book // x fri", literal = listOf("// x fri")),
     Case("Plan\n- a", "Plan", notes = "- a", literal = listOf("- a")),
@@ -311,7 +323,7 @@ class QuickAddParserTest {
 
     @Test
     fun tokenRangesAreUtf16OffsetsIntoTheInput() {
-        val r = QuickAddParser.parse("Call bank tomorrow 5pm !high @finance", context())
+        val r = QuickAddParser.parse("Call bank tomorrow 5pm !high +finance", context())
         assertEquals(
             listOf(TextSpan(10, 18), TextSpan(19, 22), TextSpan(23, 28), TextSpan(29, 37)),
             r.tokens.map { it.range },
@@ -319,7 +331,7 @@ class QuickAddParserTest {
         // 🎉 is two UTF-16 units.
         val emoji = QuickAddParser.parse("🎉 Party fri", context())
         assertEquals(listOf(TextSpan(9, 12)), emoji.tokens.map { it.range })
-        val quoted = QuickAddParser.parse("Fix @\"Home admin\" next fri", context())
+        val quoted = QuickAddParser.parse("Fix +\"Home admin\" next fri", context())
         assertEquals(listOf(TextSpan(4, 17), TextSpan(18, 26)), quoted.tokens.map { it.range })
         val lines = QuickAddParser.parse("Plan // x\n  - a  \nnote ", context())
         assertEquals(listOf(TextSpan(5, 9), TextSpan(12, 15), TextSpan(18, 22)), lines.tokens.map { it.range })
@@ -327,7 +339,7 @@ class QuickAddParserTest {
 
     @Test
     fun tokenValuesMatchTheResult() {
-        val r = QuickAddParser.parse("Call mom wed 5pm !! @wo // ring twice\n- buy flowers", context())
+        val r = QuickAddParser.parse("Call mom wed 5pm !! +wo // ring twice\n- buy flowers", context())
         assertEquals(
             listOf(
                 QuickAddToken.DueDate(TextSpan(9, 12), LocalDate(2026, 11, 25)),

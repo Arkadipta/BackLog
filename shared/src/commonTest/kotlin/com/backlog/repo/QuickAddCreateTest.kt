@@ -1,6 +1,8 @@
 package com.backlog.repo
 
 import com.backlog.db.Seeds
+import com.backlog.model.TaskField
+import com.backlog.parse.ContextMatch
 import com.backlog.parse.ListMatch
 import com.backlog.parse.NOW
 import com.backlog.parse.QuickAddParser
@@ -13,7 +15,9 @@ import kotlinx.datetime.toInstant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.ExperimentalTime
 
 /** `TaskRepository.createFromQuickAdd` (1.8), on Wed 25 Nov 2026, 10:30 in Kolkata. */
@@ -30,7 +34,16 @@ class QuickAddCreateTest {
         return Setup(f, lists)
     }
 
-    private fun Setup.parse(text: String) = QuickAddParser.parse(text, context(lists = listOf("Inbox") + lists.keys))
+    private fun Setup.parse(text: String) = QuickAddParser.parse(
+        text,
+        context(lists = listOf("Inbox") + lists.keys, contexts = f.db.queries.repoQueries.liveContexts().executeAsList().map { it.name }),
+    )
+
+    private fun RepoFixture.liveContexts() = db.queries.repoQueries.liveContexts().executeAsList().associate { it.name to it.id }
+
+    private fun RepoFixture.contextsOf(task: String) = db.queries.repoQueries.liveContextIdsOfTask(task).executeAsList().toSet()
+
+    private fun RepoFixture.fieldsOf(task: String) = db.queries.repoQueries.liveFieldsOfTask(task).executeAsList().associate { it.key to it.value_ }
 
     private fun millis(local: String, zone: TimeZone = ZONE) = LocalDateTime.parse(local).toInstant(zone).toEpochMilliseconds()
 
@@ -39,7 +52,7 @@ class QuickAddCreateTest {
         val s = setup("Finance", "Personal")
         val f = s.f
 
-        val bank = f.task(f.tasks.createFromQuickAdd(s.parse("Call bank tomorrow 5pm !high @finance")).id)
+        val bank = f.task(f.tasks.createFromQuickAdd(s.parse("Call bank tomorrow 5pm !high +finance")).id)
         assertEquals("Call bank", bank.title)
         assertEquals(s.lists["Finance"], bank.list_id)
         assertEquals("2026-11-26", bank.due_date)
@@ -70,7 +83,7 @@ class QuickAddCreateTest {
         assertEquals("2026-11-27", paper.due_date)
         assertEquals("focus on the graph construction", paper.notes_md)
 
-        val goa = f.tasks.createFromQuickAdd(s.parse("Plan Goa trip @personal\n- book flights\n- book hotel")).id
+        val goa = f.tasks.createFromQuickAdd(s.parse("Plan Goa trip +personal\n- book flights\n- book hotel")).id
         assertEquals(s.lists["Personal"], f.task(goa).list_id)
         val subs = f.subtasks(goa).map(f::task)
         assertEquals(listOf("book flights", "book hotel"), subs.map { it.title })
@@ -113,15 +126,15 @@ class QuickAddCreateTest {
     fun theListFallsBackToTheGivenListThenTheInbox() = runTest {
         val s = setup("Work", "Errands")
         val f = s.f
-        val unknown = s.parse("Buy gift @birthday")
+        val unknown = s.parse("Buy gift +birthday")
         assertEquals(ListMatch.Unknown("birthday"), unknown.list)
         assertEquals(inbox, f.task(f.tasks.createFromQuickAdd(unknown).id).list_id)
         assertEquals(s.lists["Errands"], f.task(f.tasks.createFromQuickAdd(unknown, s.lists["Errands"]).id).list_id)
         assertEquals(s.lists["Errands"], f.task(f.tasks.createFromQuickAdd(s.parse("Buy gift"), s.lists["Errands"]).id).list_id)
         // A named list wins over the fallback.
-        assertEquals(s.lists["Work"], f.task(f.tasks.createFromQuickAdd(s.parse("Email @wo"), s.lists["Errands"]).id).list_id)
+        assertEquals(s.lists["Work"], f.task(f.tasks.createFromQuickAdd(s.parse("Email +wo"), s.lists["Errands"]).id).list_id)
         // A list renamed (in case only) or deleted since the parse.
-        val parsed = s.parse("Email @work")
+        val parsed = s.parse("Email +work")
         f.lists.rename(s.lists["Work"]!!, "WORK")
         assertEquals(s.lists["Work"], f.task(f.tasks.createFromQuickAdd(parsed).id).list_id)
         f.lists.delete(s.lists["Work"]!!)
@@ -140,10 +153,58 @@ class QuickAddCreateTest {
     }
 
     @Test
+    fun contextsAndFieldsGoInTheSameWriteAndOneUndoRemovesThem() = runTest {
+        val s = setup("Finance")
+        val f = s.f
+        val errands = f.contexts.create("Errands").id
+        f.tick()
+        val parsed = s.parse("Pay rent +finance @errands @Bills @BILLS ref:AC-12 Ref:AC-13 amount:1200")
+        assertEquals(listOf(ContextMatch.Found("Errands"), ContextMatch.New("Bills")), parsed.contexts)
+        val logBefore = f.logSize()
+        val created = f.tasks.createFromQuickAdd(parsed)
+        val task = f.task(created.id)
+        assertEquals("Pay rent ref:AC-12", task.title)
+        assertEquals(s.lists["Finance"], task.list_id)
+        val bills = f.liveContexts().getValue("Bills")
+        assertEquals(setOf(errands, bills), f.contextsOf(created.id))
+        assertEquals(mapOf("Ref" to "AC-13", "amount" to "1200"), f.fieldsOf(created.id))
+        assertTrue(f.logSize() > logBefore)
+
+        f.tick()
+        val before = f.dump()
+        val redo = f.history.undo(created.undo)
+        assertNotNull(f.task(created.id).deleted_at)
+        assertEquals(emptySet(), f.contextsOf(created.id))
+        assertEquals(emptyMap(), f.fieldsOf(created.id))
+        // The context the write made goes too; the one that existed stays.
+        assertEquals(mapOf("Errands" to errands), f.liveContexts())
+        f.tick()
+        f.history.undo(redo)
+        assertEquals(before, f.dump())
+    }
+
+    @Test
+    fun contextNamesAreMatchedWhenTheTaskIsCreated() = runTest {
+        val s = setup()
+        val f = s.f
+        val errands = f.contexts.create("Errands").id
+        // Parsed as new (the context arrived since), or with two spellings: either way, one context.
+        val parsed = s.parse("Buy milk").copy(
+            contexts = listOf(ContextMatch.New("errands"), ContextMatch.New("Garden"), ContextMatch.New(" garden "), ContextMatch.New(" ")),
+            fields = listOf(TaskField("qty", "2"), TaskField("Qty", "3"), TaskField("note", " "), TaskField(" ", "x")),
+        )
+        val id = f.tasks.createFromQuickAdd(parsed).id
+        val live = f.liveContexts()
+        assertEquals(setOf("Errands", "Garden"), live.keys)
+        assertEquals(setOf(errands, live.getValue("Garden")), f.contextsOf(id))
+        assertEquals(mapOf("Qty" to "3"), f.fieldsOf(id))
+    }
+
+    @Test
     fun oneUndoRemovesTheTaskAndItsSubTasks() = runTest {
         val s = setup("Personal")
         val f = s.f
-        val parsed = s.parse("Plan Goa trip every fri ^9am @personal // budget 40k\n- book flights\n- book hotel")
+        val parsed = s.parse("Plan Goa trip every fri ^9am +personal // budget 40k\n- book flights\n- book hotel")
         val created = f.tasks.createFromQuickAdd(parsed)
         val subs = f.subtasks(created.id)
         assertEquals(2, subs.size)

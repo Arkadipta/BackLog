@@ -18,7 +18,7 @@ final class AppSettings {
         didSet { defaults.set(dateOrder == .monthDay ? "monthDay" : "dayMonth", forKey: Key.dateOrder) }
     }
 
-    /// Where quick-add puts a task with no `@list`; nil is the Inbox.
+    /// Where quick-add puts a task with no `+list`; nil is the Inbox.
     var defaultListId: String? {
         didSet { defaults.set(defaultListId, forKey: Key.defaultListId) }
     }
@@ -47,6 +47,9 @@ final class AppSettings {
             timeZone: Kotlinx_datetimeTimeZone.companion.currentSystemDefault(),
             dateOrder: dateOrder,
             listNames: lists.map(\.name),
+            // Until 2.9 passes the contexts, every `@name` parses as new; saving
+            // still attaches an existing context of that name.
+            contextNames: [],
             literalRanges: literalRanges
         )
     }

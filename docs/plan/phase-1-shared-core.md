@@ -738,7 +738,67 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
 - a repeated key;
 - a mix of every token in one line.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.** Package `com.backlog.parse` unless noted.
+
+  | Item | Visibility | File |
+  | --- | --- | --- |
+  | `ContextMatch` (`Found`, `New`), tokens `ContextName` and `Field`, `TokenKind.CONTEXT` / `FIELD`; `QuickAddContext.contextNames`; `ParseResult.contexts` and `fields` | public | `QuickAdd.kt` |
+  | `listAt` (now `+`), `contextAt`, `fieldAt`, `sigilName`, `matchContext`; `ContextPiece`, `FieldPiece` | internal | `Phrases.kt` |
+  | `UnitShape.QUOTED_SIGIL` (was `QUOTED_LIST`) and `isSigil`: `+"…"` and `@"…"` are one unit | internal | `Units.kt` |
+  | `slot`: which matches compete for "last one wins" | internal | `Parse.kt` |
+  | `createFromQuickAdd` attaches contexts and sets fields; `fieldEdits` shared with `setField` | public / private | `repo/TaskRepository.kt` |
+  | `named`, `attachNamedEdits`, `linkEdits`, moved out of `ContextRepository` so both repositories use them | internal | `repo/ContextRepository.kt` |
+
+  A field is the existing model `TaskField(key, value)`, so Swift already knows the type.
+- **Rules as built** (decisions.md has them as refinements of D30–D32):
+  - `+name`: an unquoted name starts with a letter. Otherwise every `@list` rule carries over.
+  - `@name`: unquoted, it's letters, digits, `_` and `-`, starting with a letter or a digit; quote anything else. It's matched exactly, ignoring case, against `contextNames`. Several per input. One typed twice is one context, and both tokens leave the title.
+  - `key:value`: the D32 rule, plus no field for a one-letter key before `\` or `/` (drive paths). The value runs from the first colon to the next space. A repeated key keeps the last one and returns the earlier ones to the title, like any repeated kind.
+  - **Last one wins, per slot.** `Parse.slot` gives every context its own slot, every field key one slot, and every other kind one slot. Matches in a slot compete and the last one wins, so the 1.7 rule is unchanged for the old kinds.
+  - Nothing reserves a field key yet. A later token of the form `key:value` must come before `fieldAt` in `matchers`, or it must take more units, because the longest match wins.
+- **`createFromQuickAdd`**, in the same write as the task, so one undo takes back everything, including a context it created:
+  - Each context name is trimmed and de-duplicated ignoring case before any lookup. A context the write creates isn't in the database yet, so a second spelling would otherwise create a second one. The lookup runs at save time, so `New("errands")` attaches an "Errands" that arrived after the parse.
+  - Fields with a blank key or value are skipped. A key given twice writes the same row twice, and the commit keeps the last edit.
+- **Swift.**
+  - `QuickAddContext(timeZone:dateOrder:listNames:contextNames:literalRanges:)`. Swift gets no default arguments.
+  - `ParseResult`'s initializer takes `contexts:fields:` after `list:`.
+  - `onEnum(of: token)` gains `.contextName` and `.field`, and `TokenKind` gains `.context` and `.field`.
+  - No new `KotlinSendable.swift` lines were needed.
+- **Mac changes, the minimum for 1.11.**
+  - The Move to List popover (M) types `+`, and reads a leading `@` as `+`.
+  - `QuickAddChip` has plain `.context` (indigo, `at`) and `.field` (brown, `tag`) chips.
+  - The panel's placeholder and doc comments say `+finance`.
+  - `AppSettings.quickAddContext` passes `contextNames: []`, so every context parses as `New`. Saving still attaches an existing one. **For 2.9:** feed `data.contexts.names()` in here, then the chip can say "new" only when it is.
+  - The quick-add panel attaches contexts and fields from now on, but nothing on the Mac shows them until 2.9.
+- **Not updated:** the installed copy in `/Applications`. 2.8 updates it.
+- **Evidence, 11 Dec 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest`: BUILD SUCCESSFUL. 383 tests on jvm and the Android host and 385 on macosArm64, with 0 failures. The 6 new ones are `QuickAddTagsTest` 4 and `QuickAddCreateTest` 2.
+  - The table now has **380 cases**: `PART_A_CASES` 166, `PART_B_CASES` 129 (both moved to `+list`) and `PART_C_CASES` 85. Every row now also checks `contexts` and `fields`, so no old row grows a stray context or field.
+  - The Done-when items map to these `PART_C_CASES` groups and tests:
+    - a phone number, `C++` and `a@b.com`: "`+` that isn't a list" and "`@` that isn't a context";
+    - escaped and quoted sigils: "Escaped and quoted sigils";
+    - an exact context versus a new one: "Exact contexts versus new ones";
+    - several contexts: "Several contexts";
+    - a URL and a time: "Not fields";
+    - a repeated key: "A repeated key";
+    - every token in one line: two rows, each checking all ten token kinds in order.
+  - Also tested:
+    - the spec's new example (`theSpecsExample`);
+    - token ranges for contexts, fields and `+"…"`;
+    - Backspace on a context chip and on a field chip;
+    - the repository's single undo and redo (`contextsAndFieldsGoInTheSameWriteAndOneUndoRemovesThem`);
+    - matching at save time (`contextNamesAreMatchedWhenTheTaskIsCreated`).
+  - Fuzz: the 10,000 strings now include sigil, context and field fragments, with contexts on or off. New properties:
+    - `contexts` equals the context tokens, de-duplicated;
+    - `fields` equals the field tokens, with no key repeated;
+    - no context is blank, and no field value is empty or starts with `//`.
+
+    It runs in about 0.65 s on the JVM.
+  - Mutation check: 14 deliberate breakages. 12 failed tests at once. The other two:
+    - removing the context's first-character rule survived, until the `@-5` and `@_tmp` rows were added;
+    - removing the repository's last-wins step for fields survived because the step was redundant (the commit already keeps the last edit), so it was deleted.
+  - `xcodegen generate && xcodebuild -scheme BackLog test`: 129 tests passed, with `+` in the quick-add and popover tests, a new `contextsAndFieldsAreSavedWithTheTask`, and `@work` refused by the priority popover. `:androidApp:assembleDebug` and `:synctest:installDist` build; neither uses the parser.
 
 ---
 
