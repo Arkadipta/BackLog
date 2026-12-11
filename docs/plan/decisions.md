@@ -311,6 +311,16 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
   - A sub-task with a status other than TODO or DONE is reset.
 - CalDAV (7.1): Open maps to `NEEDS-ACTION`, Active and Stalled to `IN-PROCESS`, Done to `COMPLETED` and Cancelled to `CANCELLED`.
 
+*Refined in 1.12:*
+- TODO and DONE are stored as NULL. The checkbox, setting TODO or DONE, the fallback and the repairs all write NULL. A TODO or DONE id stored by some other client stands only while its category agrees with `completed_at`.
+- "Writes both" is a rule of the repositories' commit: on an existing task, a write that changes either field also writes the other, with its current value when the write doesn't give one, and the undo set carries both. Creates don't. Under D21 a next instance writes only fields that differ from their defaults, so it starts as TODO with no `status_id` stamp. Repairs write only `status_id`, so a repair can't stamp over a real completion or reopening.
+- The migration's writes for existing lists: `4.sqm` sets `local_meta.status_backfill`, because SQL can't make HLCs. `LocalData.open` then writes, through the change engine, the `list_id` and `status_id` of ONGOING and CANCELLED for every list without those rows. It doesn't write `deleted_at`, so a device that migrates late can't undo a removal made elsewhere. The Inbox's two rows are seeds at HLC zero, like the Inbox itself, so a new install has them and never pushes them.
+- A repair waits while the status hasn't arrived (its `category` has no clock) or the task's list has no row. A missing `list_status` row counts as "not in the set", which a concurrent move needs. To keep a half-delivered full push from tripping that, `FieldRegistry` lists `status` and `list_status` before `task`, so a full push and an export send a list's set before its tasks.
+- Deleting a status also tombstones its `list_status` rows. It falls back live tasks only; restoring a deleted task falls it back if its status is gone or its list doesn't use it.
+- Status names aren't unique; D33 doesn't ask for it.
+- Unchecking an open task does nothing, whatever its status.
+- The model is `TaskStatus`, because `Status` is the generated row class for the `status` table, which Swift would find first (as with `Context`).
+
 **D34. Export of the new tables.** The D20 format stays at version 1. `context`, `task_context`, `task_field`, `status` and `list_status` appear under `tables` like `list` and `task`, with per-field HLCs. So import stays merge-safe, and older readers skip what they don't know. There's no separate export with tasks nested inside contexts.
 
 **D35. Dock icon.** Settings › General gets "Show in Dock: Always / While a window is open". The default is Always, which is how the app behaves now.

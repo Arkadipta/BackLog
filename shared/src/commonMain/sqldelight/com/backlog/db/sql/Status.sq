@@ -1,0 +1,57 @@
+-- Task statuses (1.12, D33). Read by the views, the repositories' checks and
+-- D14's repairs, so all three judge a status the same way (StatusRules).
+
+-- Every status, live or not. `arrived`: the category has a clock, so a row a
+-- sync has only partly delivered isn't taken for an Open status named ''.
+statusRows:
+SELECT
+    id,
+    name,
+    category,
+    sort_key,
+    deleted_at,
+    EXISTS (SELECT 1 FROM field_clock c WHERE c.tbl = 'status' AND c.row_id = status.id AND c.field = 'category') AS arrived
+FROM status
+ORDER BY sort_key, id;
+
+statusById:
+SELECT * FROM status WHERE id = ?;
+
+-- Live statuses in order, for placing a new or moved one.
+liveStatusOrder:
+SELECT id, sort_key FROM status WHERE deleted_at IS NULL ORDER BY sort_key, id;
+
+-- Which statuses each list uses besides TODO and DONE.
+liveListStatusPairs:
+SELECT list_id, status_id FROM list_status
+WHERE deleted_at IS NULL AND list_id <> '' AND status_id <> '';
+
+listStatusById:
+SELECT * FROM list_status WHERE id = ?;
+
+-- A status's live list rows, for deleting it.
+liveListStatusesOfStatus:
+SELECT id FROM list_status WHERE status_id = ? AND deleted_at IS NULL ORDER BY id;
+
+-- Every list row's id, for the 4.sqm backfill (StatusBackfill).
+allListIds:
+SELECT id FROM list ORDER BY id;
+
+-- Live tasks with a status, for deleting it: they fall back (D33).
+liveTasksWithStatus:
+SELECT id, completed_at FROM task
+WHERE status_id = :status_id AND deleted_at IS NULL
+ORDER BY id;
+
+-- A list's live tasks with a status, for taking it off the list.
+liveTasksOfListWithStatus:
+SELECT id, completed_at FROM task
+WHERE status_id = :status_id AND list_id = :list_id AND deleted_at IS NULL
+ORDER BY id;
+
+-- D33's repairs: live tasks that have arrived and store a status. Repairs.kt
+-- has already given the rest of the state.
+repairStatusTasks:
+SELECT id, status_id, completed_at FROM task
+WHERE status_id IS NOT NULL AND deleted_at IS NULL
+ORDER BY id;

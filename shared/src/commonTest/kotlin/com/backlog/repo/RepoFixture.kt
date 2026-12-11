@@ -32,6 +32,7 @@ internal class RepoFixture(var zone: TimeZone = TimeZone.of("Europe/London")) {
     val lists = ListRepository(store)
     val tasks = TaskRepository(store)
     val contexts = ContextRepository(store)
+    val statuses = StatusRepository(store)
     val history = UndoRepository(store)
     val dates = DateViewRepository(store)
     val reminders = ReminderRepository(store)

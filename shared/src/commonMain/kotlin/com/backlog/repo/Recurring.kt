@@ -78,6 +78,8 @@ internal fun WriteScope.nextInstance(task: TaskRow): NextInstance? {
     row += text(id, "rrule", nextRule.toRRule())
     row += text(id, "repeat_from", task.repeat_from)
     row += text(id, "series_id", task.series_id ?: task.id)
+    // A next instance starts as TODO (D33); this only matters for a tombstone written again.
+    row += text(id, "status_id", null)
 
     val edits = recreateOrCreate(row, exists = existing != null)
     for ((otherId, key) in keys) if (otherId != id) edits += text(otherId, "sort_key", key)

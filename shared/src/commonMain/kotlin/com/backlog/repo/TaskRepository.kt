@@ -10,6 +10,7 @@ import com.backlog.model.ListContents
 import com.backlog.model.Priority
 import com.backlog.model.RepeatFrom
 import com.backlog.model.SearchHit
+import com.backlog.model.StatusCategory
 import com.backlog.model.TaskDetail
 import com.backlog.model.TaskItem
 import com.backlog.order.FractionalIndex
@@ -17,6 +18,7 @@ import com.backlog.parse.ListMatch
 import com.backlog.parse.ParseResult
 import com.backlog.parse.QuickAddReminder
 import com.backlog.sync.FieldEdit
+import com.backlog.sync.StatusIds
 import com.backlog.sync.TagIds
 import com.backlog.sync.FieldValue
 import com.backlog.time.timeZoneOrNull
@@ -48,6 +50,9 @@ import com.backlog.db.sql.Task as TaskRow
  *   them along, in the same batch.
  *
  * - Completing a recurring task creates its next instance (1.6).
+ * - A task's status (D33) and `completed_at` agree, and every write that
+ *   changes one writes both ([WriteScope.commit]). Entering a closed status
+ *   is completing; leaving one is reopening.
  *
  * The Flows emit after every write or sync that changes what they show
  * (1.5).
@@ -65,10 +70,11 @@ class TaskRepository internal constructor(private val store: Store) {
             views.progressOfList(listId).executeAsList().map { Triple(it.parent_id, it.total, it.done) },
         )
         val tags = Tags.of(views.tagsOfList(listId, ::TagRow).executeAsList())
+        val statuses = StatusBook.load(store.db.queries.statusQueries)
         val (completed, open) = views.topLevelOfList(listId).executeAsList()
-            .summaries(progress, tags)
+            .summaries(progress, tags, statuses)
             .partition { it.task.isCompleted }
-        ListContents(list, open, completed)
+        ListContents(list, open, completed, statuses.setOf(listId))
     }
 
     /** A task's live sub-tasks in order, with done/total. */
@@ -78,8 +84,10 @@ class TaskRepository internal constructor(private val store: Store) {
 
     /** One task with its list, parent and sub-tasks. Emits null while it doesn't exist or is deleted. */
     fun detail(taskId: String): Flow<TaskDetail?> = store.observe(*Tables.ROWS) {
-        val task = views.liveTaskById(taskId).executeAsOneOrNull()?.toModel() ?: return@observe null
+        val row = views.liveTaskById(taskId).executeAsOneOrNull() ?: return@observe null
+        val task = row.toModel()
         val tags = if (task.isSubtask) Tags.NONE else Tags.of(views.tagsOfTask(taskId, ::TagRow).executeAsList())
+        val statuses = StatusBook.load(store.db.queries.statusQueries)
         TaskDetail(
             task = task,
             list = views.liveListById(task.listId).executeAsOneOrNull()?.toModel(),
@@ -89,6 +97,8 @@ class TaskRepository internal constructor(private val store: Store) {
             ),
             contexts = tags.contextsOf(taskId),
             fields = tags.fieldsOf(taskId),
+            status = statuses.effective(row),
+            statuses = if (task.isSubtask) emptyList() else statuses.setOf(task.listId),
         )
     }
 
@@ -115,12 +125,12 @@ class TaskRepository internal constructor(private val store: Store) {
             rank(
                 views.searchMatches(match) { local_id, id, list_id, parent_id, title, notes_md, priority, due_date,
                     due_time, time_zone, reminder_at, reminder_offset_min, rrule, repeat_from, series_id,
-                    completed_at, sort_key, updated_at, deleted_at, snoozed_until, hits, notes_snippet ->
+                    completed_at, sort_key, updated_at, deleted_at, snoozed_until, status_id, hits, notes_snippet ->
                     SearchMatch(
                         TaskRow(
                             local_id, id, list_id, parent_id, title, notes_md, priority, due_date, due_time,
                             time_zone, reminder_at, reminder_offset_min, rrule, repeat_from, series_id,
-                            completed_at, sort_key, updated_at, deleted_at, snoozed_until,
+                            completed_at, sort_key, updated_at, deleted_at, snoozed_until, status_id,
                         ),
                         hits,
                         notes_snippet,
@@ -394,11 +404,49 @@ class TaskRepository internal constructor(private val store: Store) {
         completeTask(liveTask(taskId), includeSubtasks)
     }
 
-    /** Marks the task open again. Its sub-tasks are left alone. */
+    /**
+     * Marks a closed task open again, as TODO whatever closed it (D33). Its
+     * sub-tasks are left alone. An open task stays as it is.
+     */
     @Throws(Exception::class)
     suspend fun uncomplete(taskId: String): UndoSet = store.write {
-        liveTask(taskId)
-        commit(listOf(integer(taskId, "completed_at", null)))
+        val task = liveTask(taskId)
+        if (task.completed_at == null) return@write UndoSet.EMPTY
+        commit(listOf(integer(taskId, "completed_at", null), fallBack(taskId)))
+    }
+
+    /**
+     * Sets the task's status (D33). Entering a closed category (DONE,
+     * CANCELLED) from an open one does exactly what [complete] does: it sets
+     * `completedAt` and creates a recurring task's next instance, cancelling
+     * included, and the result says so. Leaving a closed category does what
+     * [uncomplete] does. Between two open ones, or two closed ones (the
+     * completion time stays), only the status changes. Setting the status the
+     * task has does nothing.
+     *
+     * @throws IllegalArgumentException for an unknown or deleted status.
+     * @throws IllegalStateException for a status the task's list doesn't use,
+     *   or any but TODO and DONE on a sub-task, which has only the checkbox.
+     */
+    @Throws(Exception::class)
+    suspend fun setStatus(taskId: String, statusId: String): Completion = store.write {
+        val task = liveTask(taskId)
+        val target = liveStatus(statusId)
+        val builtIn = StatusIds.isBuiltIn(statusId)
+        check(builtIn || task.parent_id == null) { "sub-tasks have only TODO and DONE" }
+        if (!builtIn) {
+            val pair = store.db.queries.statusQueries.listStatusById(StatusIds.inList(task.list_id, statusId)).executeAsOneOrNull()
+            check(pair != null && pair.deleted_at == null) { "list ${task.list_id} doesn't use status $statusId" }
+        }
+        // TODO and DONE are stored as NULL, which reads as one or the other by completed_at.
+        val stored = if (builtIn) null else statusId
+        val closing = StatusCategory.fromToken(target.category).isClosed
+        when {
+            closing && task.completed_at == null -> completeTask(task, includeSubtasks = false, statusId = stored)
+            !closing && task.completed_at != null ->
+                Completion(commit(listOf(integer(taskId, "completed_at", null), text(taskId, "status_id", stored))), emptyList(), null)
+            else -> Completion(commit(listOf(text(taskId, "status_id", stored))), emptyList(), null)
+        }
     }
 
     /** Tombstones the task and its live sub-tasks, all with the same `deleted_at`. */
@@ -430,6 +478,8 @@ class TaskRepository internal constructor(private val store: Store) {
             task.list_id.takeIf { isLiveList(it) } ?: Seeds.INBOX_ID
         }
         val edits = mutableListOf(integer(taskId, "deleted_at", null), text(taskId, "list_id", listId))
+        // Its status may have been deleted meanwhile, or not be one the Inbox it comes back to uses (D33).
+        edits += fallBackOnMove(task, listId)
         for (child in q.childrenDeletedWith(taskId, deletedAt).executeAsList()) {
             edits += integer(child.id, "deleted_at", null)
             edits += text(child.id, "list_id", listId)
@@ -454,6 +504,8 @@ class TaskRepository internal constructor(private val store: Store) {
             text(taskId, "list_id", listId),
             text(taskId, "sort_key", Ordering.atEnd(topLevel(listId), taskId).getValue(taskId)),
         )
+        // A status the new list doesn't use falls back to TODO or DONE (D33).
+        edits += fallBackOnMove(task, listId)
         for (child in q.liveChildren(taskId).executeAsList()) edits += text(child.id, "list_id", listId)
         commit(edits)
     }
@@ -496,6 +548,8 @@ class TaskRepository internal constructor(private val store: Store) {
         val edits = listOf(
             text(taskId, "parent_id", above.id),
             text(taskId, "sort_key", Ordering.atEnd(children(above.id), taskId).getValue(taskId)),
+            // Sub-tasks have only the checkbox: back to TODO or DONE (D33).
+            fallBack(taskId),
         )
         IndentResult.Indented(above.id, commit(edits))
     }
@@ -556,11 +610,16 @@ class TaskRepository internal constructor(private val store: Store) {
         rrule?.trim()?.takeIf { it.isNotEmpty() }?.let { RepeatRule.parse(it).toRRule() }
 }
 
-/** [TaskRepository.complete], inside a write; the reminder's Complete action shares it (1.9). */
-internal fun WriteScope.completeTask(task: TaskRow, includeSubtasks: Boolean): Completion {
+/**
+ * [TaskRepository.complete], inside a write; the reminder's Complete action
+ * shares it (1.9), and so does [TaskRepository.setStatus] entering a closed
+ * category (D33). [statusId] is the closed status to store: null is DONE.
+ */
+internal fun WriteScope.completeTask(task: TaskRow, includeSubtasks: Boolean, statusId: String? = null): Completion {
     val edits = mutableListOf<FieldEdit>()
     val next = if (task.completed_at == null) {
         edits += integer(task.id, "completed_at", now)
+        edits += text(task.id, "status_id", statusId)
         nextInstance(task)
     } else {
         null

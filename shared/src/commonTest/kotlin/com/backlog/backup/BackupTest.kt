@@ -4,13 +4,13 @@ import com.backlog.db.Seeds
 import com.backlog.model.ListColor
 import com.backlog.model.Priority
 import com.backlog.model.RepeatFrom
+import com.backlog.model.StatusCategory
+import com.backlog.model.TaskStatus
 import com.backlog.repo.ReminderSpec
 import com.backlog.repo.RepoFixture
 import com.backlog.repo.TaskDraft
 import com.backlog.sync.Relay
-import kotlinx.coroutines.test.runTest
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalTime
+import com.backlog.sync.StatusSeeds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -19,6 +19,9 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
 
 /** JSON export and import (D20). */
 class BackupTest {
@@ -65,6 +68,15 @@ class BackupTest {
         tasks.setField(absolute, "Amount", "1,200 \"£\"")
         tasks.setField(absolute, "Due", "Friday")
         tasks.removeField(absolute, "due")
+        // Statuses (D34): a renamed seed, a new one on a list, one taken off, a deleted one, and tasks in them.
+        statuses.rename(TaskStatus.TODO_ID, "To do")
+        val review = statuses.create("REVIEW", StatusCategory.ACTIVE).id
+        statuses.addToList(work, review)
+        statuses.removeFromList(work, StatusSeeds.CANCELLED_ID)
+        statuses.delete(statuses.create("Gone", StatusCategory.STALLED).id)
+        tasks.setStatus(tasks.create(work, TaskDraft("in review")).id, review)
+        tasks.setStatus(absolute, StatusSeeds.ONGOING_ID)
+        tasks.setStatus(tasks.create(inbox, TaskDraft("cancelled")).id, StatusSeeds.CANCELLED_ID)
         return full
     }
 

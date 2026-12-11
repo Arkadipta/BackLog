@@ -108,7 +108,8 @@ class UndoTest {
         assertNotNull(s.f.task(created[1].id).deleted_at)
         assertNotNull(s.f.task(created[2].id).deleted_at)
         val newIds = created.map { it.id }.toSet()
-        val untouched = s.f.dump().lines().filterNot { line -> newIds.any { line.contains(" $it ") } }
+        // The new rows, and the new list's list_status rows, which name it.
+        val untouched = s.f.dump().lines().filterNot { line -> newIds.any { line.contains(it) } }
         assertEquals(before.lines(), untouched)
 
         // Undoing the same create again finds nothing to change.

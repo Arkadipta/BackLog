@@ -60,7 +60,7 @@ class DateViewRepository internal constructor(private val store: Store) {
             views.progressOfDatedThrough(lastDay).executeAsList().map { Triple(it.parent_id, it.total, it.done) },
         )
         val tags = Tags.of(views.tagsOfDatedThrough(lastDay, ::TagRow).executeAsList())
-        return rows.summaries(progress, tags)
+        return rows.summaries(progress, tags, StatusBook.load(store.db.queries.statusQueries))
     }
 
     private companion object {

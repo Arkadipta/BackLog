@@ -8,6 +8,7 @@ import com.backlog.db.MetaKeys
 import com.backlog.db.Seeds
 import com.backlog.diagnostics.DumpedField
 import com.backlog.diagnostics.DumpedRow
+import com.backlog.model.StatusCategory
 import com.backlog.time.Clock
 import com.backlog.time.SystemClock
 import kotlinx.datetime.TimeZone
@@ -341,9 +342,42 @@ internal class ChangeEngine(
             RepairTask(it.id, it.list_id, it.parent_id, it.has_notes, it.has_repeat, it.deleted_at, tagged)
         }
         val lists = sync.repairLists().executeAsList().associate { it.id to it.deleted_at }
-        val edits = tags.edits + Repairs.plan(tasks, lists, Seeds.INBOX_ID)
+        val taskEdits = Repairs.plan(tasks, lists, Seeds.INBOX_ID)
+        val edits = tags.edits + taskEdits + statusRepairs(tasks, taskEdits, lists.keys)
         if (edits.isEmpty()) return emptyList()
         return writeInTransaction(edits, edits.map { FieldRegistry.field(it.tbl, it.field)!! }, touched)
+    }
+
+    /**
+     * D33's repairs, judged on each task as D14's task repairs leave it
+     * ([taskEdits] applied to [tasks]), so a task promoted out of a checklist
+     * or moved to the Inbox is checked where it ends up. Tasks that haven't
+     * arrived are left alone, as D14 leaves them.
+     */
+    private fun statusRepairs(tasks: List<RepairTask>, taskEdits: List<FieldEdit>, listIds: Set<String>): List<FieldEdit> {
+        val stored = db.queries.statusQueries.repairStatusTasks().executeAsList()
+        if (stored.isEmpty()) return emptyList()
+        val byId = tasks.associateBy { it.id }
+        val after = HashMap<String, RepairTask>()
+        for (e in taskEdits) {
+            val t = after[e.rowId] ?: byId[e.rowId] ?: continue
+            after[e.rowId] = when (e.field) {
+                "list_id" -> t.copy(listId = (e.value as FieldValue.Text).value)
+                "parent_id" -> t.copy(parentId = (e.value as? FieldValue.Text)?.value)
+                "deleted_at" -> t.copy(deletedAt = (e.value as? FieldValue.Integer)?.value)
+                else -> t
+            }
+        }
+        val statusQueries = db.queries.statusQueries
+        val statuses = statusQueries.statusRows().executeAsList()
+            .associate { it.id to StatusInfo(it.id, StatusCategory.fromToken(it.category), it.deleted_at, it.arrived) }
+        val sets = statusQueries.liveListStatusPairs().executeAsList().mapTo(HashSet()) { it.list_id to it.status_id }
+        val candidates = stored.mapNotNull { row ->
+            val t = after[row.id] ?: byId[row.id] ?: return@mapNotNull null
+            if (t.deletedAt != null) return@mapNotNull null
+            StatusTask(t.id, t.listId, t.parentId != null, row.status_id ?: return@mapNotNull null, row.completed_at != null)
+        }
+        return StatusRepairs.plan(candidates, statuses, listIds, sets)
     }
 
     private fun clockOf(tbl: String, rowId: String, field: String): Hlc =

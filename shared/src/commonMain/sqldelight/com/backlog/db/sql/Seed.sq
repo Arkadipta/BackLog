@@ -8,3 +8,12 @@ VALUES (:id, :name, :color, NULL, :sort_key, :is_inbox, 0, NULL);
 
 insertFieldClockIfAbsent:
 INSERT OR IGNORE INTO field_clock(tbl, row_id, field, hlc) VALUES (?, ?, ?, ?);
+
+-- The built-in statuses (D33), and the Inbox's ONGOING and CANCELLED.
+insertStatusIfAbsent:
+INSERT OR IGNORE INTO status(id, name, category, sort_key, updated_at, deleted_at)
+VALUES (:id, :name, :category, :sort_key, 0, NULL);
+
+insertListStatusIfAbsent:
+INSERT OR IGNORE INTO list_status(id, list_id, status_id, updated_at, deleted_at)
+VALUES (:id, :list_id, :status_id, 0, NULL);

@@ -5,6 +5,7 @@ import com.backlog.model.ListColor
 import com.backlog.model.ListSummary
 import com.backlog.model.TaskList
 import com.backlog.sync.FieldEdit
+import com.backlog.sync.StatusSeeds
 import kotlinx.coroutines.flow.Flow
 import com.backlog.db.sql.List as ListRow
 
@@ -30,7 +31,7 @@ class ListRepository internal constructor(private val store: Store) {
         }
     }
 
-    /** Creates a list after every other list. */
+    /** Creates a list after every other list, using ONGOING and CANCELLED besides TODO and DONE (D33). */
     @Throws(Exception::class)
     suspend fun create(name: String, color: ListColor = ListColor.SKY, icon: String? = null): Created = store.write {
         val id = store.newId()
@@ -42,7 +43,7 @@ class ListRepository internal constructor(private val store: Store) {
                 text(id, "icon", icon?.takeIf { it.isNotBlank() }),
                 text(id, "sort_key", key),
                 FieldEdit.integer("list", id, "is_inbox", 0),
-            ),
+            ) + StatusSeeds.NEW_LIST.flatMap { listStatusEdits(id, it) },
         )
         Created(id, undo)
     }

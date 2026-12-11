@@ -45,7 +45,7 @@ class ContextRepository internal constructor(private val store: Store) {
             views.progressOfContext(contextId).executeAsList().map { Triple(it.parent_id, it.total, it.done) },
         )
         val tags = Tags.of(views.tagsOfContext(contextId, ::TagRow).executeAsList())
-        ContextContents(ContextItem(context.id, context.name), views.openTasksOfContext(contextId).executeAsList().summaries(progress, tags))
+        ContextContents(ContextItem(context.id, context.name), views.openTasksOfContext(contextId).executeAsList().summaries(progress, tags, StatusBook.load(store.db.queries.statusQueries)))
     }
 
     /**

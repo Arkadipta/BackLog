@@ -5,7 +5,9 @@ import com.backlog.db.MetaKeys
 import com.backlog.db.Seeds
 import com.backlog.db.testDriver
 import com.backlog.db.toModel
+import com.backlog.model.StatusCategory
 import com.backlog.model.TaskItem
+import com.backlog.model.TaskStatus
 import com.backlog.time.TestClock
 import kotlinx.datetime.TimeZone
 import kotlin.test.assertEquals
@@ -141,6 +143,31 @@ internal fun assertIntegrity(d: String, db: LocalDatabase) {
     val tagged = liveLinks.map { it.task_id }.toSet() + sync.repairFieldTasks().executeAsList()
     for (t in tasks.filter { it.deleted_at == null && it.parent_id != null }) {
         assertTrue(t.id !in tagged, "$d: sub-task ${t.id} has a context or a field")
+    }
+    assertStatusIntegrity(d, db)
+}
+
+/**
+ * D33: every live task's stored status stands. Its category agrees with
+ * `completed_at`, it's live, its list uses it, and a sub-task has only TODO
+ * or DONE.
+ */
+internal fun assertStatusIntegrity(d: String, db: LocalDatabase) {
+    val q = db.queries.statusQueries
+    val statuses = q.statusRows().executeAsList().associateBy { it.id }
+    val sets = q.liveListStatusPairs().executeAsList().map { it.list_id to it.status_id }.toSet()
+    for (t in db.queries.inspectQueries.allTasks().executeAsList().filter { it.deleted_at == null && it.status_id != null }) {
+        val id = t.status_id!!
+        val closed = t.completed_at != null
+        if (StatusIds.isBuiltIn(id)) {
+            assertEquals(id == TaskStatus.DONE_ID, closed, "$d: ${t.id} is ${if (closed) "closed" else "open"} with built-in $id")
+            continue
+        }
+        val s = statuses[id] ?: fail("$d: ${t.id}'s status $id is missing")
+        assertTrue(s.deleted_at == null, "$d: ${t.id} has deleted status ${s.name}")
+        assertEquals(StatusCategory.fromToken(s.category).isClosed, closed, "$d: ${t.id}'s status ${s.name} disagrees with completed_at")
+        assertTrue(t.parent_id == null, "$d: sub-task ${t.id} has status ${s.name}")
+        assertTrue((t.list_id to id) in sets, "$d: ${t.id}'s list ${t.list_id} doesn't use ${s.name}")
     }
 }
 

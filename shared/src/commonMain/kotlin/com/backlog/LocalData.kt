@@ -8,6 +8,8 @@ import com.backlog.remind.ReminderRepository
 import com.backlog.repo.ContextRepository
 import com.backlog.repo.DateViewRepository
 import com.backlog.repo.ListRepository
+import com.backlog.repo.StatusBackfill
+import com.backlog.repo.StatusRepository
 import com.backlog.repo.Store
 import com.backlog.repo.TaskRepository
 import com.backlog.repo.UndoRepository
@@ -34,6 +36,7 @@ class LocalData internal constructor(internal val store: Store) {
     val lists = ListRepository(store)
     val tasks = TaskRepository(store)
     val contexts = ContextRepository(store)
+    val statuses = StatusRepository(store)
     val undo = UndoRepository(store)
     val dates = DateViewRepository(store)
     val reminders = ReminderRepository(store)
@@ -127,16 +130,20 @@ class LocalData internal constructor(internal val store: Store) {
         private const val CHANGE_LOG = "change_log"
 
         /**
-         * Seeds the database behind [driver] (D5) and builds the repositories.
+         * Seeds the database behind [driver] (D5), finishes a migration's
+         * logged writes ([StatusBackfill]) and builds the repositories.
          * If that fails the driver is closed, so a retry starts clean.
          */
         fun open(driver: SqlDriver, clock: Clock = SystemClock, timeZone: (() -> TimeZone)? = null): LocalData = try {
             val db = LocalDatabase.open(driver, clock)
-            if (timeZone == null) {
+            val data = if (timeZone == null) {
                 LocalData(Store(db, ChangeEngine(db, clock), clock))
             } else {
                 LocalData(Store(db, ChangeEngine(db, clock, timeZone()), clock, timeZone))
             }
+            // 4.sqm's lists get their ONGOING and CANCELLED rows (D33), once.
+            StatusBackfill.runIfPending(db, data.store.engine)
+            data
         } catch (e: Throwable) {
             driver.close()
             throw e

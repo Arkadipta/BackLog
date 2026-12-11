@@ -17,7 +17,7 @@ data class ListSummary(
 /** A task's checklist progress, shown on its row as `done/total`. */
 data class SubtaskProgress(val done: Int, val total: Int)
 
-/** A task row: the task, its sub-tasks' progress, and its contexts and fields as chips. */
+/** A task row: the task, its sub-tasks' progress, its contexts and fields as chips, and its status. */
 data class TaskSummary(
     val task: TaskItem,
     /** Null when the task has no live sub-tasks. */
@@ -26,6 +26,12 @@ data class TaskSummary(
     val contexts: List<ContextItem> = emptyList(),
     /** By key, ignoring case. */
     val fields: List<TaskField> = emptyList(),
+    /**
+     * The task's status (D33): TODO or DONE unless it has another its list
+     * uses. Its category's [StatusCategory.isClosed] always agrees with
+     * [TaskItem.isCompleted].
+     */
+    val status: TaskStatus,
 )
 
 /** A list's screen. */
@@ -35,6 +41,11 @@ data class ListContents(
     val open: List<TaskSummary>,
     /** The "Completed" group: completed top-level tasks, in the list's order. */
     val completed: List<TaskSummary>,
+    /**
+     * The statuses the list uses, in order: TODO and DONE, plus the ones
+     * added to it. With only those two, the list hides all status UI (D33).
+     */
+    val statuses: List<TaskStatus>,
 )
 
 /** A task's live sub-tasks in checklist order. */
@@ -59,6 +70,10 @@ data class TaskDetail(
     val contexts: List<ContextItem> = emptyList(),
     /** By key, ignoring case; always empty for a sub-task. */
     val fields: List<TaskField> = emptyList(),
+    /** As on [TaskSummary]. A sub-task's is TODO or DONE. */
+    val status: TaskStatus,
+    /** What the task can be set to: its list's statuses, as on [ListContents]. Empty for a sub-task, which has only the checkbox. */
+    val statuses: List<TaskStatus>,
 )
 
 /** A sidebar row in the Contexts section (D31). */

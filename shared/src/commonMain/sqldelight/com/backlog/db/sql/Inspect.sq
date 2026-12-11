@@ -18,3 +18,7 @@ ORDER BY task.completed_at IS NOT NULL, task.id;
 
 taskById:
 SELECT * FROM task WHERE id = ?;
+
+-- Every task, live or not, for tests' integrity checks.
+allTasks:
+SELECT * FROM task ORDER BY id;

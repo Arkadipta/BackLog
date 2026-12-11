@@ -83,3 +83,28 @@ data class ContextItem(val id: String, val name: String)
 
 /** A `key:value` field on a top-level task (D32). Keys are unique per task ignoring case; values are never empty. */
 data class TaskField(val key: String, val value: String)
+
+/**
+ * A task status (D33), such as ONGOING. Statuses are global; each list uses
+ * TODO and DONE plus a subset of the others. Not called `Status`, the name of
+ * the generated row class for the `status` table, which Swift would find
+ * first (as with `Context`).
+ */
+data class TaskStatus(
+    val id: String,
+    val name: String,
+    val category: StatusCategory,
+    /** Fractional index; ties go by [id] (D8). */
+    val sortKey: String,
+) {
+    /** TODO and DONE: every list has them, and they can't be deleted or taken off a list. */
+    val isBuiltIn: Boolean get() = id == TODO_ID || id == DONE_ID
+
+    companion object {
+        /** TODO's fixed id: `uuidV5(NS_BACKLOG, "status:todo")`. */
+        val TODO_ID: String = com.backlog.sync.StatusIds.seed("todo")
+
+        /** DONE's fixed id: `uuidV5(NS_BACKLOG, "status:done")`. */
+        val DONE_ID: String = com.backlog.sync.StatusIds.seed("done")
+    }
+}
