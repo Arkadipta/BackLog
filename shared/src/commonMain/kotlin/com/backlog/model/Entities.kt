@@ -73,3 +73,13 @@ sealed interface Reminder {
      */
     data class BeforeDue(val minutes: Int, override val atMillis: Long, override val timeZone: String?) : Reminder
 }
+
+/**
+ * A context (D31), such as "errands" in `@errands`: a label a top-level task
+ * can carry any number of, across lists. Names are unique ignoring case.
+ * Not called `Context`, which Android's `android.content.Context` would clash with.
+ */
+data class ContextItem(val id: String, val name: String)
+
+/** A `key:value` field on a top-level task (D32). Keys are unique per task ignoring case; values are never empty. */
+data class TaskField(val key: String, val value: String)

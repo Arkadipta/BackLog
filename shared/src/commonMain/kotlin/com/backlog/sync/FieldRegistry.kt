@@ -83,7 +83,28 @@ internal object FieldRegistry {
         integerOrNull("snoozed_until")
     }
 
-    val tables: List<TableSpec> = listOf(list, task)
+    /** D31. */
+    val context = table("context") {
+        text("name", "")
+        integerOrNull("deleted_at")
+    }
+
+    /** D31: a task–context link; its id follows from the pair ([com.backlog.repo.TagIds]). */
+    val taskContext = table("task_context") {
+        text("task_id", "")
+        text("context_id", "")
+        integerOrNull("deleted_at")
+    }
+
+    /** D32: a key:value field; its id follows from the task and the lowercase key. */
+    val taskField = table("task_field") {
+        text("task_id", "")
+        text("key", "")
+        text("value", "")
+        integerOrNull("deleted_at")
+    }
+
+    val tables: List<TableSpec> = listOf(list, task, context, taskContext, taskField)
 
     private val byName = tables.associateBy { it.name }
 

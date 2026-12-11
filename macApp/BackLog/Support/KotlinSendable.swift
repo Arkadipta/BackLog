@@ -58,6 +58,16 @@ extension PlannedReminder: @retroactive @unchecked Sendable {}
 extension ReminderDiff: @retroactive @unchecked Sendable {}
 extension BackupRepository: @retroactive @unchecked Sendable {}
 
+// Contexts and fields (1.10): a repository like the others, and the immutable
+// values it and the views return. `ContextRenameResult` is a sealed interface,
+// so it reaches Swift as a protocol and needs no line, like `IndentResult`.
+extension ContextRepository: @retroactive @unchecked Sendable {}
+extension ContextItem: @retroactive @unchecked Sendable {}
+extension TaskField: @retroactive @unchecked Sendable {}
+extension ContextSummary: @retroactive @unchecked Sendable {}
+extension ContextContents: @retroactive @unchecked Sendable {}
+extension Attached: @retroactive @unchecked Sendable {}
+
 // Sync (3.5). The engine runs one cycle at a time under its own lock and
 // publishes a StateFlow; secrets, statuses, reports and test results are
 // immutable.

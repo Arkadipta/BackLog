@@ -126,6 +126,22 @@ internal fun assertIntegrity(d: String, db: LocalDatabase) {
         assertTrue(!t.has_notes && !t.has_repeat, "$d: sub-task ${t.id} has notes or a repeat")
         assertEquals(p.list_id, t.list_id, "$d: sub-task ${t.id} isn't in its parent's list")
     }
+    // D31, D32: one live context per name, links only to live contexts, and tags on top-level tasks only.
+    val sync = db.queries.syncQueries
+    val contexts = sync.repairContexts().executeAsList().filter { it.arrived }
+    val live = contexts.filter { it.deleted_at == null }
+    val dupes = live.groupBy { TagIds.contextName(it.name) }.filterValues { it.size > 1 }
+    assertTrue(dupes.isEmpty(), "$d: contexts share a name: $dupes")
+    val deadContexts = contexts.filter { it.deleted_at != null }.map { it.id }.toSet()
+    val liveLinks = sync.repairLinks().executeAsList().filter { it.arrived && it.deleted_at == null }
+    for (link in liveLinks) {
+        assertTrue(link.context_id !in deadContexts, "$d: live link ${link.id} to deleted context ${link.context_id}")
+        assertEquals(TagIds.link(link.task_id, link.context_id), link.id, "$d: link ${link.id} isn't its pair's")
+    }
+    val tagged = liveLinks.map { it.task_id }.toSet() + sync.repairFieldTasks().executeAsList()
+    for (t in tasks.filter { it.deleted_at == null && it.parent_id != null }) {
+        assertTrue(t.id !in tagged, "$d: sub-task ${t.id} has a context or a field")
+    }
 }
 
 // Edit builders -------------------------------------------------------------

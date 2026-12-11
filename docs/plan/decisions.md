@@ -247,6 +247,12 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - The sidebar's Contexts section is sorted by name, ignoring case. It has no manual order.
 - A recurring task's next instance gets the same contexts. The links' ids follow from the instance's fixed id, so D21 still holds.
 
+*Refined in 1.10:*
+- A live link to a deleted context moves to the live context with the same name, if there is one, instead of being tombstoned. That's how a merge moves links, and it also keeps a link that an offline device made to a context merged away meanwhile. With no such context, the link is tombstoned with the context's `deleted_at`.
+- A context merged by the repair gets `deleted_at` = its id's UUIDv7 time, so both devices write the same value.
+- Attaching a context, or setting a field that's new or removed, also writes `deleted_at = null`, so it beats an earlier removal on a device that never saw the row. A next instance's copies don't, as D21's refinement requires.
+- The model type is `ContextItem`, because `Context` clashes with `android.content.Context`.
+
 **D32. key:value fields (schema delta).**
 - New synced table `task_field(id, task_id, key, value, deleted_at)`, with the id `UUIDv5(NS_BACKLOG, "field:" + task_id + ":" + lowercase key)`. Removing a field tombstones it.
 - Keys ignore case and keep the casing first typed. Values are non-empty strings, and clearing a value removes the field.

@@ -9,6 +9,8 @@ internal data class RepairTask(
     val hasNotes: Boolean,
     val hasRepeat: Boolean,
     val deletedAt: Long?,
+    /** A live link to a live context, or a live field (D31, D32), after [TagRepairs] has run. */
+    val hasTags: Boolean = false,
 )
 
 /**
@@ -26,8 +28,8 @@ internal data class RepairTask(
  * The rules, in order, for live tasks only:
  * 1. A cycle of live tasks (A under B under A) is broken: its member with the
  *    lowest id moves to the top level.
- * 2. A sub-task with notes or a repeat rule moves to the top level, so nothing
- *    gets hidden. It runs before rule 3, so such a task survives its parent's
+ * 2. A sub-task with notes, a repeat rule, a context or a field moves to the
+ *    top level, so nothing gets hidden (D31, D32). It runs before rule 3, so such a task survives its parent's
  *    deletion instead of being deleted with it.
  * 3. A sub-task whose parent is tombstoned is tombstoned too, with the
  *    parent's `deleted_at`.
@@ -50,6 +52,7 @@ internal object Repairs {
         var parentId = task.parentId
         val hasNotes = task.hasNotes
         val hasRepeat = task.hasRepeat
+        val hasTags = task.hasTags
         var deletedAt = task.deletedAt
         val live get() = deletedAt == null
     }
@@ -92,7 +95,7 @@ internal object Repairs {
                 changed = true
             }
             for (n in nodes) {
-                if (n.live && n.parentId != null && (n.hasNotes || n.hasRepeat)) {
+                if (n.live && n.parentId != null && (n.hasNotes || n.hasRepeat || n.hasTags)) {
                     n.parentId = null
                     changed = true
                 }

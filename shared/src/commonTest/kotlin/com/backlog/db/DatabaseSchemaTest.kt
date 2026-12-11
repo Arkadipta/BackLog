@@ -10,7 +10,7 @@ class DatabaseSchemaTest {
     @Test
     fun driverCreatesTheCurrentVersion() {
         // Derived from the migrations: version = highest N.sqm + 1.
-        assertEquals(3, schema.version)
+        assertEquals(4, schema.version)
         assertEquals(schema.version, testDriver().userVersion())
     }
 
@@ -41,7 +41,32 @@ class DatabaseSchemaTest {
     }
 
     @Test
-    fun hasTheV1TablesIndexesAndTriggers() {
+    fun version3MigratesWithItsData() {
+        val driver = emptyTestDriver()
+        schema.migrate(driver, 1, 3)
+        driver.exec("INSERT INTO task(id, title, snoozed_until) VALUES ('t1', 'Call bank', 1763700000000)")
+        driver.exec("INSERT INTO sync_state(transport, pushed_seq, pull_cursor) VALUES ('cloudflare', 7, '42')")
+        schema.migrate(driver, 3, 4)
+        assertEquals(listOf(listOf("Call bank", "1763700000000")), driver.rows("SELECT title, snoozed_until FROM task", 2))
+        // New synced tables: pull everything again, but push from where it was.
+        assertEquals(listOf(listOf("7", null)), driver.rows("SELECT pushed_seq, pull_cursor FROM sync_state", 2))
+        for (table in listOf("context", "task_context", "task_field")) {
+            assertEquals(listOf("0"), driver.column("SELECT count(*) FROM $table"), table)
+        }
+        driver.exec("INSERT INTO task_fts(task_fts) VALUES ('integrity-check')")
+    }
+
+    @Test
+    fun aTasksContextsAndFieldsUseTheirIndexes() {
+        val driver = testDriver()
+        fun plan(sql: String) = driver.rows("EXPLAIN QUERY PLAN $sql", 4, "x").joinToString { it[3].orEmpty() }
+        assertTrue("task_context_by_task" in plan("SELECT context_id FROM task_context WHERE task_id = ? AND deleted_at IS NULL"))
+        assertTrue("task_context_by_context" in plan("SELECT task_id FROM task_context WHERE context_id = ? AND deleted_at IS NULL"))
+        assertTrue("task_field_by_task" in plan("SELECT key, value FROM task_field WHERE task_id = ? AND deleted_at IS NULL"))
+    }
+
+    @Test
+    fun hasEveryTableIndexAndTrigger() {
         val driver = testDriver()
         val names = driver.column("SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND (name NOT LIKE 'task_fts_%' OR type = 'trigger')").toSet()
         val expected = setOf(
@@ -49,6 +74,10 @@ class DatabaseSchemaTest {
             "list_order", "task_by_list", "task_by_parent", "task_by_due", "task_by_reminder",
             "list_tombstones", "task_tombstones", "field_clock_by_hlc", "change_log_by_field",
             "task_fts_after_insert", "task_fts_before_delete", "task_fts_before_update", "task_fts_after_update",
+            // 2.sqm adds a column only; 3.sqm (1.10):
+            "context", "task_context", "task_field",
+            "task_context_by_task", "task_context_by_context", "task_field_by_task",
+            "context_tombstones", "task_context_tombstones", "task_field_tombstones",
         )
         assertEquals(expected, names)
         assertTrue("spike_note" !in names)
@@ -71,6 +100,10 @@ class DatabaseSchemaTest {
         val driver = testDriver()
         driver.exec("INSERT INTO task(id) VALUES ('t1')")
         driver.exec("INSERT INTO list(id) VALUES ('l1')")
+        driver.exec("INSERT INTO context(id) VALUES ('c1')")
+        driver.exec("INSERT INTO task_context(id) VALUES ('tc1')")
+        driver.exec("INSERT INTO task_field(id) VALUES ('f1')")
+        assertEquals(listOf(listOf("", "", "", "")), driver.rows("SELECT name, tc.task_id, tc.context_id, f.value FROM context, task_context tc, task_field f", 4))
         assertEquals(listOf(listOf("", "", "0", "due", "")), driver.rows("SELECT list_id, title, priority, repeat_from, sort_key FROM task", 5))
         assertEquals(listOf(listOf("", "sky", "0")), driver.rows("SELECT name, color, is_inbox FROM list", 3))
     }

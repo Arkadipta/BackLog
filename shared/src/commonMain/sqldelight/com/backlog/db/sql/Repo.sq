@@ -47,3 +47,35 @@ subtasksToCopy:
 SELECT id, title, priority, sort_key FROM task
 WHERE parent_id = ? AND deleted_at IS NULL
 ORDER BY sort_key, id;
+
+-- Contexts and fields (1.10) ----------------------------------------------
+
+contextById:
+SELECT * FROM context WHERE id = ?;
+
+-- Live contexts, for D31's unique names. A row with no name yet is one a
+-- sync has only partly delivered.
+liveContexts:
+SELECT id, name FROM context WHERE deleted_at IS NULL AND name <> '' ORDER BY id;
+
+linkById:
+SELECT * FROM task_context WHERE id = ?;
+
+-- A context's live links, for deleting or merging it.
+liveLinksOfContext:
+SELECT id, task_id FROM task_context WHERE context_id = ? AND deleted_at IS NULL ORDER BY id;
+
+-- A task's contexts: its live links to live contexts. For indent's refusal and
+-- a next instance's copies.
+liveContextIdsOfTask:
+SELECT task_context.context_id FROM task_context
+JOIN context ON context.id = task_context.context_id
+WHERE task_context.task_id = ? AND task_context.deleted_at IS NULL AND context.deleted_at IS NULL
+ORDER BY task_context.context_id;
+
+fieldById:
+SELECT * FROM task_field WHERE id = ?;
+
+-- A task's live fields.
+liveFieldsOfTask:
+SELECT id, key, value FROM task_field WHERE task_id = ? AND deleted_at IS NULL AND value <> '' ORDER BY id;

@@ -42,6 +42,36 @@ ORDER BY id;
 repairLists:
 SELECT id, deleted_at FROM list;
 
+-- Contexts for D31's repairs. `arrived`: the name has a clock, so a row that
+-- only its deleted_at has reached so far isn't taken for a context named ''.
+repairContexts:
+SELECT
+    id,
+    name,
+    deleted_at,
+    EXISTS (SELECT 1 FROM field_clock c WHERE c.tbl = 'context' AND c.row_id = context.id AND c.field = 'name') AS arrived
+FROM context
+ORDER BY id;
+
+-- Task–context links for D31's repairs; `arrived` as for tasks: both ends have a clock.
+repairLinks:
+SELECT
+    id,
+    task_id,
+    context_id,
+    deleted_at,
+    EXISTS (SELECT 1 FROM field_clock c WHERE c.tbl = 'task_context' AND c.row_id = task_context.id AND c.field = 'task_id')
+        AND EXISTS (SELECT 1 FROM field_clock c WHERE c.tbl = 'task_context' AND c.row_id = task_context.id AND c.field = 'context_id') AS arrived
+FROM task_context
+ORDER BY id;
+
+-- Tasks with a live field that has arrived (its task_id and key have clocks), for D14's promotion rule.
+repairFieldTasks:
+SELECT DISTINCT task_id FROM task_field
+WHERE deleted_at IS NULL
+  AND EXISTS (SELECT 1 FROM field_clock c WHERE c.tbl = 'task_field' AND c.row_id = task_field.id AND c.field = 'task_id')
+  AND EXISTS (SELECT 1 FROM field_clock c WHERE c.tbl = 'task_field' AND c.row_id = task_field.id AND c.field = 'key');
+
 -- The sync engine's bookkeeping (3.2) -------------------------------------
 
 -- What the next restamp may keep: every stamp at or below a bound (D17).

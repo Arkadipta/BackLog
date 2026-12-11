@@ -1,5 +1,6 @@
 package com.backlog.repo
 
+import com.backlog.model.ContextItem
 import com.backlog.model.Priority
 import com.backlog.model.RepeatFrom
 import kotlinx.datetime.LocalDate
@@ -62,6 +63,12 @@ enum class IndentRefusal {
     /** Sub-tasks can't repeat. */
     HAS_REPEAT,
 
+    /** Sub-tasks can't have contexts (D31). */
+    HAS_CONTEXTS,
+
+    /** Sub-tasks can't have key:value fields (D32). */
+    HAS_FIELDS,
+
     /** It has sub-tasks of its own, and tasks nest only two levels deep. */
     HAS_SUBTASKS,
 
@@ -78,4 +85,19 @@ sealed interface IndentResult {
 
     /** Nothing was written. */
     data class Refused(val reason: IndentRefusal) : IndentResult
+}
+
+/** A context attached by name: [contextId] is the existing context with that name, or the one just made. */
+data class Attached(val contextId: String, val undo: UndoSet)
+
+/** The result of renaming a context. */
+sealed interface ContextRenameResult {
+    /**
+     * Done. [contextId] is the context that now has the name: the renamed
+     * one, or after a merge the one that survived it, which may be the other.
+     */
+    data class Renamed(val contextId: String, val undo: UndoSet) : ContextRenameResult
+
+    /** Another context already has the name, ignoring case, and no merge was asked for. Nothing was written. */
+    data class NameTaken(val existing: ContextItem) : ContextRenameResult
 }

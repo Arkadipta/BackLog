@@ -2,9 +2,11 @@ package com.backlog.repo
 
 import app.cash.sqldelight.Query
 import com.backlog.db.toModel
+import com.backlog.model.ContextItem
 import com.backlog.model.DueGroup
 import com.backlog.model.DueSection
 import com.backlog.model.SubtaskProgress
+import com.backlog.model.TaskField
 import com.backlog.model.TaskSummary
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -28,7 +30,52 @@ import com.backlog.db.sql.Task as TaskRow
 internal object Tables {
     const val LIST = "list"
     const val TASK = "task"
+    const val CONTEXT = "context"
+    const val TASK_CONTEXT = "task_context"
+    const val TASK_FIELD = "task_field"
+
+    /** What a task row shows: the task, its list's order, and its chips. */
+    val ROWS = arrayOf(LIST, TASK, CONTEXT, TASK_CONTEXT, TASK_FIELD)
 }
+
+/** A task's contexts and fields, as a tag query returns them (View.sq). */
+internal class Tags(
+    val contexts: Map<String, List<ContextItem>>,
+    val fields: Map<String, List<TaskField>>,
+) {
+    fun contextsOf(taskId: String): List<ContextItem> = contexts[taskId].orEmpty()
+
+    fun fieldsOf(taskId: String): List<TaskField> = fields[taskId].orEmpty()
+
+    companion object {
+        val NONE = Tags(emptyMap(), emptyMap())
+
+        /** Rows of (task_id, kind, a, b), sorted: contexts by name and fields by key, ignoring case. */
+        fun of(rows: List<TagRow>): Tags {
+            if (rows.isEmpty()) return NONE
+            val contexts = HashMap<String, MutableList<ContextItem>>()
+            val fields = HashMap<String, MutableList<TaskField>>()
+            for (r in rows) {
+                if (r.kind == CONTEXT_KIND) {
+                    contexts.getOrPut(r.taskId) { mutableListOf() } += ContextItem(r.a, r.b)
+                } else {
+                    fields.getOrPut(r.taskId) { mutableListOf() } += TaskField(r.a, r.b)
+                }
+            }
+            return Tags(
+                contexts.mapValues { (_, v) -> v.sortedWith(contextOrder) },
+                fields.mapValues { (_, v) -> v.sortedWith(compareBy({ it.key.lowercase() }, { it.key })) },
+            )
+        }
+
+        private const val CONTEXT_KIND = "c"
+    }
+}
+
+internal class TagRow(val taskId: String, val kind: String, val a: String, val b: String)
+
+/** Contexts by name ignoring case (D31: the sidebar has no manual order), then by id. */
+internal val contextOrder: Comparator<ContextItem> = compareBy({ it.name.lowercase() }, { it.id })
 
 /**
  * Runs [read] now and again after every commit that touches one of [tables],
@@ -52,9 +99,9 @@ internal fun <T> Store.observe(vararg tables: String, read: () -> T): Flow<T> = 
     .distinctUntilChanged()
     .flowOn(context)
 
-/** Rows to [TaskSummary]s, with done/total from [progress] (parent id to counts). */
-internal fun List<TaskRow>.summaries(progress: Map<String, SubtaskProgress>): List<TaskSummary> =
-    map { TaskSummary(it.toModel(), progress[it.id]) }
+/** Rows to [TaskSummary]s, with done/total from [progress] (parent id to counts) and chips from [tags]. */
+internal fun List<TaskRow>.summaries(progress: Map<String, SubtaskProgress>, tags: Tags): List<TaskSummary> =
+    map { TaskSummary(it.toModel(), progress[it.id], tags.contextsOf(it.id), tags.fieldsOf(it.id)) }
 
 internal fun progressMap(rows: List<Triple<String?, Long, Long>>): Map<String, SubtaskProgress> =
     rows.mapNotNull { (parent, total, done) ->

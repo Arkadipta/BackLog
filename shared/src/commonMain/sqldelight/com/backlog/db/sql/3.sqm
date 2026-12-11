@@ -1,0 +1,57 @@
+-- Schema version 3 to 4 (task 1.10): contexts (D31) and key:value fields
+-- (D32). The same sync rules as 1.sqm: no foreign keys, no CHECK
+-- constraints, and a default for every NOT NULL column, so remote apply can
+-- create a row from its id and fill it in field by field.
+
+-- A context, such as @errands. Names are unique ignoring case and keep the
+-- casing first typed; two devices that create the same name offline are
+-- merged by a D14 repair (the lowest id survives). UUIDv7 ids.
+CREATE TABLE context (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    deleted_at INTEGER
+);
+
+-- One row per task–context link. The id is
+-- uuidV5(NS_BACKLOG, "tc:" + task_id + ":" + context_id), so the same link
+-- made on two devices is one row. Removing a link tombstones it, and adding it
+-- again clears deleted_at. Top-level tasks only.
+CREATE TABLE task_context (
+    id TEXT NOT NULL PRIMARY KEY,
+    task_id TEXT NOT NULL DEFAULT '',
+    context_id TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    deleted_at INTEGER
+);
+
+-- A key:value field on a task. The id is
+-- uuidV5(NS_BACKLOG, "field:" + task_id + ":" + lowercase key), so a key is
+-- one row per task, ignoring case. Values are never empty: clearing one
+-- tombstones the row. Top-level tasks only.
+CREATE TABLE task_field (
+    id TEXT NOT NULL PRIMARY KEY,
+    task_id TEXT NOT NULL DEFAULT '',
+    key TEXT NOT NULL DEFAULT '',
+    value TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    deleted_at INTEGER
+);
+
+-- A task's contexts, for rows and the detail.
+CREATE INDEX task_context_by_task ON task_context(task_id) WHERE deleted_at IS NULL;
+
+-- A context's tasks, for its view and its sidebar count.
+CREATE INDEX task_context_by_context ON task_context(context_id) WHERE deleted_at IS NULL;
+
+-- A task's fields.
+CREATE INDEX task_field_by_task ON task_field(task_id) WHERE deleted_at IS NULL;
+
+-- Tombstones, for purging (6.1).
+CREATE INDEX context_tombstones ON context(deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX task_context_tombstones ON task_context(deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX task_field_tombstones ON task_field(deleted_at) WHERE deleted_at IS NOT NULL;
+
+-- New synced tables: bootstrap each transport again, to fetch rows that the
+-- previous version skipped (1.3). Applying them again is harmless.
+UPDATE sync_state SET pull_cursor = NULL;
