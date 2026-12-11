@@ -44,8 +44,11 @@ struct QuickAddChip: Identifiable, Equatable {
                 return ("No list “\(unknown.name)”", "questionmark.folder", .warning)
             }
         case .contextName(let token):
-            // 2.9 marks a context that saving will create; the parser needs the names for that.
-            return (token.match.name, "at", .context)
+            switch onEnum(of: token.match) {
+            case .found(let found): return (found.name, "at", .context)
+            // Saving creates it (spec, Quick-add syntax); the chip says so first.
+            case .new(let new): return ("New context “\(new.name)”", "at.badge.plus", .context)
+            }
         case .field(let token):
             return ("\(token.field.key): \(token.field.value)", "tag", .field)
         case .priorityLevel(let token):

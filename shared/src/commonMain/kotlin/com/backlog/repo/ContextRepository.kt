@@ -27,7 +27,7 @@ class ContextRepository internal constructor(private val store: Store) {
     /** Live contexts by name, ignoring case, each with its open count. */
     fun contexts(): Flow<List<ContextSummary>> = store.observe(*Tables.ROWS) {
         views.contextsWithOpenCounts().executeAsList()
-            .map { ContextSummary(ContextItem(it.id, it.name), it.open_count.toInt()) }
+            .map { ContextSummary(ContextItem(it.id, it.name), it.open_count.toInt(), it.task_count.toInt()) }
             .sortedWith(compareBy(contextOrder) { it.context })
     }
 

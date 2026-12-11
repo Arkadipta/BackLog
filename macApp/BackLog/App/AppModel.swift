@@ -116,6 +116,7 @@ final class ReadyModels {
     let navigation: NavigationModel
     let undo: UndoModel
     let lists: ListsModel
+    let contexts: ContextsModel
     let dateViews: DateViewsModel
     let tasks: TasksModel
     let taskList: TaskListModel
@@ -139,21 +140,23 @@ final class ReadyModels {
         navigation = NavigationModel()
         undo = UndoModel(repository: data.undo)
         lists = ListsModel(repository: data.lists, navigation: navigation, undo: undo)
+        contexts = ContextsModel(repository: data.contexts, navigation: navigation, undo: undo)
         dateViews = DateViewsModel(repository: data.dates)
-        tasks = TasksModel(repository: data.tasks, undo: undo)
+        tasks = TasksModel(repository: data.tasks, contexts: data.contexts, undo: undo)
         taskList = TaskListModel(repository: data.tasks, tasks: tasks)
         inspector = InspectorModel(repository: data.tasks, tasks: tasks)
         search = SearchModel(repository: data.tasks)
         palette = PaletteModel(repository: data.tasks)
-        quickAdd = QuickAddModel(tasks: tasks, lists: lists, settings: settings)
-        menuBarQuickAdd = QuickAddModel(tasks: tasks, lists: lists, settings: settings)
-        let addField = QuickAddModel(tasks: tasks, lists: lists, settings: settings)
+        quickAdd = QuickAddModel(tasks: tasks, lists: lists, contexts: contexts, settings: settings)
+        menuBarQuickAdd = QuickAddModel(tasks: tasks, lists: lists, contexts: contexts, settings: settings)
+        let addField = QuickAddModel(tasks: tasks, lists: lists, contexts: contexts, settings: settings)
         self.addField = addField
         tasks.addingChanged = { [weak addField] in addField?.reset() }
         reminders = RemindersModel(repository: data.reminders, tasks: data.tasks, undo: undo, notifications: notifications)
         backup = BackupModel(repository: data.backups)
         sync = SyncModel(data: data, settings: settings, secrets: secrets ?? InMemorySecretStore(), timing: secrets == nil ? nil : SyncTriggers.Timing())
         lists.start()
+        contexts.start()
         dateViews.start()
         reminders.start()
         if secrets != nil { sync.start() }

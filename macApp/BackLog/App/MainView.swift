@@ -42,6 +42,17 @@ struct MainView: View {
         .alert("Couldn’t undo that", isPresented: isPresent($undo.errorMessage), presenting: undo.errorMessage) { _ in
             Button("OK") {}
         } message: { Text($0) }
+        .alert("That didn’t work", isPresented: contextError, presenting: models.contexts.errorMessage) { _ in
+            Button("OK") {}
+        } message: { Text($0) }
+    }
+
+    /// A context write from the main window failed. Settings shows its own.
+    private var contextError: Binding<Bool> {
+        Binding(
+            get: { models.contexts.errorMessage != nil },
+            set: { if !$0 { models.contexts.errorMessage = nil } }
+        )
     }
 }
 
@@ -110,6 +121,12 @@ private struct MiddleColumn: View {
                 TaskListView(models: models, list: list)
                     // A list starts at its top, with its own add field.
                     .id(id)
+            } else {
+                Color.clear
+            }
+        case .context(let id):
+            if let context = models.contexts.context(id) {
+                ContextTasksView(models: models, context: context).id(id)
             } else {
                 Color.clear
             }

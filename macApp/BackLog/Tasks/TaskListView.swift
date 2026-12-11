@@ -80,6 +80,39 @@ struct DateTasksView: View {
     }
 }
 
+/// A context's view (D31): its open top-level tasks across every list, in
+/// the sidebar's list order, each row saying its list. The add field gives
+/// the new task this context.
+struct ContextTasksView: View {
+    let models: ReadyModels
+    let context: ContextItem
+
+    var body: some View {
+        let model = models.contexts
+        let contents = model.contents?.context.id == context.id ? model.contents : nil
+        let rows = TaskRow.rows(for: contents?.tasks ?? [], in: models.tasks)
+        TaskListContainer(models: models, rows: rows) {
+            ForEach(rows) { row in
+                TaskRowView(models: models, row: row, showsList: true).taskListRow(row)
+            }
+            AddTaskRow(prompt: "Add a task with @\(context.name)", defaults: .init(contextId: context.id), models: models)
+        }
+        .overlay {
+            if let contents, contents.tasks.isEmpty {
+                ContentUnavailableView(
+                    "No open tasks", systemImage: "at",
+                    description: Text("Tasks with @\(context.name) appear here, from every list.")
+                )
+                .allowsHitTesting(false)
+            }
+        }
+        .navigationTitle("@" + context.name)
+        .navigationSubtitle("Context")
+        .onChange(of: context.id, initial: true) { model.showContents(context.id) }
+        .onDisappear { model.stopShowing(context.id) }
+    }
+}
+
 extension DueGroup {
     var title: String {
         switch self {
@@ -174,6 +207,7 @@ private struct TaskListContainer<Content: View>: View {
         case "e": return run(.field(.repeats))
         case "p": return run(.field(.priority))
         case "m": return run(.field(.list))
+        case "c": return run(.field(.contexts))
         default: return .ignored
         }
     }

@@ -18,7 +18,7 @@ enum Command: Hashable {
     /// In the palette's order. The lists come separately.
     static let all: [Command] = [
         .newTask, .complete, .rename, .addSubtask, .field(.due), .field(.reminder), .field(.repeats),
-        .field(.priority), .field(.list), .indent, .outdent, .moveUp, .moveDown, .delete,
+        .field(.priority), .field(.list), .field(.contexts), .indent, .outdent, .moveUp, .moveDown, .delete,
         .undo, .redo, .newList, .search, .toggleInspector, .go(.today), .go(.planned), .go(.calendar),
     ]
 
@@ -61,6 +61,7 @@ enum Command: Hashable {
         case .field(.repeats): "repeat"
         case .field(.priority): "exclamationmark"
         case .field(.list): "tray.and.arrow.up"
+        case .field(.contexts): "at"
         case .moveUp: "arrow.up"
         case .moveDown: "arrow.down"
         case .delete: "trash"
@@ -71,6 +72,7 @@ enum Command: Hashable {
         case .go(.today): "sun.max"
         case .go(.planned): "calendar.badge.clock"
         case .go(.calendar): "calendar"
+        case .go(.context): "at"
         case .go: "list.bullet"
         }
     }
@@ -106,6 +108,9 @@ extension ReadyModels {
             return TaskRow.rows(for: dateViews.today.flatMap(\.tasks), in: tasks)
         case .planned:
             return TaskRow.rows(for: dateViews.planned.flatMap(\.tasks), in: tasks)
+        case .context(let id):
+            guard let contents = contexts.contents, contents.context.id == id else { return [] }
+            return TaskRow.rows(for: contents.tasks, in: tasks)
         case .calendar, nil:
             return []
         }
@@ -194,6 +199,7 @@ extension ReadyModels {
         case .field(.repeats): "Set Repeat…"
         case .field(.priority): "Set Priority…"
         case .field(.list): "Move to List…"
+        case .field(.contexts): "Edit Contexts…"
         case .moveUp: "Move Up"
         case .moveDown: "Move Down"
         case .delete: "Delete"
@@ -205,6 +211,7 @@ extension ReadyModels {
         case .go(.planned): "Go to Planned"
         case .go(.calendar): "Go to Calendar"
         case .go(.list(let id)): "Go to \(lists.list(id)?.name ?? "List")"
+        case .go(.context(let id)): "Go to @\(contexts.context(id)?.name ?? "Context")"
         }
     }
 
@@ -283,6 +290,9 @@ extension ReadyModels {
     private func moveSelected(by offset: Int) {
         guard let row = selectedRow, let item = row.item else { return }
         guard isShowingList else {
+            if case .context = navigation.selection {
+                return navigation.show(notice: "A context shows its tasks in their lists’ order. Open the list to move one.")
+            }
             return navigation.show(notice: "Today and Planned are in due-date order.")
         }
         let siblings: [String]
@@ -311,13 +321,15 @@ extension ReadyModels {
         Task { await tasks.delete(task.id) }
     }
 
-    /// D, R, E, P and M open a popover on the selected row.
+    /// D, R, E, P, M and C open a popover on the selected row.
     private func edit(_ kind: FieldKind) {
         guard let item = selectedRow?.item else { return }
         if item.isSubtask {
-            let message = kind == .list
-                ? "A sub-task moves with its parent. Select the parent to move both."
-                : "A sub-task has only a title. Select its parent to set this."
+            let message = switch kind {
+            case .list: "A sub-task moves with its parent. Select the parent to move both."
+            case .contexts: "Only top-level tasks have contexts. Select the parent to give it one."
+            default: "A sub-task has only a title. Select its parent to set this."
+            }
             return navigation.show(notice: message)
         }
         tasks.renamingId = nil
@@ -345,7 +357,8 @@ extension ReadyModels {
     func parse(_ text: String, as kind: FieldKind, for task: TaskItem) -> FieldFragment.Outcome {
         let lists = lists.lists
         return FieldFragment.parse(
-            text, for: kind, task: task, lists: lists, context: settings.quickAddContext(lists: lists)
+            text, for: kind, task: task, lists: lists,
+            context: settings.quickAddContext(lists: lists, contextNames: contexts.names)
         )
     }
 

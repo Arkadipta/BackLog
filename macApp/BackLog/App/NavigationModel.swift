@@ -7,9 +7,11 @@ enum SidebarItem: Hashable {
     case planned
     case calendar
     case list(String)
+    /// A context's view (D31).
+    case context(String)
 }
 
-/// A D, R, E, P or M popover, on a task's row.
+/// A D, R, E, P, M or C popover, on a task's row.
 struct FieldEditor: Identifiable, Equatable {
     let kind: FieldKind
     let taskId: String

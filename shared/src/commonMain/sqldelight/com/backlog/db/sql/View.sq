@@ -182,7 +182,12 @@ SELECT
         JOIN task ON task.id = task_context.task_id
         WHERE task_context.context_id = context.id AND task_context.deleted_at IS NULL
           AND task.parent_id IS NULL AND task.deleted_at IS NULL AND task.completed_at IS NULL
-          AND task.list_id IN (SELECT id FROM list WHERE deleted_at IS NULL)) AS open_count
+          AND task.list_id IN (SELECT id FROM list WHERE deleted_at IS NULL)) AS open_count,
+    (SELECT count(DISTINCT task.id) FROM task_context
+        JOIN task ON task.id = task_context.task_id
+        WHERE task_context.context_id = context.id AND task_context.deleted_at IS NULL
+          AND task.parent_id IS NULL AND task.deleted_at IS NULL
+          AND task.list_id IN (SELECT id FROM list WHERE deleted_at IS NULL)) AS task_count
 FROM context
 WHERE context.deleted_at IS NULL AND context.name <> '';
 

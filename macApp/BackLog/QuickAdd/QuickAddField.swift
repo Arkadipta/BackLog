@@ -82,6 +82,13 @@ struct QuickAddField: NSViewRepresentable {
     let onBackspace: (Int) -> Bool
     /// The field lost the keyboard to another view in its window.
     var onBlur: () -> Void = {}
+    /// The context the `@word` at the caret could be, shown after the caret
+    /// in grey; Tab or Return takes it (2.9).
+    var suggestion: ContextSuggestion?
+    /// The caret's UTF-16 offset, or nil while text is selected.
+    var onCaret: (Int?) -> Void = { _ in }
+    /// Escape while a suggestion shows.
+    var onDismissSuggestion: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -142,19 +149,24 @@ struct QuickAddField: NSViewRepresentable {
         guard let textView = context.coordinator.textView else { return }
         // Text set from outside: cleared after a save, or after a minute.
         if textView.string != text, !textView.hasMarkedText() {
+            context.coordinator.isApplyingUpdate = true
             textView.string = text
             textView.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+            context.coordinator.isApplyingUpdate = false
         }
+        textView.ghost = suggestion.map { QuickAddTextView.Ghost(offset: $0.end, text: $0.ghost) }
         context.coordinator.paint()
         context.coordinator.fitHeight()
     }
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
-        fileprivate var field: QuickAddField
+        var field: QuickAddField
         fileprivate weak var textView: QuickAddTextView?
         /// The edit `shouldChangeTextIn` announced, for `textDidChange`.
         private var pendingEdit: (range: TextSpan, length: Int)?
+        /// SwiftUI is setting the text; the selection it moves isn't news.
+        fileprivate var isApplyingUpdate = false
 
         init(_ field: QuickAddField) { self.field = field }
 
@@ -179,7 +191,17 @@ struct QuickAddField: NSViewRepresentable {
             field.onChange(textView.string, edit)
         }
 
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard !isApplyingUpdate, let textView else { return }
+            let range = textView.selectedRange()
+            field.onCaret(range.length == 0 ? range.location : nil)
+        }
+
         func key(_ key: QuickAddKey) { field.onKey(key) }
+
+        var suggestion: ContextSuggestion? { field.suggestion }
+
+        func dismissSuggestion() { field.onDismissSuggestion() }
 
         func backspace(at offset: Int) -> Bool { field.onBackspace(offset) }
 
@@ -239,9 +261,61 @@ final class QuickAddTextView: NSTextView {
     /// See `QuickAddField.Metrics.inRow`.
     var inRow = false
 
+    /// Grey text drawn just after a character offset: the rest of a
+    /// suggested context's name. It isn't part of the text.
+    struct Ghost: Equatable {
+        let offset: Int
+        let text: String
+    }
+
+    var ghost: Ghost? {
+        didSet { if ghost != oldValue { needsDisplay = true } }
+    }
+
+    private static let tabKey: UInt16 = 48
+
     override func keyDown(with event: NSEvent) {
-        if handle(event) { return }
+        if handleSuggestion(event) || handle(event) { return }
         super.keyDown(with: event)
+    }
+
+    /// Tab or Return takes a suggested context, and Escape hides it. Other
+    /// keys type on, which ignores it.
+    private func handleSuggestion(_ event: NSEvent) -> Bool {
+        guard !hasMarkedText(), let coordinator, let suggestion = coordinator.suggestion,
+              selectedRange() == NSRange(location: suggestion.end, length: 0),
+              event.modifierFlags.intersection([.shift, .control, .option, .command]).isEmpty
+        else { return false }
+        switch event.keyCode {
+        case Self.tabKey, 36, 76:
+            // A space after it, unless one follows already, so typing goes on.
+            let atEnd = suggestion.end == (string as NSString).length
+            let range = NSRange(location: suggestion.start, length: suggestion.end - suggestion.start)
+            insertText(suggestion.replacement + (atEnd ? " " : ""), replacementRange: range)
+            return true
+        case 53:
+            coordinator.dismissSuggestion()
+            return true
+        default:
+            return false
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        drawGhost()
+    }
+
+    private func drawGhost() {
+        guard let ghost, !ghost.text.isEmpty, !hasMarkedText(), let layoutManager, let textContainer, let font,
+              ghost.offset > 0, ghost.offset <= (string as NSString).length
+        else { return }
+        let glyphs = layoutManager.glyphRange(forCharacterRange: NSRange(location: ghost.offset - 1, length: 1), actualCharacterRange: nil)
+        guard glyphs.length > 0 else { return }
+        let glyph = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
+        let line = layoutManager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+        let origin = NSPoint(x: glyph.maxX + textContainerOrigin.x, y: line.minY + textContainerOrigin.y)
+        (ghost.text as NSString).draw(at: origin, withAttributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor])
     }
 
     /// Cmd+Return, Cmd+L and Cmd+W arrive as key equivalents.
