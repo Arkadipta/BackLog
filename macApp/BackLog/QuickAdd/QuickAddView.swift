@@ -38,8 +38,9 @@ struct QuickAddView: View {
 struct QuickAddEditor: View {
     let model: QuickAddModel
     let metrics: QuickAddField.Metrics
-    /// The hint in the empty field.
-    var prompt = "Call bank tomorrow 5pm !high +finance"
+    /// The hint in the empty field. The panel and the menu bar show one of
+    /// `QuickAddHints`, which changes each time they open.
+    var prompt: String?
     let onKey: (QuickAddKey) -> Void
     /// A row's field lost the keyboard.
     var onBlur: () -> Void = {}
@@ -65,12 +66,15 @@ struct QuickAddEditor: View {
                     onChange: { text, edit in model.update(text: text, edit: edit) },
                     onKey: onKey,
                     onBackspace: { model.revertChip(endingAt: $0) },
-                    onBlur: onBlur
+                    onBlur: onBlur,
+                    suggestion: model.suggestion,
+                    onCaret: { model.select(caret: $0) },
+                    onDismissSuggestion: { model.dismissSuggestion() }
                 )
                 .frame(height: fieldHeight ?? metrics.lineHeight)
                 .overlay(alignment: .topLeading) {
                     if model.text.isEmpty {
-                        Text(prompt)
+                        Text(prompt ?? model.hint)
                             .font(.system(size: metrics.font.pointSize))
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)

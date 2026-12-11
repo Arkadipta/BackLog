@@ -1,9 +1,10 @@
 import BackLogCore
 import Foundation
 
-/// The field a D, R, E, P or M popover sets (spec, Main window keys).
+/// The field a D, R, E, P, M or C popover sets (spec, Main window keys).
+/// C's contexts popover is a `ContextEditor`, not a line of quick-add words.
 enum FieldKind: String, CaseIterable, Identifiable {
-    case due, reminder, repeats, priority, list
+    case due, reminder, repeats, priority, list, contexts
 
     var id: String { rawValue }
 
@@ -14,6 +15,7 @@ enum FieldKind: String, CaseIterable, Identifiable {
         case .repeats: "Repeat"
         case .priority: "Priority"
         case .list: "Move to List"
+        case .contexts: "Contexts"
         }
     }
 
@@ -25,6 +27,7 @@ enum FieldKind: String, CaseIterable, Identifiable {
         case .repeats: "e"
         case .priority: "p"
         case .list: "m"
+        case .contexts: "c"
         }
     }
 
@@ -35,6 +38,7 @@ enum FieldKind: String, CaseIterable, Identifiable {
         case .repeats: "every mon, daily, every 3 days after done, never"
         case .priority: "high, med, low, none"
         case .list: "A list’s name"
+        case .contexts: "Add a context"
         }
     }
 }
@@ -78,6 +82,7 @@ enum FieldFragment: Equatable {
         case .repeats: return repeats(text, task: task, context: context)
         case .priority: return priority(text, context: context)
         case .list: return list(text, lists: lists, context: context)
+        case .contexts: return .invalid("Contexts are added one by one.")
         }
     }
 
@@ -88,6 +93,7 @@ enum FieldFragment: Equatable {
         case .repeats: .value(.repeats(rule: nil, from: .due), summary: "Doesn’t repeat")
         case .priority: .value(.priority(.none), summary: "No priority")
         case .list: .invalid("Every task is in a list.")
+        case .contexts: .invalid("Contexts are removed one by one.")
         }
     }
 

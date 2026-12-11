@@ -36,7 +36,7 @@ struct QuickAddTests {
         let lists = models.lists
         try await eventually { lists.lists.count == 3 }
         let clock = clock
-        quickAdd = QuickAddModel(tasks: models.tasks, lists: models.lists, settings: settings) { clock.now }
+        quickAdd = QuickAddModel(tasks: models.tasks, lists: models.lists, contexts: models.contexts, settings: settings) { clock.now }
     }
 
     /// Types `text` at the end, as the field reports it.
@@ -87,9 +87,12 @@ struct QuickAddTests {
 
     @Test func contextsAndFieldsAreSavedWithTheTask() async throws {
         _ = try await data.contexts.create(name: "Phone")
+        let contexts = models.contexts
+        try await eventually { contexts.names == ["Phone"] }
         type("Call bank +finance @phone @garden ref:AC-12")
         #expect(quickAdd.chips.map(\.tint) == [.list(.mint), .context, .context, .field])
-        #expect(quickAdd.chips.map(\.label).suffix(3) == ["phone", "garden", "ref: AC-12"])
+        // The existing context as it's spelled; the new one says it's new (2.9).
+        #expect(quickAdd.chips.map(\.label).suffix(3) == ["Phone", "New context “garden”", "ref: AC-12"])
         let saved = try #require(await quickAdd.save())
         let detail = try await stored(saved.taskId)
         #expect(detail.task.title == "Call bank")

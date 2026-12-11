@@ -20,6 +20,14 @@ struct SettingsView: View {
             }
             .tabItem { Label("Data", systemImage: "externaldrive") }
             Group {
+                if let contexts = app.ready?.contexts {
+                    ContextsSettings(contexts: contexts)
+                } else {
+                    Text("Your tasks aren’t open.").foregroundStyle(.secondary).padding(40)
+                }
+            }
+            .tabItem { Label("Contexts", systemImage: "at") }
+            Group {
                 if let sync = app.ready?.sync {
                     SyncSettings(sync: sync)
                 } else {

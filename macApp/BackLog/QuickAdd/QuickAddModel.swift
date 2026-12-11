@@ -44,6 +44,8 @@ final class QuickAddModel {
         /// N's field: just after `TasksModel.cursorAnchor`, when the task
         /// goes to `listId`. A `+other` task goes to the end of the other list.
         var atCursor = false
+        /// A context view's field (2.9): the task gets this context too.
+        var contextId: String?
 
         /// The panel and the menu bar: the default list, no date.
         static let quickAdd = Defaults()
@@ -61,6 +63,14 @@ final class QuickAddModel {
     private(set) var literalRanges: [TextSpan] = []
     private(set) var status: Status?
     private(set) var isSaving = false
+    /// The empty field's hint: one of `QuickAddHints`, picked again each
+    /// time the panel or the menu bar opens (dogfood.md item 13).
+    private(set) var hint = QuickAddHints.shared.examples[0]
+    /// The caret's UTF-16 offset while nothing is selected, for `suggestion`.
+    private(set) var caret: Int?
+    /// Where the `@` is whose suggestion Escape hid; it stays hidden while
+    /// that word is typed on.
+    private var dismissedSuggestionAt: Int?
     /// Set by the field that's showing the model; see `Defaults`.
     var defaults = Defaults.quickAdd {
         didSet { if defaults != oldValue { status = nil } }
@@ -77,15 +87,27 @@ final class QuickAddModel {
 
     private let tasks: TasksModel
     private let lists: ListsModel
+    private let contexts: ContextsModel
     private let settings: AppSettings
     /// For the minute Escape keeps the text; tests move it.
     private let now: () -> Date
+    /// Picks the hint, a value in 0..<1; tests fix it.
+    private let random: () -> Double
 
-    init(tasks: TasksModel, lists: ListsModel, settings: AppSettings, now: @escaping () -> Date = Date.init) {
+    init(
+        tasks: TasksModel, lists: ListsModel, contexts: ContextsModel, settings: AppSettings,
+        now: @escaping () -> Date = Date.init, random: @escaping () -> Double = { Double.random(in: 0..<1) }
+    ) {
         self.tasks = tasks
         self.lists = lists
+        self.contexts = contexts
         self.settings = settings
         self.now = now
+        self.random = random
+    }
+
+    private func parserContext(literalRanges: [TextSpan]) -> QuickAddContext {
+        settings.quickAddContext(lists: lists.lists, contextNames: contexts.names, literalRanges: literalRanges)
     }
 
     // MARK: - Reading the text
@@ -93,8 +115,7 @@ final class QuickAddModel {
     /// The parse of the text as it stands. It depends on the time of day too
     /// (`5pm` is today or tomorrow), so it isn't cached.
     var result: ParseResult {
-        let context = settings.quickAddContext(lists: lists.lists, literalRanges: literalRanges)
-        return QuickAddParser.shared.parse(text: text, ctx: context)
+        QuickAddParser.shared.parse(text: text, ctx: parserContext(literalRanges: literalRanges))
     }
 
     /// The tokens the parser lifted out, as chips, in text order.
@@ -140,8 +161,36 @@ final class QuickAddModel {
             if text.utf16.count - replaced + edit.length == newText.utf16.count { change = edit }
         }
         literalRanges = LiteralRanges.shift(literalRanges, replacing: change.range, length: change.length)
+        // Typing leaves the caret after what it typed; the field confirms it.
+        caret = Int(change.range.start) + change.length
+        if let at = dismissedSuggestionAt, !newText.utf16.dropFirst(at).starts(with: "@".utf16) {
+            dismissedSuggestionAt = nil
+        }
         text = newText
         status = nil
+    }
+
+    // MARK: - Suggesting a context
+
+    /// The field's selection changed: a caret at this UTF-16 offset, or nil
+    /// for a selection.
+    func select(caret: Int?) {
+        if self.caret != caret { self.caret = caret }
+    }
+
+    /// The existing context that the `@word` before the caret could be
+    /// (2.9). Tab or Return takes it; typing on ignores it.
+    var suggestion: ContextSuggestion? {
+        guard let caret,
+              let found = ContextSuggestion.find(in: text, caret: caret, names: contexts.names),
+              found.start != dismissedSuggestionAt
+        else { return nil }
+        return found
+    }
+
+    /// Escape with a suggestion showing hides it, and leaves the text be.
+    func dismissSuggestion() {
+        dismissedSuggestionAt = suggestion?.start
     }
 
     /// Backspace with the caret at UTF-16 offset `offset` and nothing
@@ -158,7 +207,7 @@ final class QuickAddModel {
         guard let token = before.tokens.last(where: { Int($0.range.end) == offset }),
               !literalRanges.contains(token.range)
         else { return false }
-        let context = settings.quickAddContext(lists: lists.lists, literalRanges: literalRanges + [token.range])
+        let context = parserContext(literalRanges: literalRanges + [token.range])
         guard QuickAddParser.shared.parse(text: text, ctx: context) != before else { return false }
         literalRanges.append(token.range)
         status = nil
@@ -172,6 +221,17 @@ final class QuickAddModel {
         if let keptUntil, now() >= keptUntil { clear() }
         keptUntil = nil
         status = nil
+        pickHint()
+    }
+
+    /// Another example than the last, when there's more than one.
+    private func pickHint() {
+        let examples = QuickAddHints.shared.examples
+        var next = QuickAddHints.shared.pick(random: random())
+        if next == hint, examples.count > 1, let index = examples.firstIndex(of: next) {
+            next = examples[(index + 1) % examples.count]
+        }
+        hint = next
     }
 
     /// Escape, or a click elsewhere: the panel closes without saving, and the
@@ -190,6 +250,8 @@ final class QuickAddModel {
         text = ""
         literalRanges = []
         createdLists = [:]
+        caret = nil
+        dismissedSuggestionAt = nil
     }
 
     // MARK: - Saving
@@ -239,7 +301,8 @@ final class QuickAddModel {
         defer { isSaving = false }
         do {
             let id = try await tasks.createFromQuickAdd(
-                result, fallbackListId: list.id, fallbackDueDate: dueDate, atCursor: atCursor
+                result, fallbackListId: list.id, fallbackDueDate: dueDate, atCursor: atCursor,
+                contextId: defaults.contextId
             )
             // Typing that landed during the save stays.
             if text == typed { clear() }

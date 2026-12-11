@@ -67,11 +67,14 @@ final class TasksModel {
     private var expansions: [String: Task<Void, Never>] = [:]
 
     private let repository: TaskRepository
+    /// For the context view's add field, which attaches its context.
+    private let contexts: ContextRepository?
     private let undo: UndoModel?
 
     /// Without `undo`, writes can't be undone.
-    init(repository: TaskRepository, undo: UndoModel? = nil) {
+    init(repository: TaskRepository, contexts: ContextRepository? = nil, undo: UndoModel? = nil) {
         self.repository = repository
+        self.contexts = contexts
         self.undo = undo
     }
 
@@ -138,19 +141,25 @@ final class TasksModel {
     /// than shown in the main window, because the field shows it.
     ///
     /// With `atCursor`, the task goes just after `cursorAnchor` and becomes
-    /// the next anchor, as `createAtCursor` does (N's field, 2.8).
+    /// the next anchor, as `createAtCursor` does (N's field, 2.8). With
+    /// `contextId`, it also gets that context, in the same step (a context
+    /// view's field, 2.9).
     func createFromQuickAdd(
         _ result: ParseResult, fallbackListId: String?, fallbackDueDate: Kotlinx_datetimeLocalDate? = nil,
-        atCursor: Bool = false
+        atCursor: Bool = false, contextId: String? = nil
     ) async throws -> String {
         let created = try await repository.createFromQuickAdd(
             result: result, fallbackListId: fallbackListId, fallbackDueDate: fallbackDueDate
         )
         var inverse = created.undo
+        // The context may have gone since the view showed; then the task has only what was typed.
+        if let contextId, let contexts, let attached = try? await contexts.attach(taskId: created.id, contextId: contextId) {
+            inverse = attached.then(earlier: inverse)
+        }
         if atCursor, let anchorId = cursorAnchor {
             // The anchor may have gone since N; then the task stays at the end.
             if let placed = try? await repository.reorder(taskId: created.id, afterTaskId: anchorId) {
-                inverse = placed.then(earlier: created.undo)
+                inverse = placed.then(earlier: inverse)
             }
         }
         if atCursor { cursorAnchor = created.id }
@@ -334,6 +343,25 @@ final class TasksModel {
     /// Empty text clears the notes.
     func setNotes(_ id: String, _ notes: String) async {
         await write("Edit Notes") { try await self.repository.setNotes(taskId: id, notesMd: notes.isEmpty ? nil : notes) }
+    }
+
+    /// Sets a field (D32). An empty value removes it. A new key on a field
+    /// that exists renames it, in one step.
+    func setField(_ id: String, key: String, value: String, replacing oldKey: String? = nil) async {
+        let key = key.trimmed
+        guard !key.isEmpty else { return }
+        await write(value.trimmed.isEmpty ? "Remove Field" : "Set Field") {
+            var undo = UndoSet.companion.EMPTY
+            // A live field keeps its key's casing, so a change of case removes it first too.
+            if let oldKey, oldKey != key {
+                undo = try await self.repository.removeField(taskId: id, key: oldKey)
+            }
+            return try await self.repository.setField(taskId: id, key: key, value: value).then(earlier: undo)
+        }
+    }
+
+    func removeField(_ id: String, key: String) async {
+        await write("Remove Field") { try await self.repository.removeField(taskId: id, key: key) }
     }
 
     /// Moves the task, with its sub-tasks, to the end of another list.

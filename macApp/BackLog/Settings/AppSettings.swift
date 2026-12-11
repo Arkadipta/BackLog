@@ -42,14 +42,14 @@ final class AppSettings {
     }
 
     /// What the quick-add parser needs besides the text.
-    func quickAddContext(lists: [TaskList], literalRanges: [TextSpan] = []) -> QuickAddContext {
+    /// `contextNames` tell an existing context from a new one, for its chip;
+    /// saving attaches an existing context of the name either way.
+    func quickAddContext(lists: [TaskList], contextNames: [String] = [], literalRanges: [TextSpan] = []) -> QuickAddContext {
         QuickAddContext(
             timeZone: Kotlinx_datetimeTimeZone.companion.currentSystemDefault(),
             dateOrder: dateOrder,
             listNames: lists.map(\.name),
-            // Until 2.9 passes the contexts, every `@name` parses as new; saving
-            // still attaches an existing context of that name.
-            contextNames: [],
+            contextNames: contextNames,
             literalRanges: literalRanges
         )
     }

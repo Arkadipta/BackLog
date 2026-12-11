@@ -3,15 +3,32 @@ import SwiftUI
 
 /// The small popover D, R, E, P and M open on a row (spec, Main window keys).
 /// It takes quick-add words, such as `fri 5pm`, says under the field what
-/// they mean, and sets them on Return. Escape closes it.
+/// they mean, and sets them on Return. Escape closes it. C's popover edits
+/// the task's contexts instead (2.9).
 struct FieldPopover: View {
     let kind: FieldKind
     let task: TaskItem
+    /// The task's contexts, for C.
+    var contexts: [ContextItem] = []
     let models: ReadyModels
     @State private var text = ""
     @FocusState private var focused: Bool
 
     var body: some View {
+        if kind == .contexts {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(kind.title).font(.headline)
+                ContextEditor(taskId: task.id, contexts: contexts, models: models, onClose: close)
+            }
+            .padding(12)
+            .frame(width: 320)
+        } else {
+            words
+        }
+    }
+
+    /// D, R, E, P and M: a line of quick-add words.
+    @ViewBuilder private var words: some View {
         let outcome = models.parse(text, as: kind, for: task)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
@@ -68,6 +85,8 @@ struct FieldPopover: View {
             }
         case .list:
             return models.lists.list(task.listId)?.name ?? ""
+        case .contexts:
+            return ""
         }
     }
 

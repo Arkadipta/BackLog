@@ -39,7 +39,12 @@ struct TaskRowView: View {
             disclosure(item, hasSubtasks: summary.progress != nil)
             Checkbox(item: item, color: color(of: item), model: models.tasks)
             VStack(alignment: .leading, spacing: 1) {
-                TaskTitle(item: item, model: models.tasks)
+                HStack(spacing: 6) {
+                    TaskTitle(item: item, model: models.tasks)
+                    if !summary.contexts.isEmpty, models.tasks.renamingId != item.id {
+                        RowContexts(contexts: summary.contexts, models: models)
+                    }
+                }
                 if showsList, let list = models.lists.list(item.listId) {
                     Label(list.name, systemImage: list.symbolName)
                         .labelStyle(.titleAndIcon)
@@ -60,11 +65,11 @@ struct TaskRowView: View {
         }
         .modifier(RowBackground(hovering: $hovering))
         .popover(item: fieldEditor(for: item.id), arrowEdge: .bottom) { editor in
-            FieldPopover(kind: editor.kind, task: item, models: models)
+            FieldPopover(kind: editor.kind, task: item, contexts: summary.contexts, models: models)
         }
     }
 
-    /// The D/R/E/P/M popover, when it's open on this task.
+    /// The D/R/E/P/M/C popover, when it's open on this task.
     private func fieldEditor(for id: String) -> Binding<FieldEditor?> {
         let navigation = models.navigation
         return Binding(
@@ -108,6 +113,39 @@ struct TaskRowView: View {
 
     private func color(of item: TaskItem) -> Color {
         models.lists.list(item.listId)?.color.color ?? .secondary
+    }
+}
+
+/// A row's contexts after its title (2.9), kept small so the due chip and
+/// the priority mark still fit: at most two chips, each cut short if it's
+/// long, then a count of the rest. The title gives way first. A click shows
+/// the context's view.
+private struct RowContexts: View {
+    let contexts: [ContextItem]
+    let models: ReadyModels
+
+    static let shown = 2
+    static let chipWidth: CGFloat = 110
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(contexts.prefix(Self.shown), id: \.id) { context in
+                Button { models.navigation.go(to: .context(context.id)) } label: {
+                    CappedWidth(max: Self.chipWidth) { ContextChip(name: context.name) }
+                }
+                .buttonStyle(.plain)
+                .help("Show @\(context.name)")
+            }
+            if contexts.count > Self.shown {
+                Text("+\(contexts.count - Self.shown)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .help(contexts.dropFirst(Self.shown).map { "@" + $0.name }.joined(separator: " "))
+            }
+        }
+        .layoutPriority(1)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Contexts: " + contexts.map(\.name).joined(separator: ", "))
     }
 }
 

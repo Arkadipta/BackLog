@@ -1,8 +1,8 @@
 import BackLogCore
 import SwiftUI
 
-/// Today, Planned, Calendar, then the lists. `List` in a split view's sidebar
-/// brings the translucent material and the selection style.
+/// Today, Planned, Calendar, the lists, then the contexts (D31). `List` in a
+/// split view's sidebar brings the translucent material and the selection style.
 struct SidebarView: View {
     let models: ReadyModels
 
@@ -26,6 +26,15 @@ struct SidebarView: View {
                 }
                 .onMove { source, destination in
                     Task { await lists.move(from: source, to: destination) }
+                }
+            }
+            // By name, with no manual order (D31). Settings renames and deletes them.
+            if !models.contexts.summaries.isEmpty {
+                Section("Contexts") {
+                    ForEach(models.contexts.summaries, id: \.context.id) { summary in
+                        row(summary.context.name, "at", QuickAddChip.Tint.context.color, count: Int(summary.openCount))
+                            .tag(SidebarItem.context(summary.context.id))
+                    }
                 }
             }
         }

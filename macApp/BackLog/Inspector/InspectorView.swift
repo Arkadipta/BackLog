@@ -48,6 +48,8 @@ private struct InspectorForm: View {
                     ListPicker(task: task, models: models)
                     PriorityPicker(task: task, model: models.tasks)
                 }
+                ContextsSection(detail: detail, models: models)
+                FieldsSection(detail: detail, model: models.tasks)
                 DueSection(task: task, models: models)
                 ReminderSection(task: task, model: models.tasks)
                 RepeatSection(task: task, models: models)
