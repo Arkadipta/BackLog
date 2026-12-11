@@ -831,4 +831,50 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
 - seeds merging silently across devices;
 - the migration on a copy of the Mac app's database and on API 31.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | Item | Visibility | File |
+  | --- | --- | --- |
+  | `StatusRepository`: `statuses()`, `listStatuses(listId)`, `create`, `rename`, `reorder`, `delete`, `addToList`, `removeFromList`, `tasksUsing`, `tasksUsingInList`; `LocalData.statuses` | public | `repo/StatusRepository.kt` |
+  | `TaskRepository.setStatus(taskId, statusId): Completion` | public | `repo/TaskRepository.kt` |
+  | `TaskStatus` (`TODO_ID`, `DONE_ID`, `isBuiltIn`), `StatusCategory` (`isClosed`) | public | `model/Entities.kt`, `model/Values.kt` |
+  | `TaskSummary.status`, `TaskDetail.status` and `.statuses`, `ListContents.statuses` | public | `model/Views.kt` |
+  | `StatusIds`, `StatusSeeds`, `StatusRules` (shared by views and repairs), `StatusRepairs` (pure) | internal | `sync/StatusRules.kt` |
+  | `StatusBook` (a view's statuses), `StatusBackfill`, `fallBack`, `fallBackOnMove` | internal | `repo/StatusRepository.kt` |
+  | The pairing of `status_id` and `completed_at` | internal | `WriteScope.commit` in `repo/Store.kt` |
+  | Status queries | generated `StatusQueries` | `db/sql/Status.sq` |
+
+- **Schema version 5.** `4.sqm` adds `status`, `list_status` and `task.status_id`, indexes for a list's set (`list_status_by_list`) and a status's tasks (`task_by_status`), tombstone indexes, resets every `pull_cursor`, and sets `local_meta.status_backfill`. The next schema change is `5.sqm`.
+- **Seeds and the backfill.** The nine statuses and the Inbox's ONGOING and CANCELLED rows are seeds at HLC zero (`Seeds.apply`), so a new install has them and a full push never sends them. SQL can't stamp HLCs, so the migration's writes for other lists happen in `LocalData.open` (`StatusBackfill`), once, through the change engine: `list_id` and `status_id` only, never `deleted_at`. A new database is created, not migrated, so it never sees the marker. The fixed ids are pinned in `theNineBuiltInsAreSeededInOrderAndEveryListStartsWithFour`, for example TODO = `2ca0f954-5d97-51e5-bb1c-98d5e2df3c43`.
+- **Rules as built.** decisions.md has them under D33's 1.12 refinement. The short version:
+  - TODO and DONE are stored as NULL.
+  - On an existing task, `commit` writes `status_id` and `completed_at` together; creates and repairs don't.
+  - `setStatus` into a closed category runs `completeTask` with the status, next instance included. Out of one, it reopens. Between two open or two closed ones, only the status changes, and the completion time stays.
+  - The fallback is `status_id = NULL`. It happens on deleting a status, taking one off a list, `move`, `restore` and `indent`.
+  - `uncomplete` on an open task now does nothing, whatever its status.
+- **Views.** Every row view now listens to `status` and `list_status` too (`Tables.ROWS`). `StatusBook` judges each task with `StatusRules`, the same rules the repairs use. So a status that doesn't stand (deleted, off the list, wrong category, on a sub-task) shows as TODO or DONE until the repair writes it. `ListContents.statuses` has TODO and DONE plus the list's set, in the global order. Only those two means the list hides status UI. `TaskDetail.statuses` is empty for a sub-task.
+- **Repairs.** `ChangeEngine.statusRepairs` runs after D14's task repairs, on the list, parent and tombstone each task ends up with. It waits while a status hasn't arrived (no `category` clock) or the task's list has no row. `FieldRegistry` now lists `status` and `list_status` before `task`, so a full push or an export sends a list's set before its tasks; `aFullPushPulledPartWayNeverFallsATaskBack` cuts a full push at every point. `assertIntegrity`, which every sync test uses, now checks D33 too (`assertStatusIntegrity`).
+- **For 2.10 and 4.x.**
+  - Offer `TaskDetail.statuses`, or `ListContents.statuses` for a key that cycles statuses.
+  - Show a row's chip from `TaskSummary.status`.
+  - Hide status UI when a list's set has only two statuses.
+  - Ask `tasksUsing` or `tasksUsingInList` before a delete or a removal.
+  - `setStatus` returns a `Completion`: closing a task can report open sub-tasks and a next instance, as completing does. Swift reaches the ids as `TaskStatus.companion.TODO_ID` (or `isBuiltIn`).
+- **Swift.** `KotlinSendable.swift` declares `StatusRepository` and `TaskStatus`. `ListContents` and `TaskSummary` gained a parameter each, so `TaskListModel`'s reorder and `RowMoveTests` pass statuses.
+- **Evidence, 12 Dec 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :shared:verifySqlDelightMigration :androidApp:assembleDebug`: BUILD SUCCESSFUL. 426 tests on jvm and the Android host and 428 on macosArm64, with 0 failures. The 37 new ones are `StatusRepositoryTest` 21, `StatusSyncTest` 13 and `DatabaseSchemaTest` +3. `BackupTest`'s `fill()` now has statuses (a renamed seed, a new one on a list, a removal, a deletion, and tasks in them), so every round-trip test covers D34's new tables.
+  - The Done-when items map to these tests:
+    - the NULL status: `aNullStatusReadsAsTodoWhileOpenAndDoneOnceClosed`;
+    - each transition: `betweenOpenCategoriesOnlyTheStatusChangesButBothFieldsAreWritten`, `enteringAClosedCategoryCompletesTheTask`, `betweenClosedCategoriesTheCompletionTimeStays`, `leavingAClosedCategoryReopensTheTask`, `theCheckboxSetsDoneAndUncheckingSetsTodo`, `cancellingARecurringTaskCreatesItsNextInstanceAsTodo`;
+    - the fallback, closed tasks staying closed: `deletingAStatusFallsItsTasksBackAndClosedOnesStayClosed`, `takingAStatusOffAListFallsBackOnlyThatListsTasks`, `movingATaskFallsItBackOnlyWhenTheNewListLacksItsStatus`, `restoringATaskWhoseStatusWentAwayFallsItBack`, `indentClearsTheStatusAndUndoPutsItBack`;
+    - concurrent changes converging, the fields agreeing: `concurrentStatusChangesConvergeWithStatusAndCompletionAgreeing` (each order), `cancellingAndCompletingTheSameRecurringTaskOfflineMakeOneNextInstance`;
+    - each repair: `anOlderBuildThatWritesOnlyCompletedAtIsRepaired`, `aStatusDeletedOnOneDeviceWhileTheOtherSetsItFallsBack`, `aStatusDeletedWhileTheOtherAddsItToAListAndUsesItFallsBack`, `aStatusTakenOffAListWhileTheOtherSetsItFallsBack`, `aTaskMovedToAListWithoutItsStatusWhileTheOtherSetsItFallsBack`, `aTaskIndentedOnOneDeviceWhileTheOtherSetsAStatusIsReset`, `repairsWaitForAStatusThatHasNotArrived`;
+    - seeds merging silently: `seedsMergeSilentlyAndAreNeverPushed` (paired with a secret, so sealed);
+    - every write and its undo: `everyStatusWriteIsUndoneByItsInverseAndRedoneByTheUndosInverse`.
+  - Mutation check: 14 deliberate breaks, each failing at least one test. They were: no pairing; complete, uncomplete, indent and move each keeping the status; tasks before statuses in the registry; each of the four repair rules dropped; a recreated next instance keeping its status; deleting a status leaving its tasks; the backfill writing `deleted_at`; no Inbox seeds. The deleted-status rule survived at first, because deleting a status also takes it off every list. `aStatusDeletedWhileTheOtherAddsItToAListAndUsesItFallsBack` now covers it alone.
+  - Migration: `version4MigratesWithItsDataAndAsksForTheBackfill` and `theMigrationWritesEachListsTwoStatusesAsLoggedChangesOnce`.
+    - Mac app's database: a copy at version 4 (6 lists, 67 tasks, taken with `.backup`) was opened through `synctest device --db COPY dump`, the real open path. Afterwards it was at version 5, with `integrity_check` ok and the FTS check passing. `pushed_seq` stayed 439 and `pull_cursor` was reset. All 67 tasks were NULL, and the 5 non-Inbox lists got 10 logged `list_status` rows (20 changes). Reopening logged nothing more.
+    - `BackLog_API_31` (SQLite 3.32.2): `4.sqm` ran on a version 4 database built from the migrations. It and the new queries gave output identical to the host's sqlite3 3.51.2, with `integrity_check` ok and the FTS check passing.
+  - `xcodegen generate && xcodebuild -scheme BackLog test`: 153 tests passed.
+  - `synctest/run.sh`: all 9 scenarios converged against a local `wrangler dev`.
