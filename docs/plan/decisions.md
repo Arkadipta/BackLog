@@ -231,6 +231,10 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - A backslash escapes either sigil: `\+`, `\@`.
 - Typing `@finance` out of habit now attaches a context called finance. The chip says "context", so it's visible before saving.
 
+*Refined in 1.11:*
+- An unquoted `+name` must start with a letter, not just a non-digit, so `++`, `+-5` and `+5` stay text too. After that letter, anything up to the next space is the name, as for `@list` before: `+work,` is the unknown list "work,".
+- The Mac's Move to List popover (M) also reads a leading `@` as `+`, because it only picks lists.
+
 **D31. Contexts (schema delta).**
 - New synced tables:
   - `context(id, name, deleted_at)`, with UUIDv7 ids.
@@ -253,6 +257,11 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - Attaching a context, or setting a field that's new or removed, also writes `deleted_at = null`, so it beats an earlier removal on a device that never saw the row. A next instance's copies don't, as D21's refinement requires.
 - The model type is `ContextItem`, because `Context` clashes with `android.content.Context`.
 
+*Refined in 1.11 (quick-add):*
+- An unquoted `@name` holds only letters, digits, `_` and `-`, and starts with a letter or a digit. So punctuation stuck to it (`@home,`), `@!`, `@-5` and `@phone:22` stay text. Quote anything else: `@"Deep work"`, `@"🏠"`. A quoted name is trimmed, and an empty one is text.
+- The parser matches against `QuickAddContext.contextNames`, giving `ContextMatch.Found` (spelled as the context is) or `ContextMatch.New` (spelled as typed). The repository matches again when it saves, so a `New` name that exists by then attaches the existing context.
+- A context typed twice, ignoring case, is attached once, spelled as first typed. Both tokens leave the title, unlike a repeated list or date, because both say the same thing.
+
 **D32. key:value fields (schema delta).**
 - New synced table `task_field(id, task_id, key, value, deleted_at)`, with the id `UUIDv5(NS_BACKLOG, "field:" + task_id + ":" + lowercase key)`. Removing a field tombstones it.
 - Keys ignore case and keep the casing first typed. Values are non-empty strings, and clearing a value removes the field.
@@ -265,6 +274,11 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - No existing quick-add token has the form `key:value`, so no key is reserved today. A later token of that form takes precedence over fields.
 - `mailto:x` and similar become fields. Escape them with `\`, or quote them.
 - Top-level tasks only (D31). A next instance copies them, as for contexts.
+
+*Refined in 1.11:*
+- The value is everything after the first colon, so `time:10:30` is the key `time` with the value `10:30`. Quotes in a value are kept (`key:"x"`); a value can't hold a space.
+- A one-letter key before `\` or `/` is a drive letter, not a field: `C:\tmp` and `D:/backup` stay text. A key of two or more letters takes such a value (`path:/usr`).
+- A repeated key works like every other repeated kind: the last one wins and the earlier ones go back into the title (`size:M size:L` gives the title `size:M` and the field size = L). Backspace on the winner makes the earlier one win.
 
 **D33. Task statuses (schema delta).**
 - Categories are fixed in code: Open, Active, Stalled, Closed-Done and Closed-Cancelled. Logic checks the category, never the name.
