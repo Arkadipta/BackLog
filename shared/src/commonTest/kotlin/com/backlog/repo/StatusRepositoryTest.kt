@@ -429,12 +429,60 @@ class StatusRepositoryTest {
     }
 
     @Test
-    fun aNewStatusGoesLastAndKeepsItsCategory() = runTest {
+    fun aNewStatusGoesAtTheEndOfItsCategoryAndKeepsIt() = runTest {
         val f = RepoFixture()
         val id = f.statuses.create("  On hold ", StatusCategory.STALLED).id
-        val last = f.statuses.statuses().first().last()
-        assertEquals(TaskStatus(id, "On hold", StatusCategory.STALLED, last.sortKey), last)
-        assertTrue(!last.isBuiltIn)
+        val all = f.statuses.statuses().first()
+        assertEquals(
+            listOf("TODO", "PLANNING", "ONGOING", "ALMOST", "WAITING", "DELEGATED", "BLOCKED", "On hold", "DONE", "CANCELLED"),
+            all.map { it.name },
+        )
+        val made = all.single { it.id == id }
+        assertEquals(StatusCategory.STALLED, made.category)
+        assertTrue(!made.isBuiltIn)
         assertEquals(listOf("TODO", "ONGOING", "DONE", "CANCELLED"), f.statuses.listStatuses(inbox).first().map { it.name }, "not on any list yet")
+
+        // The last category goes last, and the first one's goes after TODO and PLANNING.
+        f.statuses.create("Abandoned", StatusCategory.CANCELLED)
+        f.statuses.create("Someday", StatusCategory.OPEN)
+        assertEquals(
+            listOf("TODO", "PLANNING", "Someday", "ONGOING", "ALMOST", "WAITING", "DELEGATED", "BLOCKED", "On hold", "DONE", "CANCELLED", "Abandoned"),
+            f.statuses.statuses().first().map { it.name },
+        )
+
+        // An order that isn't grouped (another client's drag) still gives a place: after the last of its category.
+        f.statuses.reorder(todo, done)
+        f.statuses.delete(planning)
+        f.statuses.delete(f.statuses.statuses().first().single { it.name == "Someday" }.id)
+        f.statuses.create("Idea", StatusCategory.OPEN)
+        val order = f.statuses.statuses().first().map { it.name }
+        assertEquals(order.indexOf("TODO") + 1, order.indexOf("Idea"), order.toString())
+    }
+
+    @Test
+    fun everyLiveListsSetIsOneFlow() = runTest {
+        val f = RepoFixture()
+        assertEquals(listOf(StatusSeeds.ONGOING_ID, StatusSeeds.CANCELLED_ID), TaskStatus.NEW_LIST_IDS)
+        val work = f.lists.create("Work").id
+        val home = f.lists.create("Home").id
+        f.statuses.addToList(work, blocked)
+        f.statuses.removeFromList(home, ongoing)
+        f.statuses.removeFromList(home, cancelled)
+        val sets = f.statuses.listStatusSets().first()
+        assertEquals(setOf(inbox, work, home), sets.keys)
+        assertEquals(listOf(todo, ongoing, done, cancelled), sets.getValue(inbox).map { it.id })
+        assertEquals(listOf(todo, ongoing, blocked, done, cancelled), sets.getValue(work).map { it.id })
+        assertEquals(listOf(todo, done), sets.getValue(home).map { it.id })
+        f.lists.delete(home)
+        assertEquals(setOf(inbox, work), f.statuses.listStatusSets().first().keys, "deleted lists leave")
+    }
+
+    @Test
+    fun todayShowsAStatusSetAfterTheTaskWasShown() = runTest {
+        val f = RepoFixture()
+        val t = f.tasks.create(inbox, TaskDraft("Call bank", dueDate = LocalDate(2025, 11, 21))).id
+        assertEquals(todo, f.dates.today().first().flatMap { it.tasks }.single().status.id)
+        f.tasks.setStatus(t, ongoing)
+        assertEquals(ongoing, f.dates.today().first().flatMap { it.tasks }.single().status.id)
     }
 }

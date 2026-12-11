@@ -48,23 +48,37 @@ class StatusRepository internal constructor(private val store: Store) {
     }
 
     /**
-     * Makes a status at the end of the order. Its [category] can't change
-     * afterwards. It isn't on any list until it's added with [addToList].
+     * Every live list's statuses, keyed by list id, each as [listStatuses]
+     * gives it: for a key that steps a task's status in a view that shows
+     * tasks from many lists, and for a list's editor.
+     */
+    fun listStatusSets(): Flow<Map<String, List<TaskStatus>>> = store.observe(Tables.LIST, Tables.STATUS, Tables.LIST_STATUS) {
+        val book = StatusBook.load(statusQueries)
+        statusQueries.liveListIds().executeAsList().associateWith { book.setOf(it) }
+    }
+
+    /**
+     * Makes a status at the end of its category: just after the last live
+     * status of the same category or an earlier one, in [StatusCategory]'s
+     * order, or first if there's none. So a list grouped by category stays
+     * grouped (2.10). Its [category] can't change afterwards. It isn't on any
+     * list until it's added with [addToList].
      *
      * @throws IllegalArgumentException for a blank name.
      */
     @Throws(Exception::class)
     suspend fun create(name: String, category: StatusCategory): Created = store.write {
         val id = store.newId()
-        val key = Ordering.atEnd(liveStatuses(), id).getValue(id)
+        val live = StatusBook.load(statusQueries).live
+        val afterId = live.lastOrNull { it.category.ordinal <= category.ordinal }?.id
+        val keys = Ordering.after(liveStatuses(), id, afterId)
         Created(
             id,
             commit(
                 listOf(
                     text(STATUS, id, "name", cleanName(name)),
                     text(STATUS, id, "category", category.token),
-                    text(STATUS, id, "sort_key", key),
-                ),
+                ) + keys.map { (row, key) -> text(STATUS, row, "sort_key", key) },
             ),
         )
     }

@@ -33,6 +33,10 @@ SELECT * FROM list_status WHERE id = ?;
 liveListStatusesOfStatus:
 SELECT id FROM list_status WHERE status_id = ? AND deleted_at IS NULL ORDER BY id;
 
+-- Live lists, for every list's set (StatusRepository.listStatusSets).
+liveListIds:
+SELECT id FROM list WHERE deleted_at IS NULL ORDER BY sort_key, id;
+
 -- Every list row's id, for the 4.sqm backfill (StatusBackfill).
 allListIds:
 SELECT id FROM list ORDER BY id;
