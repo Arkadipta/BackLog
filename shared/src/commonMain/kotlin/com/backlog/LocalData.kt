@@ -4,6 +4,9 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import com.backlog.backup.BackupRepository
 import com.backlog.db.LocalDatabase
+import com.backlog.model.TextSpan
+import com.backlog.parse.DateOrder
+import com.backlog.parse.QuickAddContext
 import com.backlog.remind.ReminderRepository
 import com.backlog.repo.ContextRepository
 import com.backlog.repo.DateViewRepository
@@ -41,6 +44,21 @@ class LocalData internal constructor(internal val store: Store) {
     val dates = DateViewRepository(store)
     val reminders = ReminderRepository(store)
     val backups = BackupRepository(store)
+
+    /** UTC epoch ms, from the clock the rest of the data uses, so a test that moves the clock moves this too (4.3). */
+    fun nowMillis(): Long = store.clock.nowMillis()
+
+    /**
+     * What [com.backlog.parse.QuickAddParser] needs besides the text, with
+     * "now" and the zone read as [nowMillis] is. The Android app makes its
+     * contexts here, so quick-add's dates agree with Today's (4.3).
+     */
+    fun quickAddContext(
+        dateOrder: DateOrder,
+        listNames: List<String>,
+        contextNames: List<String>,
+        literalRanges: List<TextSpan>,
+    ) = QuickAddContext(store.clock, store.timeZone(), dateOrder, listNames, contextNames, literalRanges)
 
     /**
      * A sync engine for the Cloudflare Worker at [workerUrl] (3.2). Make one
