@@ -34,8 +34,14 @@ class DateFormats(
             in 2..6 -> weekday.format(date.toJavaLocalDate())
             else -> (if (date.year == today.year) day else dayOfYear).format(date.toJavaLocalDate())
         }
-        return if (time == null) words else "$words ${this.time.format(time.toJavaLocalTime())}"
+        return if (time == null) words else "$words ${time(time)}"
     }
+
+    /** "17:00". */
+    fun time(time: LocalTime): String = this.time.format(time.toJavaLocalTime())
+
+    /** "14 Dec 2026". */
+    fun dayAndYear(date: LocalDate): String = dayOfYear.format(date.toJavaLocalDate())
 
     /** "Mon 14 Dec". */
     fun weekdayAndDay(date: LocalDate): String = weekdayAndDay.format(date.toJavaLocalDate())
@@ -63,6 +69,14 @@ fun rememberDateFormats(): DateFormats {
     return remember(locale, is24Hour) {
         DateFormats.of(locale, is24Hour) { DateFormat.getBestDateTimePattern(locale, it) }
     }
+}
+
+/** "At due time", "30 minutes before", "1 day 2 hours before": a reminder's offset. */
+internal fun offsetLabel(minutes: Int): String {
+    if (minutes <= 0) return "At due time"
+    fun part(n: Int, unit: String) = if (n == 0) null else "$n $unit" + if (n == 1) "" else "s"
+    val parts = listOfNotNull(part(minutes / 1440, "day"), part(minutes / 60 % 24, "hour"), part(minutes % 60, "minute"))
+    return parts.joinToString(" ") + " before"
 }
 
 internal fun tomorrow(today: LocalDate): LocalDate = today.plus(1, DateTimeUnit.DAY)

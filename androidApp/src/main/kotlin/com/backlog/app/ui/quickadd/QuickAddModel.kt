@@ -1,0 +1,259 @@
+package com.backlog.app.ui.quickadd
+
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import com.backlog.app.data.AppGraph
+import com.backlog.app.data.AppSettings
+import com.backlog.app.ui.lists.nextListColor
+import com.backlog.app.ui.tasks.quoted
+import com.backlog.model.TaskList
+import com.backlog.model.TextSpan
+import com.backlog.parse.ListMatch
+import com.backlog.parse.ParseResult
+import com.backlog.parse.QuickAddHints
+import com.backlog.parse.QuickAddParser
+import com.backlog.repo.UndoSet
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+
+/** What the field supplies when the text doesn't say. Typed tokens win. */
+data class QuickAddDefaults(
+    /** A list's own screen files into it. Null is Settings' default list. */
+    val listId: String? = null,
+    /** Today and Planned: due today unless a date is typed. */
+    val dueToday: Boolean = false,
+    /** A context's screen: the task gets this context too. */
+    val contextId: String? = null,
+)
+
+/**
+ * The quick-add field's text and what it means (spec, Quick-add syntax),
+ * wherever the field is: the sheet now, the widget's window in 4.6. The shared
+ * parser reads the text on every change, and its tokens become chips.
+ * Backspace at the end of one turns it back into title text.
+ *
+ * [follow] keeps the lists and contexts current while the field shows.
+ *
+ * @param now the time, for how long text left without saving is kept.
+ */
+class QuickAddModel(
+    private val graph: AppGraph,
+    val defaults: QuickAddDefaults = QuickAddDefaults(),
+    private val now: () -> Long = graph.data::nowMillis,
+) {
+    var value by mutableStateOf(TextFieldValue())
+        private set
+
+    /** Parts of the text that are plain title text, whatever they look like. */
+    private var literalRanges by mutableStateOf(emptyList<TextSpan>())
+
+    /** Why the last save didn't happen. */
+    var problem by mutableStateOf<String?>(null)
+        private set
+    var isSaving by mutableStateOf(false)
+        private set
+
+    /** The empty field's example; another one each time the field opens. */
+    var hint by mutableStateOf(QuickAddHints.examples[0])
+        private set
+
+    var lists by mutableStateOf(emptyList<TaskList>())
+        private set
+    private var contextNames by mutableStateOf(emptyList<String>())
+
+    /** The shared core's date, for the chips' wording (D10). Null until it's read. */
+    var today by mutableStateOf<LocalDate?>(null)
+        private set
+    private var keptUntil: Long? = null
+
+    /** Runs while the field shows. */
+    suspend fun follow(): Unit = coroutineScope {
+        launch { graph.data.lists.lists().collect { all -> lists = all.map { it.list } } }
+        launch { graph.data.contexts.names().collect { contextNames = it } }
+        launch { graph.data.dates.currentDate.collect { today = it } }
+    }
+
+    // Reading the text -----------------------------------------------------------
+
+    private fun parse(
+        text: String,
+        literal: List<TextSpan>,
+        lists: List<TaskList> = this.lists,
+        contexts: List<String> = contextNames,
+    ): ParseResult =
+        QuickAddParser.parse(text, graph.data.quickAddContext(graph.settings.dateOrder.value, lists.map { it.name }, contexts, literal))
+
+    /** What the text means now. */
+    val result: ParseResult by derivedStateOf {
+        // The meaning of "fri" changes at midnight.
+        today
+        parse(value.text, literalRanges)
+    }
+
+    /** Where the task would go if it were saved now: `+name`, else the fallback. */
+    val destination: TaskList? by derivedStateOf { destination(result, lists) }
+
+    private fun destination(result: ParseResult, lists: List<TaskList>): TaskList? {
+        val found = (result.list as? ListMatch.Found)?.name
+        return lists.firstOrNull { it.name == found }
+            ?: lists.firstOrNull { it.id == defaults.listId }
+            ?: AppSettings.defaultList(graph.settings.defaultListId.value, lists)
+    }
+
+    /** The name after `+` when no list starts with it. */
+    val unknownListName: String? get() = (result.list as? ListMatch.Unknown)?.name
+
+    /** Existing contexts the `@word` at the caret could be. Typing on ignores them, since contexts match exactly (D31). */
+    val suggestions: List<String> by derivedStateOf { contextWord?.suggestions(contextNames).orEmpty() }
+
+    private val contextWord: ContextWord?
+        get() = value.selection.takeIf { it.collapsed }?.let { ContextWord.at(it.start, value.text) }
+
+    // Editing --------------------------------------------------------------------
+
+    /** The field's text or caret changed. */
+    fun edit(new: TextFieldValue) {
+        val old = value
+        if (new.text == old.text) {
+            value = new
+            return
+        }
+        val change = TextChange.between(old, new)
+        if (change.isBackspace(old) && revertChip(change.end)) {
+            // The key turned the chip into text and deletes nothing. Without
+            // the composing region, the keyboard starts again from this text.
+            value = TextFieldValue(old.text, old.selection)
+            return
+        }
+        replace(new, change)
+    }
+
+    private fun replace(new: TextFieldValue, change: TextChange) {
+        literalRanges = literalRanges.shifted(change)
+        value = new
+        problem = null
+    }
+
+    /** One character, deleted from behind the caret. A whole word swiped away isn't. */
+    private fun TextChange.isBackspace(old: TextFieldValue): Boolean =
+        length == 0 && old.selection.collapsed && old.selection.start == end && old.text.codePointCount(start, end) == 1
+
+    /**
+     * Turns the chip that ends at [offset] back into plain title text (spec:
+     * "a one-key fix for a wrong guess"). False when there's none, so the key
+     * deletes. Only a change to the parse counts: a sub-task line turned back
+     * is read as notes ending at the same place, and a second Backspace there
+     * must delete.
+     */
+    private fun revertChip(offset: Int): Boolean {
+        val before = result
+        val token = before.tokens.lastOrNull { it.range.end == offset } ?: return false
+        if (token.range in literalRanges) return false
+        val literal = literalRanges + token.range
+        if (parse(value.text, literal) == before) return false
+        literalRanges = literal
+        problem = null
+        return true
+    }
+
+    /** Finishes the `@word` at the caret as the context [name]. */
+    fun accept(name: String) {
+        val word = contextWord ?: return
+        val text = value.text
+        // A space after it, so typing goes on with the next word.
+        val token = contextToken(name) + if (text.getOrNull(word.end)?.isWhitespace() == true) "" else " "
+        val caret = word.start + token.length
+        replace(
+            TextFieldValue(text.replaceRange(word.start, word.end, token), TextRange(caret)),
+            TextChange(word.start, word.end, token.length),
+        )
+    }
+
+    // Opening and closing ----------------------------------------------------------
+
+    /** The field is opening. Text left without saving more than a minute ago is gone. */
+    fun willShow() {
+        keptUntil?.let { if (now() >= it) clear() }
+        keptUntil = null
+        problem = null
+        val others = QuickAddHints.examples - hint
+        hint = others.random()
+    }
+
+    /** Closed without saving. The text waits a minute, in case it was an accident (spec, Quick-add panel keys). */
+    fun dismiss() {
+        keptUntil = if (value.text.isEmpty()) null else now() + KEEP_TEXT_MILLIS
+    }
+
+    private fun clear() {
+        value = TextFieldValue()
+        literalRanges = emptyList()
+    }
+
+    // Saving ---------------------------------------------------------------------
+
+    /**
+     * Saves the task and clears the field; a snackbar says where it went.
+     * False when nothing was saved, and [problem] then says why.
+     */
+    suspend fun save(): Boolean {
+        if (isSaving) return false
+        val typed = value.text
+        isSaving = true
+        try {
+            // Read afresh: a list made a moment ago, or a field saved as soon as it opened, must count.
+            val lists = graph.data.lists.lists().first().map { it.list }
+            val result = parse(typed, literalRanges, lists, graph.data.contexts.names().first())
+            val title = result.title.trim()
+            if (title.isEmpty()) {
+                problem = "Type a title too. Everything here reads as dates, lists or other details."
+                return false
+            }
+            val list = destination(result, lists)
+            val dueDate = if (defaults.dueToday) graph.data.dates.currentDate.first() else null
+            val saved = graph.writes.launch(
+                done = "Added ${quoted(title)}" + if (list == null) "" else " to ${list.name}",
+                onFailure = { problem = it },
+            ) {
+                val created = graph.data.tasks.createFromQuickAdd(result, list?.id, dueDate)
+                // The context may have gone since its screen showed; then the task has only what was typed.
+                val attached = defaults.contextId?.let { id ->
+                    try {
+                        graph.data.contexts.attach(created.id, id)
+                    } catch (_: IllegalArgumentException) {
+                        null
+                    }
+                }
+                (attached ?: UndoSet.EMPTY).then(created.undo)
+            }.await()
+            // Typing that landed during the save stays.
+            if (saved && value.text == typed) clear()
+            return saved
+        } finally {
+            isSaving = false
+        }
+    }
+
+    /**
+     * What "Create list" names it: as typed, with a capital first letter if it
+     * was all lower case. `+name` ignores case, so the text still matches it.
+     */
+    val proposedListName: String?
+        get() = unknownListName?.let { if (it == it.lowercase()) it.replaceFirstChar(Char::uppercase) else it }
+
+    /** Takes the "Create list" offer: the list gets a colour no other uses. */
+    fun createList() {
+        val name = proposedListName ?: return
+        graph.writes.launch(onFailure = { problem = it }) { graph.data.lists.create(name, nextListColor(lists)).undo }
+    }
+
+    private companion object {
+        const val KEEP_TEXT_MILLIS = 60_000L
+    }
+}

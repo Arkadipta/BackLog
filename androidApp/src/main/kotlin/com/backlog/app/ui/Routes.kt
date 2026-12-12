@@ -15,6 +15,10 @@ sealed interface Route
 
 @Serializable data class ContextRoute(val contextId: String) : Route
 
+@Serializable data class TaskRoute(val taskId: String) : Route
+
+@Serializable data object SearchRoute : Route
+
 @Serializable data object SettingsRoute : Route
 
 @Serializable data object ContextsSettingsRoute : Route

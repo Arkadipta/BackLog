@@ -72,7 +72,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 **Notes:**
 - **On your phone, 12 Dec 2026:** you installed the debug APK and imported a Mac export, and every list and task appeared. Both swipes, dragging to reorder, the haptic tick and Undo all worked. The phone can't add tasks until 4.3.
 - **Rows** are in `ui/tasks/`: `TaskRow`, `TaskActionsViewModel` (what a row can do) and `TaskPrompts` (its questions and pickers). A new screen with tasks needs the three of them plus `data.rowContext()`, which gives today's date, the lists and their statuses. `ui/lists/TaskScreen.kt` is the frame the list, Today, Planned and context screens share.
-- **A tap opens the row's menu for now**, as a long press without moving does: Reschedule, Set status, Move to list, Delete. In 4.3 a tap opens the task; change `TaskRow`'s `clickable` and `combinedClickable`.
+- **A long press without moving opens the row's menu:** Reschedule, Set status, Move to list, Delete. A tap opens the task (4.3).
 - **Swiping** (`ui/common/SwipeActions.kt`) is our own. Material's `SwipeToDismissBox` leaves a dismissed row off-screen, so an undone row would come back still swiped away. Here the row always springs back, and the list animates the removal. The phone ticks once the swipe has gone far enough (88 dp) for letting go to count. A completed row swipes right to reopen, and has nothing on the left.
 - **Reschedule** keeps the due time, and an offset reminder follows (D7). **Next week** is the coming Monday, the start of the week that quick-add's `next fri` is in, so on a Sunday it's the same day as Tomorrow. Rescheduling offers Undo too.
 - **Undo** is for complete, cancel, reschedule, delete and move. Reopening, an open status and dragging have none. A newer snackbar replaces the one before it, and that Undo is gone.
@@ -111,7 +111,25 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 - Every field round-trips through the database.
 - The spec's five quick-add examples create the same tasks as they do on the Mac.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Quick-add** is in `ui/quickadd/`. `QuickAddModel` holds the text, its meaning, the chips turned back to text, and saving; `QuickAddEditor` is the field, chips, offers and Add; `QuickAddSheet.kt` has the "New task" button and its sheet. 4.6 needs only the first two: make a `QuickAddModel(graph)`, call `willShow()` on opening and `dismiss()` on closing without saving, and put `QuickAddEditor` in the window. The wording, the colours' meaning and the rules for plain-text ranges are the Mac's.
+- **Each screen's button fills in what the text doesn't say:** a list's files there, Today's and Planned's make it due today, a context's adds that context. Home's uses Settings' default list. The sheet always shows where the task will go.
+- **Backspace** on a chip is read from the edit, not from a key, because on-screen keyboards send edits: one character gone from behind the caret. Swiping a whole word away deletes it.
+- **Text left in the sheet** is kept for a minute, as on the Mac.
+- **Replacing text from code while the keyboard is up can lose letters.** With a string-based `BasicTextField`, Gboard sometimes dropped the first letters of the second word typed after the add-a-sub-task line cleared itself (3 of 9 lines typed over adb). `TextFieldState` fixed it (0 of 12). Use it for any field that the app clears or fills while it's focused. Quick-add still takes a string-based value, with autocorrect off, and lost nothing in 8 rounds of accepting a suggestion, reverting a chip and typing on.
+- **Task detail** is in `ui/detail/`. Every change saves at once. The title and sub-tasks save on Done and on leaving the field; notes save 0.7 s after typing stops, and on leaving the field, the screen or the app. A sub-task left typed but not entered is added on leaving. Its status, list, completing and delete questions are `TaskActionsViewModel`'s, as on the rows.
+- **Undo** is offered for what D15 names, plus adding a task and removing a field or a sub-task. The other edits have none, because the old value is one tap away.
+- **The reminder menu** is one list: None, the offsets (only with a due date), and a date and time. A date and time starts at the due time if that's ahead, else the next whole hour.
+- **Markdown: `com.mikepenz:multiplatform-markdown-renderer-m3` 0.46.0** (Apache 2.0). It's native Compose, is released often, is built with our Kotlin version, 2.4.21, and draws tables and task lists. compose-richtext has had only alphas of 1.0, and Markwon's last release was in 2021 and is for `TextView`s. It brings `org.jetbrains:markdown`. No image loader is added, so a note never fetches anything. Links open only for `http`, `https` and `mailto` (`NotesLinks`), as on the Mac. Notes open on Preview when there are some, and on Edit when there are none.
+- **A tap on a row opens the task**; a long press still opens the menu. Opening a sub-task's parent from its own screen adds a screen, so `BackLogNavHost` doesn't use `launchSingleTop` there.
+- **Shared:** `LocalData.quickAddContext(…)` and `nowMillis()` read the data's own clock, so a test that moves the clock moves quick-add too.
+- **Evidence, 12 Dec 2026.**
+  - `:androidApp:connectedDebugAndroidTest`: 49 pass on each of API 31 and API 36 (24 before).
+  - **Every field round-trips:** `TaskDetailTest` (13) changes the title, list, status, priority, due date and time, both kinds of reminder, repeat (a preset and the builder), contexts, fields, sub-tasks (add, tick, drag, rename, delete) and notes on screen, and reads each one back from the database.
+  - **The five examples:** `QuickAddTest` (10) types them into the sheet. The expected list, dates, time, priority, reminder, repeat, notes and sub-tasks are those of the shared `QuickAddCreateTest`. The Mac's `QuickAddTests` had only the first example, so `theSpecsOtherExamplesSaveEveryField` adds the other four. The Mac suite passes: 181 tests.
+  - `:androidApp:testDebugUnitTest`: 32 pass. `:shared:allTests :shared:testAndroidHostTest`: 429, 431 and 429, 0 failures. `lintDebug`: 0 errors, and 1 warning for the missing icon.
+  - On the API 36 emulator with Gboard: chips, its Backspace key, Create list, a context suggestion, and notes typed above the keyboard. Checked by screenshot: light, dark and 1.5× text.
+  - Not yet tried on your phone.
 
 ---
 

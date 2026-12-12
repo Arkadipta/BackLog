@@ -27,10 +27,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.backlog.app.ui.common.BUTTON_SPACE
 import com.backlog.app.ui.common.BackLogScaffold
 import com.backlog.app.ui.common.SymbolIcon
 
-/** What the list, Today, Planned and context screens share: the title with its icon, and a column of rows. */
+/** What the list, Today, Planned and context screens share: the title with its icon, and a column of rows. [button] is its quick-add button. */
 @Composable
 internal fun TaskScreen(
     @DrawableRes icon: Int?,
@@ -38,6 +39,7 @@ internal fun TaskScreen(
     title: String,
     onBack: () -> Unit,
     menu: @Composable () -> Unit = {},
+    button: @Composable () -> Unit = {},
     column: LazyListState = rememberLazyListState(),
     rows: LazyListScope.() -> Unit,
 ) {
@@ -50,6 +52,7 @@ internal fun TaskScreen(
         },
         onBack = onBack,
         actions = { menu() },
+        button = button,
     ) { padding ->
         val direction = LocalLayoutDirection.current
         LazyColumn(
@@ -58,7 +61,7 @@ internal fun TaskScreen(
                 start = padding.calculateStartPadding(direction) + 8.dp,
                 end = padding.calculateEndPadding(direction) + 8.dp,
                 top = padding.calculateTopPadding() + 8.dp,
-                bottom = padding.calculateBottomPadding() + 24.dp,
+                bottom = padding.calculateBottomPadding() + BUTTON_SPACE,
             ),
             modifier = Modifier.fillMaxSize(),
             content = rows,

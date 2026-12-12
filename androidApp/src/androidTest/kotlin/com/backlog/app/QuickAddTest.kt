@@ -1,0 +1,278 @@
+package com.backlog.app
+
+import android.view.KeyEvent
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.backlog.model.Priority
+import com.backlog.model.Reminder
+import com.backlog.model.RepeatFrom
+import com.backlog.model.TaskDetail
+import com.backlog.parse.DateOrder
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** The add sheet (4.3), on Wed 25 Nov 2026 at 10:30, the day the shared parser's tests use. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class QuickAddTest : AppHarness() {
+    private fun millis(local: String) = LocalDateTime.parse(local).toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+
+    @Before fun setTheClock() {
+        clockOffset = millis("2026-11-25T10:30") - System.currentTimeMillis()
+        runBlocking { data.dates.timeChanged() }
+    }
+
+    private fun tasks(): List<TaskDetail> = runBlocking {
+        data.tasks.allTasks().first().filter { !it.isSubtask }.map { data.tasks.detail(it.id).first()!! }
+    }
+
+    private fun task(title: String): TaskDetail {
+        eventually { tasks().any { it.task.title == title } }
+        return tasks().single { it.task.title == title }
+    }
+
+    private val field: SemanticsNodeInteraction get() = compose.onNode(hasSetTextAction())
+    private fun text() = field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)!!.text
+
+    private fun openSheet() {
+        compose.onNodeWithContentDescription("New task").performClick()
+        eventually { isShown("Add") }
+    }
+
+    private fun pressBack() = InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+
+    private fun sheetCloses() = eventually { !isShown("Add") }
+
+    private fun add(text: String) {
+        openSheet()
+        field.performTextInput(text)
+        shown("Add").performClick()
+        sheetCloses()
+    }
+
+    private fun backspace(times: Int = 1) = repeat(times) {
+        field.performKeyInput { pressKey(Key.Backspace) }
+        compose.waitForIdle()
+    }
+
+    /** The same five lines, and the same values, as the shared `QuickAddCreateTest` and the Mac's `QuickAddTests`. */
+    @Test fun theSpecsFiveExamplesMakeTheTasksTheyMakeOnTheMac() {
+        val (finance, personal) = runBlocking { data.lists.create("Finance").id to data.lists.create("Personal").id }
+        val inbox = lists().first { it.isInbox }.id
+        launch()
+
+        add("Call bank tomorrow 5pm !high +finance")
+        with(task("Call bank").task) {
+            assertEquals(finance, listId)
+            assertEquals(LocalDate(2026, 11, 26), dueDate)
+            assertEquals(LocalTime(17, 0), dueTime)
+            assertEquals(Priority.HIGH, priority)
+            assertNull(reminder)
+        }
+
+        add("Pay credit card every month on 5 ^9am")
+        with(task("Pay credit card").task) {
+            assertEquals(inbox, listId)
+            assertEquals("FREQ=MONTHLY;BYMONTHDAY=5", rrule)
+            assertEquals(RepeatFrom.DUE, repeatFrom)
+            assertEquals(LocalDate(2026, 12, 5), dueDate)
+            assertNull(dueTime)
+            assertTrue(reminder is Reminder.Absolute)
+            assertEquals(millis("2026-12-05T09:00"), reminder!!.atMillis)
+        }
+
+        add("Water plants every 3 days after done")
+        with(task("Water plants").task) {
+            assertEquals("FREQ=DAILY;INTERVAL=3", rrule)
+            assertEquals(RepeatFrom.COMPLETION, repeatFrom)
+            assertEquals(LocalDate(2026, 11, 25), dueDate)
+        }
+
+        add("Read Network Momentum paper fri // focus on the graph construction")
+        with(task("Read Network Momentum paper").task) {
+            assertEquals(LocalDate(2026, 11, 27), dueDate)
+            assertEquals("focus on the graph construction", notesMd)
+        }
+
+        add("Plan Goa trip +personal\n- book flights\n- book hotel")
+        with(task("Plan Goa trip")) {
+            assertEquals(personal, task.listId)
+            assertEquals(listOf("book flights", "book hotel"), checklist.items.map { it.title })
+        }
+        assertEquals(5, tasks().size)
+    }
+
+    @Test fun chipsShowWhatEachTokenMeans() {
+        runBlocking {
+            data.lists.create("Finance")
+            data.contexts.create("errands")
+        }
+        launch()
+        openSheet()
+        field.performTextInput("Call bank tomorrow !high +fin @errands @new ref:42 every mon ^30m // ask")
+        for (chip in listOf(
+            "Tomorrow", "High priority", "Finance", "errands", "New context “new”", "ref: 42", "Weekly on Mon",
+            "Remind 30 minutes before", "Notes",
+        )) {
+            // The list is also named beside Add.
+            eventually { isShown(chip) }
+        }
+        field.performTextReplacement("Call bank ^30m")
+        shown("A reminder before the due time needs a due date").assertIsDisplayed()
+        gone("High priority")
+    }
+
+    @Test fun backspaceTurnsAChipBackIntoTextThenDeletes() {
+        launch()
+        openSheet()
+        field.performTextInput("Watch Tomorrow")
+        shown("Tomorrow").assertIsDisplayed()
+        backspace()
+        gone("Tomorrow")
+        assertEquals("the key only undid the guess", "Watch Tomorrow", text())
+        // Typing on keeps it as text.
+        field.performTextInput(" Never Dies")
+        assertEquals("Watch Tomorrow Never Dies", text())
+        compose.waitForIdle()
+        backspace(2)
+        assertEquals("Watch Tomorrow Never Di", text())
+        shown("Add").performClick()
+        sheetCloses()
+        assertNull(task("Watch Tomorrow Never Di").task.dueDate)
+    }
+
+    @Test fun anUnknownListIsOfferedAndCreated() {
+        launch()
+        openSheet()
+        field.performTextInput("Renew passport +travel")
+        shown("No list “travel”").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Goes to Inbox").assertIsDisplayed()
+        shown("Create list “Travel”").performClick()
+        eventually { "Travel" in names() }
+        eventually { compose.onAllNodesWithContentDescription("Goes to Travel").fetchSemanticsNodes().isNotEmpty() }
+        gone("Create list “Travel”")
+        shown("Add").performClick()
+        shown("Added “Renew passport” to Travel").assertIsDisplayed()
+        assertEquals("Travel", task("Renew passport").list!!.name)
+    }
+
+    @Test fun withoutTheOfferAnUnknownListFallsBack() {
+        launch()
+        add("Renew passport +travel")
+        assertEquals("Inbox", task("Renew passport").list!!.name)
+        assertEquals(listOf("Inbox"), names())
+    }
+
+    @Test fun contextsAutocompleteAfterTheSigil() {
+        runBlocking {
+            data.contexts.create("errands")
+            data.contexts.create("deep work")
+        }
+        launch()
+        openSheet()
+        field.performTextInput("Buy stamps @Er")
+        shown("@errands").performClick()
+        eventually { text() == "Buy stamps @errands " }
+        field.performTextInput("@de")
+        shown("@deep work").performClick()
+        eventually { text() == "Buy stamps @errands @\"deep work\" " }
+        field.performImeAction()
+        sheetCloses()
+        assertEquals(listOf("deep work", "errands"), task("Buy stamps").contexts.map { it.name })
+        assertEquals("no new ones", 2, runBlocking { data.contexts.names().first() }.size)
+    }
+
+    @Test fun eachScreenSuppliesItsDefaults() {
+        val work = runBlocking {
+            data.contexts.create("errands")
+            data.lists.create("Work").id
+        }
+        launch()
+        shown("Work").performClick()
+        eventually { !isShown("New list") }
+        add("Email Sam")
+        with(task("Email Sam").task) {
+            assertEquals(work, listId)
+            assertNull(dueDate)
+        }
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Today, 0 tasks").performClick()
+        shown("Nothing due today")
+        add("Stretch")
+        assertEquals(LocalDate(2026, 11, 25), task("Stretch").task.dueDate)
+        // It's in front of us, and a typed date wins.
+        shown("Stretch").assertIsDisplayed()
+        add("Swim fri")
+        assertEquals(LocalDate(2026, 11, 27), task("Swim").task.dueDate)
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        shown("errands").performClick()
+        shown("No open tasks")
+        add("Buy milk")
+        assertEquals(listOf("errands"), task("Buy milk").contexts.map { it.name })
+        // One Undo takes back the task and its context.
+        shown("Added “Buy milk” to Inbox").assertIsDisplayed()
+        compose.onNodeWithText("Undo").performClick()
+        eventually { tasks().none { it.task.title == "Buy milk" } }
+    }
+
+    @Test fun nothingButTokensAsksForATitle() {
+        launch()
+        openSheet()
+        field.performTextInput("tomorrow !high")
+        shown("Add").performClick()
+        shown("Type a title too. Everything here reads as dates, lists or other details.").assertIsDisplayed()
+        assertEquals(0, tasks().size)
+        field.performTextInput(" Pack")
+        gone("Type a title too. Everything here reads as dates, lists or other details.")
+    }
+
+    @Test fun textSurvivesAnAccidentalCloseForAMinute() {
+        launch()
+        openSheet()
+        field.performTextInput("Call bank")
+        pressBack()
+        sheetCloses()
+        openSheet()
+        assertEquals("Call bank", text())
+        pressBack()
+        sheetCloses()
+        clockOffset += 61_000
+        openSheet()
+        assertEquals("", text())
+    }
+
+    @Test fun datesAreReadAsSettingsSays() {
+        settings.setDateOrder(DateOrder.MONTH_DAY)
+        launch()
+        add("Pay tax 4/5")
+        assertEquals(LocalDate(2027, 4, 5), task("Pay tax").task.dueDate)
+    }
+}

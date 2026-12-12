@@ -23,6 +23,8 @@ androidxActivityCompose = "1.13.0"
 androidxLifecycle = "2.11.1"
 androidxNavigation = "2.10.2"
 composeBom = "2026.11.01"
+# The notes preview (4.3). Built with a given Kotlin and Compose; check both when upgrading.
+markdownRenderer = "0.46.0"
 
 # Android app tests (4.1). Espresso before 3.7 fails on API 36.
 junit4 = "4.13.2"
@@ -62,6 +64,7 @@ androidx-compose-ui = { module = "androidx.compose.ui:ui" }
 androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
+markdown-renderer-m3 = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version.ref = "markdownRenderer" }
 androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 

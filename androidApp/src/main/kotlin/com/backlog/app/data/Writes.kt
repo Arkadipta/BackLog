@@ -30,9 +30,14 @@ class Writes(private val scope: CoroutineScope, private val messages: Messages) 
     /**
      * Runs [block], which returns the write's inverse. With [done], a snackbar
      * then says so and offers Undo, unless nothing changed. The result is
-     * false if the write failed.
+     * false if the write failed; [onFailure] gets the message instead of a
+     * snackbar, for a sheet that would cover one.
      */
-    fun launch(done: String? = null, block: suspend () -> UndoSet): Deferred<Boolean> = scope.async {
+    fun launch(
+        done: String? = null,
+        onFailure: ((String) -> Unit)? = null,
+        block: suspend () -> UndoSet,
+    ): Deferred<Boolean> = scope.async {
         try {
             val inverse = block()
             if (done != null && !inverse.isEmpty) messages.show(Message(done, inverse))
@@ -40,7 +45,8 @@ class Writes(private val scope: CoroutineScope, private val messages: Messages) 
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            messages.show(Message("That didn’t work: ${e.message ?: e}"))
+            val text = "That didn’t work: ${e.message ?: e}"
+            if (onFailure != null) onFailure(text) else messages.show(Message(text))
             false
         }
     }

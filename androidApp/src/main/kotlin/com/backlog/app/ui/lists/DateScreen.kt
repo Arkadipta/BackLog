@@ -10,7 +10,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.backlog.app.R
 import com.backlog.app.data.AppGraph
+import com.backlog.app.ui.Route
+import com.backlog.app.ui.TaskRoute
 import com.backlog.app.ui.common.graphViewModel
+import com.backlog.app.ui.quickadd.QuickAddButton
+import com.backlog.app.ui.quickadd.QuickAddDefaults
 import com.backlog.app.ui.tasks.RowContext
 import com.backlog.app.ui.tasks.TaskActionsViewModel
 import com.backlog.app.ui.tasks.TaskPrompts
@@ -38,14 +42,17 @@ class DateViewModel(graph: AppGraph, planned: Boolean) : ViewModel() {
 
 /** Open tasks by due date (D10). Their order is the dates', so nothing is dragged here. */
 @Composable
-fun DateScreen(planned: Boolean, onBack: () -> Unit) {
+fun DateScreen(planned: Boolean, open: (Route) -> Unit, onBack: () -> Unit) {
     val model = graphViewModel { DateViewModel(it, planned) }
     val actions = graphViewModel { TaskActionsViewModel(it) }
     val state by model.state.collectAsStateWithLifecycle()
     val formats = rememberDateFormats()
     val icon = if (planned) R.drawable.ic_calendar_clock else R.drawable.ic_sunny
     val colors = MaterialTheme.colorScheme
-    TaskScreen(icon, colors.primary, if (planned) "Planned" else "Today", onBack) {
+    TaskScreen(
+        icon, colors.primary, if (planned) "Planned" else "Today", onBack,
+        button = { QuickAddButton(QuickAddDefaults(dueToday = true)) },
+    ) {
         val (sections, context) = state ?: return@TaskScreen
         if (sections.isEmpty()) {
             item("none") {
@@ -66,7 +73,12 @@ fun DateScreen(planned: Boolean, onBack: () -> Unit) {
                 )
             }
             items(section.tasks, key = { it.task.id }, contentType = { "task" }) { summary ->
-                TaskRow(summary, context, formats, actions, Modifier.animateItem(), showsList = true)
+                TaskRow(
+                    summary, context, formats, actions,
+                    onOpen = { open(TaskRoute(summary.task.id)) },
+                    Modifier.animateItem(),
+                    showsList = true,
+                )
             }
         }
     }

@@ -50,8 +50,10 @@ import com.backlog.app.ui.ContextRoute
 import com.backlog.app.ui.ListRoute
 import com.backlog.app.ui.PlannedRoute
 import com.backlog.app.ui.Route
+import com.backlog.app.ui.SearchRoute
 import com.backlog.app.ui.SettingsRoute
 import com.backlog.app.ui.TodayRoute
+import com.backlog.app.ui.common.BUTTON_SPACE
 import com.backlog.app.ui.common.BackLogScaffold
 import com.backlog.app.ui.common.ReorderState
 import com.backlog.app.ui.common.SymbolIcon
@@ -62,6 +64,7 @@ import com.backlog.app.ui.common.rememberReorderState
 import com.backlog.app.ui.common.reorderable
 import com.backlog.app.ui.lists.ListActionsHost
 import com.backlog.app.ui.lists.ListActionsViewModel
+import com.backlog.app.ui.quickadd.QuickAddButton
 import com.backlog.app.ui.theme.color
 import com.backlog.app.ui.theme.contextColor
 import com.backlog.app.ui.theme.listIcon
@@ -77,7 +80,9 @@ fun HomeScreen(open: (Route) -> Unit) {
     BackLogScaffold(
         title = { Text("BackLog") },
         onBack = null,
+        button = { if (state != null) QuickAddButton() },
         actions = {
+            IconButton(onClick = { open(SearchRoute) }) { SymbolIcon(R.drawable.ic_search, "Search") }
             IconButton(onClick = { open(SettingsRoute) }) { SymbolIcon(R.drawable.ic_settings, "Settings") }
         },
     ) { padding ->
@@ -103,7 +108,7 @@ private fun HomeContent(
             start = padding.calculateStartPadding(direction) + 16.dp,
             end = padding.calculateEndPadding(direction) + 16.dp,
             top = padding.calculateTopPadding() + 8.dp,
-            bottom = padding.calculateBottomPadding() + 24.dp,
+            bottom = padding.calculateBottomPadding() + BUTTON_SPACE,
         ),
         modifier = Modifier.fillMaxSize(),
     ) {
