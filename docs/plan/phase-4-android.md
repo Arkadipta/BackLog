@@ -70,7 +70,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 - Rollover works, tested by driving the shared clock.
 
 **Notes:**
-- **Still to check on your phone:** every gesture, and the haptic tick, which an emulator can't show. The rest of the Done-when list is met on emulators (Evidence). The phone can't add tasks until 4.3, so import a Mac export first (Settings › Import an export).
+- **On your phone, 12 Dec 2026:** you installed the debug APK and imported a Mac export, and every list and task appeared. Both swipes and Undo worked. You didn't mention dragging to reorder or the haptic tick: dragging rests on the emulator checks under Evidence, and the tick is unconfirmed, because an emulator can't show it. The phone can't add tasks until 4.3.
 - **Rows** are in `ui/tasks/`: `TaskRow`, `TaskActionsViewModel` (what a row can do) and `TaskPrompts` (its questions and pickers). A new screen with tasks needs the three of them plus `data.rowContext()`, which gives today's date, the lists and their statuses. `ui/lists/TaskScreen.kt` is the frame the list, Today, Planned and context screens share.
 - **A tap opens the row's menu for now**, as a long press without moving does: Reschedule, Set status, Move to list, Delete. In 4.3 a tap opens the task; change `TaskRow`'s `clickable` and `combinedClickable`.
 - **Swiping** (`ui/common/SwipeActions.kt`) is our own. Material's `SwipeToDismissBox` leaves a dismissed row off-screen, so an undone row would come back still swiped away. Here the row always springs back, and the list animates the removal. The phone ticks once the swipe has gone far enough (88 dp) for letting go to count. A completed row swipes right to reopen, and has nothing on the left.
