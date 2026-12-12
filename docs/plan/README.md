@@ -116,7 +116,7 @@ Gate (spec): every scripted scenario converges, and a 7-day soak stays under 5% 
 | 4.6 | Capture paths: quick-add widget, tile, shortcut, share | 4.3 | todo |
 | 4.7 | List widget | 4.2, 4.6 | todo |
 
-Gate (spec): an edit on either device shows on the other within one sync cycle, and the quick-add widget saves a task in under 3 s from the tap.
+Gate (spec): an edit on either device shows on the other within one sync cycle, and the quick-add widget saves a task in under 3 s from the tap. **Sync (4.5, 13 Dec 2026): met** on your phone and Mac, against the deployed Worker. The widget is 4.6.
 
 ### Phase 5: calendar and polish ([phase-5-calendar-polish.md](phase-5-calendar-polish.md))
 

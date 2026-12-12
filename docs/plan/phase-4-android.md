@@ -197,6 +197,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 **Done when** phase 4's first gate check passes: an edit on either device shows on the other within one sync cycle. The worst case is 5 minutes on the Mac and 15 on the phone; with both apps open it should take seconds.
 
 **Notes:**
+- **On your phone, 13 Dec 2026:** you installed the APK and paired it with the deployed Worker, and edits went both ways between the phone and the Mac. The Mac's copy in `/Applications` was updated the same night.
 - **Where things are:** `sync/`.
   - `SyncController` has the pairing, the engine and the triggers. It's `graph.sync`, or null in tests that pass no `SyncSystem`.
   - `SyncSystem` is what it needs from Android; `AndroidSyncSystem` is the real one, and the tests use a fake. `SyncWorker` is the WorkManager job, both the periodic one and the one-off.
@@ -206,13 +207,13 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 - **Pairing** tests the connection first and saves nothing unless the Worker accepts the code, so there's no separate Test button. Once paired, Sync now does the same job. "Paste a pairing link" is for a phone whose scanner doesn't open.
 - **The scanner** is Google's (`play-services-code-scanner`), in its own window, with no camera permission. Play services downloads it on first use if it isn't there. The library also brings ML Kit, which reports usage figures to Google, though not what was scanned.
 - **The dot** on Home opens Settings › Sync, which has the reason for a failure.
-- **On the Mac too:** `SyncTriggers` now pulls every 30 s while BackLog is in front (D38). The copy in `/Applications` needs updating for that.
+- **On the Mac too:** `SyncTriggers` now pulls every 30 s while BackLog is in front (D38).
 - **For 4.6 and 4.7:**
   - Refresh widgets in `AppContainer.syncInBackground()`, next to the reminders' re-plan, before it returns. While the process lives, the repositories' Flows emit after a sync, as after any edit.
   - A write from a widget or `QuickAddActivity` needs nothing more to sync. `QuickAddActivity` counts as the app being on screen, so opening it starts a sync, and an edit left unsent on closing gets the one-off job.
 - **Trying it locally:** run `wrangler dev` with the token of `synctest`'s test secret, as `synctest/run.sh` does, then `adb reverse tcp:<port> tcp:<port>` and pair with `http://127.0.0.1:<port>`. Only debug builds allow plain HTTP, and only to the phone itself. `adb reverse` still works in airplane mode, so remove it as well to test offline. WorkManager won't run a periodic job early, even forced through `cmd jobscheduler`.
 - **Scanning on the emulator:** start it with `-camera-back virtualscene -virtualscene-poster wall=<qr.png>`, open the scanner, then `adb emu automation play ~/Library/Android/sdk/emulator/resources/macros/Walk_to_image_room`.
-- **Evidence, 12 Dec 2026.** Nothing here touched the deployed Worker.
+- **Evidence, 12 Dec 2026.** None of these checks touched the deployed Worker.
   - `:androidApp:connectedDebugAndroidTest`: 79 pass on each of API 31 and API 36 (64 before). `SyncTest` is the new 15, against `TestWorker`, an in-memory Worker on the device, through the app's real HTTP client and encryption. That's the seal and open on API 31 that 3.3 asked for. `:androidApp:testDebugUnitTest`: 36 pass. `lintDebug`: 0 errors, and 1 warning for the missing icon. Mac: 182 tests pass.
   - To check that the tests can fail, I broke the code eight ways. Seven failed a test; the eighth led to a new test, which catches it.
   - **On the API 36 emulator**, with `wrangler dev`, and `synctest device` as the Mac:
@@ -222,7 +223,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
     - an edit made offline, with the process then killed, was on the Mac 4 s after the phone came back online;
     - the 15-minute job ran by itself with the process dead.
   - Checked by screenshot: unpaired, paired, failed, light, and dark at 1.5× text.
-  - **Not yet tried on your phone:** scanning the Mac's own code, the deployed Worker, and the 15-minute job under One UI's battery limits.
+  - **Not yet checked on your phone:** the 15-minute job under One UI's battery limits.
 
 ---
 

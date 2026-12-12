@@ -357,10 +357,11 @@ Gate (spec): every scripted scenario converges, and a 7-day soak stays under 5% 
   - `xcodebuild … test`: 128 tests pass, 10 of them new in `SyncTests`. They cover the Keychain round trip in the sandboxed host, the pairing link, address rules, setup, unpair, relaunch, and the trigger debounce and retry. The Release build was copied over `/Applications/BackLog.app` (`codesign --verify` passed).
   - The Mac paired through Settings › Sync. Its first sync pushed 5 lists and 53 tasks: 330 fields, every value an `e1.` envelope (checked with a read-only `d1 execute`).
   - The 3.4 client (`synctest device`, secret from the pairing link) bootstrapped 330 fields and listed 53 tasks. It added "Hello from the test client", which you saw on the Mac. You added "Hello from the Mac", and the client's next sync pulled it.
-- **The 7-day soak** started on 10 Dec 2026, with the Mac as the only daily device. Figures are `npx wrangler d1 info backlog` (rolling 24 h). The gate is under 5% of the free tier: 250,000 rows read and 5,000 rows written a day.
+- **The 7-day soak** started on 10 Dec 2026, with the Mac as the only daily device until the phone joined on 13 Dec. Figures are `npx wrangler d1 info backlog` (rolling 24 h). The gate is under 5% of the free tier: 250,000 rows read and 5,000 rows written a day.
 
   | Date | Rows read | Rows written | % of read / write limits | Notes |
   | --- | --- | --- | --- | --- |
   | 10 Dec | 1,722 | 684 | 0.03% / 0.68% | Setup day: the first full push of 330 fields, the client's bootstrap |
   | 11 Dec | 715 | 58 | 0.01% / 0.06% | Ordinary use on the Mac; 616 read and 39 write queries |
   | 12 Dec | 851 | 15 | 0.02% / 0.02% | Ordinary use on the Mac; 453 read and 15 write queries |
+  | 13 Dec | 3,517 | 335 | 0.07% / 0.34% | Read at 01:04, just after the phone was paired (4.5): its bootstrap and first full push. From here the phone is a daily device too, and both apps pull every 30 s while in front (D38). 1,018 read and 182 write queries |
