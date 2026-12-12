@@ -1,3 +1,4 @@
+import AppKit
 import BackLogCore
 import Foundation
 import Testing
@@ -182,6 +183,26 @@ struct SyncTests {
         triggers.syncNow()
         try await Task.sleep(for: .milliseconds(200))
         #expect(runs.forced.count == 3)
+    }
+
+    /// The notifications are posted by hand: a test host can't choose to be in front.
+    @Test func itSyncsAgainAndAgainWhileTheAppIsInFront() async throws {
+        let runs = Runs()
+        let triggers = SyncTriggers(timing: .init(interval: .seconds(3600), whileActive: .milliseconds(50))) { force in
+            runs.forced.append(force)
+            return nil
+        }
+        triggers.start()
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        try await eventually { runs.forced.count >= 5 }
+        #expect(!runs.forced.contains(true))
+
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: nil)
+        try await Task.sleep(for: .milliseconds(100))
+        let left = runs.forced.count
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(runs.forced.count == left, "nothing once it's behind another app")
+        triggers.stop()
     }
 
     @Test func aFailedCycleIsRetriedWhenItsBackoffEnds() async throws {
