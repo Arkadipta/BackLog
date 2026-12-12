@@ -1,6 +1,20 @@
 package com.backlog.app
 
 import android.app.Application
+import android.content.Context
+import com.backlog.app.data.AppContainer
+import com.backlog.openLocalData
 
-/** Will own the process-wide database and repositories from task 4.1. */
-class BackLogApplication : Application()
+/** Owns the process-wide [AppContainer]. */
+class BackLogApplication : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this) { openLocalData(this) }
+    }
+}
+
+/** The process's container: for the activity now, and receivers and widgets later. */
+val Context.appContainer: AppContainer get() = (applicationContext as BackLogApplication).container

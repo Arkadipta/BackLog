@@ -1,0 +1,95 @@
+package com.backlog.app.data
+
+import android.app.UiModeManager
+import android.content.Context
+import androidx.core.content.edit
+import com.backlog.model.TaskList
+import com.backlog.parse.DateOrder
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/**
+ * This phone's settings. They don't sync. SharedPreferences, not DataStore:
+ * the theme must be known before the first frame, and these are a handful of
+ * values written by hand.
+ */
+class AppSettings(context: Context, name: String = "settings") {
+    private val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+    private val uiMode = context.getSystemService(UiModeManager::class.java)
+
+    private val _dateOrder = MutableStateFlow(
+        if (prefs.getString(DATE_ORDER, null) == MONTH_DAY) DateOrder.MONTH_DAY else DateOrder.DAY_MONTH,
+    )
+
+    /** How quick-add reads `5/12`. */
+    val dateOrder: StateFlow<DateOrder> = _dateOrder.asStateFlow()
+
+    private val _defaultListId = MutableStateFlow(prefs.getString(DEFAULT_LIST, null))
+
+    /** Where quick-add puts a task with no `+list`; null is the Inbox. Read it through [defaultList]. */
+    val defaultListId: StateFlow<String?> = _defaultListId.asStateFlow()
+
+    private val _theme = MutableStateFlow(
+        ThemeMode.entries.firstOrNull { it.name == prefs.getString(THEME, null) } ?: ThemeMode.SYSTEM,
+    )
+    val theme: StateFlow<ThemeMode> = _theme.asStateFlow()
+
+    private val _wallpaperColors = MutableStateFlow(prefs.getBoolean(WALLPAPER_COLORS, true))
+
+    /** Material You colours from the wallpaper; off uses BackLog's own, from the list palette. */
+    val wallpaperColors: StateFlow<Boolean> = _wallpaperColors.asStateFlow()
+
+    fun setDateOrder(order: DateOrder) {
+        _dateOrder.value = order
+        prefs.edit { putString(DATE_ORDER, if (order == DateOrder.MONTH_DAY) MONTH_DAY else DAY_MONTH) }
+    }
+
+    /** The Inbox is stored as null, so it stays the default whatever its name. */
+    fun setDefaultList(list: TaskList) {
+        val id = if (list.isInbox) null else list.id
+        _defaultListId.value = id
+        prefs.edit { putString(DEFAULT_LIST, id) }
+    }
+
+    fun setTheme(mode: ThemeMode) {
+        _theme.value = mode
+        prefs.edit { putString(THEME, mode.name) }
+        applyTheme()
+    }
+
+    fun setWallpaperColors(on: Boolean) {
+        _wallpaperColors.value = on
+        prefs.edit { putBoolean(WALLPAPER_COLORS, on) }
+    }
+
+    /**
+     * Tells the system the app's night mode, so the splash screen, resources
+     * and `isSystemInDarkTheme()` all follow [theme]. It recreates the
+     * activity when that changes the mode, and does nothing otherwise.
+     */
+    fun applyTheme() {
+        uiMode?.setApplicationNightMode(
+            when (_theme.value) {
+                ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+                ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+            },
+        )
+    }
+
+    companion object {
+        private const val DATE_ORDER = "dateOrder"
+        private const val DEFAULT_LIST = "defaultListId"
+        private const val THEME = "theme"
+        private const val WALLPAPER_COLORS = "wallpaperColors"
+        private const val DAY_MONTH = "dayMonth"
+        private const val MONTH_DAY = "monthDay"
+
+        /** The default list, or the Inbox if it was deleted. */
+        fun defaultList(id: String?, lists: List<TaskList>): TaskList? =
+            lists.firstOrNull { it.id == id } ?: lists.firstOrNull { it.isInbox }
+    }
+}

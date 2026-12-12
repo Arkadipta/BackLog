@@ -22,7 +22,3 @@ internal fun createAndroidDriver(context: Context, name: String? = DATABASE_FILE
             }
         },
     )
-
-/** An empty in-memory connection, for [probeFullText]. */
-internal fun createAndroidProbeDriver(context: Context): AndroidSqliteDriver =
-    AndroidSqliteDriver(EmptySchema, context, name = null)

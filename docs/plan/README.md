@@ -108,7 +108,7 @@ Gate (spec): every scripted scenario converges, and a 7-day soak stays under 5% 
 
 | ID | Task | Depends on | Status |
 | --- | --- | --- | --- |
-| 4.1 | Android shell, home, lists and settings | 1.5, 1.9, 1.10, 1.12 | todo |
+| 4.1 | Android shell, home, lists and settings | 1.5, 1.9, 1.10, 1.12 | done |
 | 4.2 | List screen, Today and Planned | 4.1 | todo |
 | 4.3 | Task detail, add sheet and search | 4.2, 1.8 | todo |
 | 4.4 | Android reminders | 4.2, 1.9 | todo |

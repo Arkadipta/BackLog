@@ -335,6 +335,11 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - Always hiding was rejected: an accessory app has no menu bar and no Cmd+Tab entry, and BackLog's commands live in its menus.
 - *Refined in 2.11:* a window minimised to the Dock counts as open, so the icon stays.
 
+**D36. No Android backup (12 Dec 2026).** Android's cloud backup and device-to-device transfer are off for the app (`allowBackup`, `data_extraction_rules.xml`).
+- The database holds the device id, and two phones stamping edits with one id would break D11's ordering.
+- A cloud backup would give Google the plaintext that D18 keeps from the Worker.
+- A new phone gets its tasks by pairing (4.5), or from an export (D20).
+
 ## Later phases
 
 **D27. Purging tombstones (task 6.1).** The data model says a tombstone is purged once it's more than 90 days old and every device has synced past it, but the roadmap never schedules this. Task 6.1 owns it:

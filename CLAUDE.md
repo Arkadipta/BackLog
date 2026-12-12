@@ -44,6 +44,8 @@ The shared module uses AGP 9's Android-KMP library plugin (`com.android.kotlin.m
 | All shared tests (jvm, macosArm64, Android host) | `./gradlew :shared:allTests :shared:testAndroidHostTest` |
 | Shared tests on one target | `./gradlew :shared:jvmTest`, `:shared:macosArm64Test` or `:shared:testAndroidHostTest` |
 | Android debug APK | `./gradlew :androidApp:assembleDebug` (APK in `androidApp/build/outputs/apk/debug/`) |
+| Android unit tests and lint | `./gradlew :androidApp:testDebugUnitTest :androidApp:lintDebug` |
+| Android UI tests, **emulator only** | `ANDROID_SERIAL=emulator-5554 ./gradlew :androidApp:connectedDebugAndroidTest`. Without the serial it runs on every attached device, and it uninstalls the app afterwards, with its data. Never let it reach the user's phone |
 | Install on a running emulator or device | `./gradlew :androidApp:installDebug` |
 | Mac app | `cd macApp && xcodegen generate && xcodebuild -scheme BackLog build` (app in `~/Library/Developer/Xcode/DerivedData/BackLog-*/Build/Products/Debug/`) |
 | Mac app tests | `cd macApp && xcodegen generate && xcodebuild -scheme BackLog -destination 'platform=macOS,arch=arm64' test` |
@@ -68,7 +70,10 @@ During macOS linking, Kotlin/Native prints many `warning: could not open …/std
   - `run.sh` starts `wrangler dev` on a fresh local D1 in a temp folder on port 8790 (`SYNCTEST_PORT`), runs every scenario, then stops it. It leaves `worker/.dev.vars` and `worker/.wrangler` alone. The Worker gets the token of the client's fixed test secret (`TEST_SECRET` in `Main.kt`), so the token in `.dev.vars` doesn't matter here.
   - Each scenario opens new devices, which bootstrap from everything earlier scenarios left on the Worker. A scenario passes when every device ends with the same `dump()` (values and stamps) and the D14 rules hold. A difference is printed field by field.
   - `synctest/build/install/synctest/bin/synctest device --db FILE --url URL [--secret S] sync|add TITLE|tasks|dump` acts as one device that keeps its database between runs (for 3.5). Build it with `./gradlew :synctest:installDist`.
-- `androidApp/`: Compose app, `applicationId` `com.backlog.app`, minSdk 31.
+- `androidApp/`: Compose app, `applicationId` `com.backlog.app`, minSdk 31. 4.1's Notes explain its structure.
+  - `data/` has the hand-made dependency injection (`AppContainer`, `AppGraph`), settings and `Writes`; `ui/` has a package per area. Every write goes through `graph.writes.launch`, which also shows the Undo snackbar.
+  - Icons are Material Symbols drawables in `res/drawable`; 4.1's Notes say where they come from. A list icon needs an entry in both `ListIcon` (ListStyle.kt) and `ListIcons.all` (ListStyle.swift), under the SF Symbol name.
+  - UI tests (`AppTest`) block the on-screen keyboard, because Compose doesn't wait for its animation and taps then miss.
 - `macApp/`: `project.yml` is the source of truth, and the generated `.xcodeproj` is gitignored (D3). Never edit `.pbxproj`. Rerun `xcodegen generate` after adding or removing Swift files.
 - `worker/`: TypeScript Worker on D1, the sync relay. `API.md` is the wire contract that clients implement. Migrations are in `migrations/`; never edit an applied one, add the next number.
   - Run `npm ci` once after cloning. Versions are pinned exactly in `package.json`. npm only runs the install scripts that `allowScripts` approves. After an upgrade, `npm install-scripts ls` lists new ones to approve.
