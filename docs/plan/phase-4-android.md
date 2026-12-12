@@ -69,7 +69,23 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 - Undo restores the previous state exactly.
 - Rollover works, tested by driving the shared clock.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Still to check on your phone:** every gesture, and the haptic tick, which an emulator can't show. The rest of the Done-when list is met on emulators (Evidence). The phone can't add tasks until 4.3, so import a Mac export first (Settings › Import an export).
+- **Rows** are in `ui/tasks/`: `TaskRow`, `TaskActionsViewModel` (what a row can do) and `TaskPrompts` (its questions and pickers). A new screen with tasks needs the three of them plus `data.rowContext()`, which gives today's date, the lists and their statuses. `ui/lists/TaskScreen.kt` is the frame the list, Today, Planned and context screens share.
+- **A tap opens the row's menu for now**, as a long press without moving does: Reschedule, Set status, Move to list, Delete. In 4.3 a tap opens the task; change `TaskRow`'s `clickable` and `combinedClickable`.
+- **Swiping** (`ui/common/SwipeActions.kt`) is our own. Material's `SwipeToDismissBox` leaves a dismissed row off-screen, so an undone row would come back still swiped away. Here the row always springs back, and the list animates the removal. The phone ticks once the swipe has gone far enough (88 dp) for letting go to count. A completed row swipes right to reopen, and has nothing on the left.
+- **Reschedule** keeps the due time, and an offset reminder follows (D7). **Next week** is the coming Monday, the start of the week that quick-add's `next fri` is in, so on a Sunday it's the same day as Tomorrow. Rescheduling offers Undo too.
+- **Undo** is for complete, cancel, reschedule, delete and move. Reopening, an open status and dragging have none. A newer snackbar replaces the one before it, and that Undo is gone.
+- **Open sub-tasks** and **status chips**: see D33's refinement.
+- **Completed** is folded each time a list is opened. Dragging works within the open tasks or the completed ones, never between.
+- **Today's date** for the due chips comes from `dates.currentDate`, the same ticker as Today and Planned, so chips and groups roll over together. Never read the system date in a row.
+- **Shared:** `openInMemoryLocalData(context, nowMillis)` takes a clock, for tests.
+- **Evidence, 12 Dec 2026.**
+  - `:androidApp:connectedDebugAndroidTest`: 24 pass on each of API 31 and API 36. `TaskScreensTest` (12) does every gesture by touch.
+  - **Undo is exact:** after Undo on complete (a repeating task with a reminder, a context, a field and a sub-task), complete with sub-tasks, reschedule, delete and move, every field of every earlier row in the database has its old value. The repeating task's next instance stays as a tombstone (D15).
+  - **Rollover:** a test sets the shared clock to 23:59:57 and waits; the groups, chips and Home's counts change with no signal from the system. On the API 36 emulator, with the clock set to 23:59:45, Planned rolled over on screen at midnight. A time-zone change moved it too.
+  - `:androidApp:testDebugUnitTest`: 18 pass. `:shared:allTests :shared:testAndroidHostTest`: 429, 431 and 429, 0 failures. `lintDebug`: 0 errors, and 1 warning for the missing icon.
+  - Checked by screenshot: light, dark, 1.5× text, a swipe and a drag partway.
 
 ---
 

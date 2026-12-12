@@ -328,6 +328,10 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - **Order.** A new status goes at the end of its category: just after the last live status of the same or an earlier category (`StatusRepository.create`). Settings shows statuses grouped by category and reorders only within a group, so the global order, which S follows, stays grouped.
 - **Confirmations.** Deleting a status always asks, with the number of tasks that fall back. Taking statuses off a list asks when the editor is saved, and only if some of the list's tasks have them.
 
+*Refined in 4.2 (Android):*
+- The chip follows the Mac's rule: only a status other than TODO and DONE shows one. Tapping it picks from the list's statuses. A task without a chip gets its first status from **Set status** in the row's menu, which lists with only TODO and DONE don't have.
+- Closing a task that has open sub-tasks asks about them before anything is written, where the Mac completes the task first and then asks. One answer is one write and one Undo, and Back leaves the task open.
+
 **D34. Export of the new tables.** The D20 format stays at version 1. `context`, `task_context`, `task_field`, `status` and `list_status` appear under `tables` like `list` and `task`, with per-field HLCs. So import stays merge-safe, and older readers skip what they don't know. There's no separate export with tasks nested inside contexts.
 
 **D35. Dock icon.** Settings › General gets "Show in Dock: Always / While a window is open". The default is Always, which is how the app behaves now.
