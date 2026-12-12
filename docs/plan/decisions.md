@@ -344,6 +344,11 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - A cloud backup would give Google the plaintext that D18 keeps from the Worker.
 - A new phone gets its tasks by pairing (4.5), or from an export (D20).
 
+**D37. Android reminders (12 Dec 2026).**
+- At most the earliest 200 reminders in the 14-day window have alarms. Android allows an app 500.
+- A reminder missed because the phone was off, or the app was force-stopped, is shown as soon as BackLog next runs. After a reboot that's right after the first unlock.
+- Nothing rings between a reboot and the first unlock, because the database is encrypted until then. Ringing earlier would mean keeping titles where they can be read without unlocking.
+
 ## Later phases
 
 **D27. Purging tombstones (task 6.1).** The data model says a tombstone is purged once it's more than 90 days old and every device has synced past it, but the roadmap never schedules this. Task 6.1 owns it:
