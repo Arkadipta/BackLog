@@ -70,6 +70,7 @@ private struct MiddleColumn: View {
                 models.search.end()
             }
             .toolbar {
+                titleIcon
                 ToolbarItem {
                     Button("Search", systemImage: "magnifyingglass") { models.search.begin() }
                         .help("Search all lists (⌘F)")
@@ -96,6 +97,18 @@ private struct MiddleColumn: View {
             .alert("That didn’t work", isPresented: isPresent($tasks.errorMessage), presenting: tasks.errorMessage) { _ in
                 Button("OK") {}
             } message: { Text($0) }
+    }
+
+    /// The view's icon, left of its title: `navigationTitle` takes only text
+    /// on macOS 14. macOS 26 would put it on glass, like a button.
+    @ToolbarContentBuilder
+    private var titleIcon: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            ToolbarItem(placement: .navigation) { TitleIcon(models: models) }
+                .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .navigation) { TitleIcon(models: models) }
+        }
     }
 
     @ViewBuilder
@@ -138,6 +151,20 @@ private struct MiddleColumn: View {
     private func placeholder(_ title: String, systemImage: String, note: String) -> some View {
         ContentUnavailableView(title, systemImage: systemImage, description: Text(note))
             .navigationTitle(title)
+    }
+}
+
+/// Decorative: the title beside it says the same.
+private struct TitleIcon: View {
+    let models: ReadyModels
+
+    var body: some View {
+        if let icon = models.viewIcon {
+            Image(systemName: icon.symbol)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(icon.color)
+                .accessibilityHidden(true)
+        }
     }
 }
 

@@ -108,7 +108,7 @@ private struct MenuBarContent: View {
             Spacer()
             Button("Settings", systemImage: "gearshape") {
                 close()
-                NSApp.activate()
+                app.activate()
                 openSettings()
             }
             .labelStyle(.iconOnly)
@@ -199,6 +199,7 @@ private struct MenuBarTaskRow: View {
                     if status.showsOnRow {
                         StatusChip(status: status)
                     }
+                    RepeatMark(item: item)
                     if showsDue {
                         DueChip(item: item, today: models.dateViews.currentDate)
                     }

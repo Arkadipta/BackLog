@@ -75,7 +75,7 @@ struct FieldPopover: View {
             return PickerDates.date(millis: reminder.atMillis)
                 .formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
         case .repeats:
-            return task.rrule.flatMap { RepeatRule.companion.parseOrNull(text: $0) }?.describe() ?? "Never"
+            return task.repeatRule?.describe() ?? "Never"
         case .priority:
             switch task.priority {
             case .low: return "Low"

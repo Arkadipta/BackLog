@@ -9,7 +9,7 @@ struct RepeatSection: View {
     let models: ReadyModels
     @State private var builder: RepeatDraft?
 
-    private var rule: RepeatRule? { task.rrule.flatMap { RepeatRule.companion.parseOrNull(text: $0) } }
+    private var rule: RepeatRule? { task.repeatRule }
 
     /// The date the presets are named for.
     private var anchor: Kotlinx_datetimeLocalDate? { task.dueDate ?? models.dateViews.currentDate }

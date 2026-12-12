@@ -1,5 +1,6 @@
 package com.backlog.model
 
+import com.backlog.recur.RepeatRule
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 
@@ -52,6 +53,9 @@ data class TaskItem(
 ) {
     val isCompleted: Boolean get() = completedAt != null
     val isSubtask: Boolean get() = parentId != null
+
+    /** [rrule] parsed; null when the task doesn't repeat, or has a rule outside the subset, which never makes a next instance. */
+    val repeatRule: RepeatRule? get() = rrule?.let(RepeatRule::parseOrNull)
 }
 
 /**

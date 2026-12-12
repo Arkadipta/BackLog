@@ -1,5 +1,8 @@
 package com.backlog.recur
 
+import com.backlog.model.Priority
+import com.backlog.model.RepeatFrom
+import com.backlog.model.TaskItem
 import kotlinx.datetime.DayOfWeek.FRIDAY
 import kotlinx.datetime.DayOfWeek.MONDAY
 import kotlinx.datetime.DayOfWeek.SATURDAY
@@ -178,5 +181,16 @@ class RepeatRuleTest {
             "FREQ=WEEKLY;BYDAY=TU;UNTIL=20261231" to "Weekly on Tue, until 31 Dec 2026",
         )
         for ((text, expected) in cases) assertEquals(expected, RepeatRule.parse(text).describe(), text)
+    }
+
+    @Test
+    fun aTaskRepeatsOnlyWithASupportedRule() {
+        fun task(rrule: String?) = TaskItem(
+            id = "t", listId = "l", parentId = null, title = "Water plants", notesMd = null, priority = Priority.NONE,
+            dueDate = null, dueTime = null, reminder = null, rrule = rrule, repeatFrom = RepeatFrom.DUE,
+            seriesId = null, completedAt = null, sortKey = "a0",
+        )
+        assertEquals(RepeatRule.parse("FREQ=DAILY;INTERVAL=3"), task("FREQ=DAILY;INTERVAL=3").repeatRule)
+        for (rrule in listOf(null, "", "FREQ=HOURLY")) assertNull(task(rrule).repeatRule, "rrule: $rrule")
     }
 }

@@ -11,16 +11,16 @@ struct SidebarView: View {
         @Bindable var lists = models.lists
         List(selection: $navigation.selection) {
             Section {
-                row("Today", "sun.max", .accentColor, count: models.dateViews.todayCount)
+                row("Today", .today, count: models.dateViews.todayCount)
                     .tag(SidebarItem.today)
-                row("Planned", "calendar.badge.clock", .accentColor, count: models.dateViews.plannedCount)
+                row("Planned", .planned, count: models.dateViews.plannedCount)
                     .tag(SidebarItem.planned)
-                row("Calendar", "calendar", .accentColor, count: 0)
+                row("Calendar", .calendar, count: 0)
                     .tag(SidebarItem.calendar)
             }
             Section("Lists") {
                 ForEach(lists.summaries, id: \.list.id) { summary in
-                    row(summary.list.name, summary.list.symbolName, summary.list.color.color, count: Int(summary.openCount))
+                    row(summary.list.name, .list(summary.list), count: Int(summary.openCount))
                         .tag(SidebarItem.list(summary.list.id))
                         .contextMenu { menu(for: summary) }
                 }
@@ -32,7 +32,7 @@ struct SidebarView: View {
             if !models.contexts.summaries.isEmpty {
                 Section("Contexts") {
                     ForEach(models.contexts.summaries, id: \.context.id) { summary in
-                        row(summary.context.name, "at", QuickAddChip.Tint.context.color, count: Int(summary.openCount))
+                        row(summary.context.name, .context, count: Int(summary.openCount))
                             .tag(SidebarItem.context(summary.context.id))
                     }
                 }
@@ -70,11 +70,11 @@ struct SidebarView: View {
         } message: { Text($0) }
     }
 
-    private func row(_ title: String, _ symbol: String, _ color: Color, count: Int) -> some View {
+    private func row(_ title: String, _ icon: ViewIcon, count: Int) -> some View {
         Label {
             Text(title).lineLimit(1)
         } icon: {
-            Image(systemName: symbol).foregroundStyle(color)
+            Image(systemName: icon.symbol).foregroundStyle(icon.color)
         }
         .badge(count > 0 ? Text(count, format: .number).monospacedDigit() : nil)
     }
