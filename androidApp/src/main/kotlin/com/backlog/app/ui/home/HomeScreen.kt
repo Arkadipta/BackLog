@@ -52,11 +52,13 @@ import com.backlog.app.ui.PlannedRoute
 import com.backlog.app.ui.Route
 import com.backlog.app.ui.SearchRoute
 import com.backlog.app.ui.SettingsRoute
+import com.backlog.app.ui.SyncSettingsRoute
 import com.backlog.app.ui.TodayRoute
 import com.backlog.app.ui.common.BUTTON_SPACE
 import com.backlog.app.ui.common.BackLogScaffold
 import com.backlog.app.ui.common.ReorderState
 import com.backlog.app.ui.common.SymbolIcon
+import com.backlog.app.ui.common.SyncDotButton
 import com.backlog.app.ui.common.dragAfterLongPress
 import com.backlog.app.ui.common.graphViewModel
 import com.backlog.app.ui.common.inOrder
@@ -82,6 +84,7 @@ fun HomeScreen(open: (Route) -> Unit) {
         onBack = null,
         button = { if (state != null) QuickAddButton() },
         actions = {
+            SyncDotButton(onClick = { open(SyncSettingsRoute) })
             IconButton(onClick = { open(SearchRoute) }) { SymbolIcon(R.drawable.ic_search, "Search") }
             IconButton(onClick = { open(SettingsRoute) }) { SymbolIcon(R.drawable.ic_settings, "Settings") }
         },

@@ -5,6 +5,7 @@ import android.content.Context
 import com.backlog.app.data.AppContainer
 import com.backlog.app.remind.AndroidReminderSystem
 import com.backlog.app.remind.Channels
+import com.backlog.app.sync.AndroidSyncSystem
 import com.backlog.openLocalData
 
 /** Owns the process-wide [AppContainer]. */
@@ -15,7 +16,11 @@ class BackLogApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         Channels.create(this)
-        container = AppContainer(this, reminderSystem = AndroidReminderSystem(this)) { openLocalData(this) }
+        container = AppContainer(
+            this,
+            reminderSystem = AndroidReminderSystem(this),
+            syncSystem = AndroidSyncSystem(this),
+        ) { openLocalData(this) }
     }
 }
 

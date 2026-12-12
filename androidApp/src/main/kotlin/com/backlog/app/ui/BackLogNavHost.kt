@@ -21,6 +21,7 @@ import com.backlog.app.ui.search.SearchScreen
 import com.backlog.app.ui.settings.ContextsSettingsScreen
 import com.backlog.app.ui.settings.SettingsScreen
 import com.backlog.app.ui.settings.StatusesSettingsScreen
+import com.backlog.app.ui.settings.SyncSettingsScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 
@@ -60,6 +61,7 @@ fun BackLogNavHost(taskToOpen: MutableStateFlow<String?>) {
         composable<TaskRoute> { TaskDetailScreen(it.toRoute<TaskRoute>().taskId, open, back) }
         composable<SearchRoute> { SearchScreen(open, back) }
         composable<SettingsRoute> { SettingsScreen(open, back) }
+        composable<SyncSettingsRoute> { SyncSettingsScreen(back) }
         composable<ContextsSettingsRoute> { ContextsSettingsScreen(back) }
         composable<StatusesSettingsRoute> { StatusesSettingsScreen(back) }
     }

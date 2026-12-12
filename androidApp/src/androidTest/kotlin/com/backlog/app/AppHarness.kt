@@ -13,6 +13,9 @@ import com.backlog.app.data.AppContainer
 import com.backlog.app.data.AppSettings
 import com.backlog.app.remind.PendingReminders
 import com.backlog.app.remind.ReminderSystem
+import com.backlog.app.sync.SyncController
+import com.backlog.app.sync.SyncRecord
+import com.backlog.app.sync.SyncSystem
 import com.backlog.app.ui.BackLogApp
 import com.backlog.openInMemoryLocalData
 import kotlinx.coroutines.awaitCancellation
@@ -36,13 +39,24 @@ abstract class AppHarness {
     @Before fun openDatabase() {
         context.deleteSharedPreferences(SETTINGS)
         context.deleteSharedPreferences(PENDING)
+        context.deleteSharedPreferences(SYNC)
         settings = AppSettings(context, SETTINGS)
         data = runBlocking { openInMemoryLocalData(context) { System.currentTimeMillis() + clockOffset } }
     }
 
+    /** A new process's container, with no UI. With no [syncSystem], it can't sync. */
+    protected fun container(
+        reminderSystem: ReminderSystem? = null,
+        syncSystem: SyncSystem? = null,
+        syncTiming: SyncController.Timing = SyncController.Timing(),
+    ) = AppContainer(
+        context, settings, reminderSystem, PendingReminders(context, PENDING), syncSystem, SyncRecord(context, SYNC), syncTiming,
+    ) { data }
+
     /** With no [reminderSystem], nothing is scheduled and nothing asks to notify. */
-    protected fun launch(reminderSystem: ReminderSystem? = null): AppContainer {
-        val container = AppContainer(context, settings, reminderSystem, PendingReminders(context, PENDING)) { data }
+    protected fun launch(reminderSystem: ReminderSystem? = null): AppContainer = show(container(reminderSystem))
+
+    protected fun show(container: AppContainer): AppContainer {
         compose.setContent {
             // No on-screen keyboard: Compose's idling doesn't wait for its
             // animation, so a tap could land where a button was a moment ago.
@@ -66,5 +80,6 @@ abstract class AppHarness {
     protected companion object {
         const val SETTINGS = "test-settings"
         const val PENDING = "test-reminders"
+        const val SYNC = "test-sync"
     }
 }

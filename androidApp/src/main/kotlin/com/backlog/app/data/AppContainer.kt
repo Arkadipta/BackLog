@@ -6,6 +6,9 @@ import com.backlog.app.remind.PendingReminders
 import com.backlog.app.remind.ReminderEvent
 import com.backlog.app.remind.ReminderScheduler
 import com.backlog.app.remind.ReminderSystem
+import com.backlog.app.sync.SyncController
+import com.backlog.app.sync.SyncRecord
+import com.backlog.app.sync.SyncSystem
 import com.backlog.repo.UndoSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -36,12 +39,16 @@ sealed interface DataState {
  * The database opens on the first [open], not when the process starts.
  *
  * @param reminderSystem null schedules no reminders, for tests.
+ * @param syncSystem null can't sync, for tests.
  */
 class AppContainer(
     context: Context,
     val settings: AppSettings = AppSettings(context),
     private val reminderSystem: ReminderSystem? = null,
     pendingReminders: PendingReminders = PendingReminders(context),
+    private val syncSystem: SyncSystem? = null,
+    private val syncRecord: SyncRecord = SyncRecord(context),
+    private val syncTiming: SyncController.Timing = SyncController.Timing(),
     private val openData: suspend () -> LocalData,
 ) {
     private val appContext = context.applicationContext
@@ -65,9 +72,13 @@ class AppContainer(
         _state.value = DataState.Opening
         opening = scope.launch {
             _state.value = try {
-                val graph = AppGraph(openData(), settings, scope, reminderSystem, scheduler)
+                val data = openData()
+                val sync = syncSystem?.let { SyncController(data, it, syncRecord, scope, syncTiming) }
+                val graph = AppGraph(data, settings, scope, reminderSystem, scheduler, sync)
                 forwardTimeChanges(appContext, graph.data.dates)
                 scheduler?.let { launch { it.follow(graph.data.reminders) } }
+                // Before anyone gets the graph, so it sees their first change.
+                sync?.start()
                 DataState.Ready(graph)
             } catch (e: CancellationException) {
                 throw e
@@ -115,6 +126,16 @@ class AppContainer(
         }
         scheduler.replan(data.reminders, afresh = event == ReminderEvent.AlarmsLost)
     }
+
+    /** Does what `SyncWorker` was started for, and returns whether trying again soon may help. Main thread. */
+    suspend fun syncInBackground(): Boolean {
+        val graph = graph()
+        val again = graph.sync?.syncInBackground() ?: return false
+        // What follows the database would get to it too, but the process may
+        // stop as soon as this returns. 4.7's widgets refresh here as well.
+        graph.reminders?.replan(graph.data.reminders)
+        return again
+    }
 }
 
 /** What screens use once the database is open: the shared repositories, the settings, and the way to write. */
@@ -125,6 +146,8 @@ class AppGraph(
     /** Null where reminders aren't scheduled, as in most tests. */
     val reminderSystem: ReminderSystem? = null,
     val reminders: ReminderScheduler? = null,
+    /** Null where nothing can sync, as in most tests. */
+    val sync: SyncController? = null,
 ) {
     val messages = Messages()
     val writes = Writes(scope, messages)
