@@ -42,6 +42,11 @@ class AppSettings(context: Context, name: String = "settings") {
     /** Material You colours from the wallpaper; off uses BackLog's own, from the list palette. */
     val wallpaperColors: StateFlow<Boolean> = _wallpaperColors.asStateFlow()
 
+    /** Whether this phone has asked to show notifications. It asks once; Settings has the way back. */
+    var askedToNotify: Boolean
+        get() = prefs.getBoolean(ASKED_TO_NOTIFY, false)
+        set(value) = prefs.edit { putBoolean(ASKED_TO_NOTIFY, value) }
+
     fun setDateOrder(order: DateOrder) {
         _dateOrder.value = order
         prefs.edit { putString(DATE_ORDER, if (order == DateOrder.MONTH_DAY) MONTH_DAY else DAY_MONTH) }
@@ -85,6 +90,7 @@ class AppSettings(context: Context, name: String = "settings") {
         private const val DEFAULT_LIST = "defaultListId"
         private const val THEME = "theme"
         private const val WALLPAPER_COLORS = "wallpaperColors"
+        private const val ASKED_TO_NOTIFY = "askedToNotify"
         private const val DAY_MONTH = "dayMonth"
         private const val MONTH_DAY = "monthDay"
 

@@ -76,6 +76,9 @@ fun SettingsScreen(open: (Route) -> Unit, onBack: () -> Unit) {
             SettingsHeader("Appearance")
             Appearance(settings)
 
+            SettingsHeader("Reminders and background")
+            RemindersSettings()
+
             SettingsHeader("Organise")
             SettingsRow("Contexts", "Rename, merge and delete", chevron = true) { open(ContextsSettingsRoute) }
             SettingsRow("Statuses", "Add, rename, reorder and delete", chevron = true) { open(StatusesSettingsRoute) }
@@ -179,7 +182,7 @@ internal fun SettingsHeader(title: String) {
 }
 
 @Composable
-private fun SettingsRow(title: String, detail: String, chevron: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun SettingsRow(title: String, detail: String, chevron: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     ListItem(
         supportingContent = { Text(detail) },
         trailingContent = if (chevron) {

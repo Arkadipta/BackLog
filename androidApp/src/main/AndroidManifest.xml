@@ -3,6 +3,19 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
+      Reminders ring on time (4.4). Android 13 and later grant USE_EXACT_ALARM
+      for good; Google Play would allow it only to clock and calendar apps, but
+      BackLog is sideloaded. Android 12 has only the other one, which the user
+      can turn off.
+    -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!--
       No cloud or device-to-device backup. A copied database would carry this
       device's id to a second phone, and two devices must never stamp edits
       with the same one (D11). A cloud backup would also hand Google the
@@ -27,6 +40,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Alarms and notification buttons name this class, and the system sends the rest. Not exported, so no other app can. -->
+        <receiver
+            android:name=".remind.ReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

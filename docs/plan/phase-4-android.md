@@ -152,7 +152,30 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 - Reminders survive a reboot.
 - A time-zone change keeps the 09:00 wall time (D6).
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are:** `remind/`.
+  - `ReminderScheduler` follows `plans(cap = 200)` and applies each diff. `replan()` plans at once and returns when the alarms match.
+  - `ReminderSystem` is what it needs from Android. `AndroidReminderSystem` is the real one, and also has the channels and the notification; the tests use a fake.
+  - `PendingReminders` (SharedPreferences) lists the alarms that are set and haven't rung. Whoever removes an entry shows that reminder, so it shows once.
+  - `ReminderReceiver` takes alarms, buttons and system broadcasts, and hands them to `AppContainer.handle(event)`.
+- **`AppContainer.graph()`** is the suspending way to wait for the database that 4.1 asked for. Call it on the main thread. 4.6's widgets can use it.
+- **The first plan of each process sets every alarm again.** That covers a reboot, an update and a force stop. A reminder whose time passed meanwhile is shown then (D37).
+- **A daily inexact alarm** plans again even if you never open the app, so a reminder more than 14 days away gets its alarm in time.
+- **Alarms** are `setExactAndAllowWhileIdle`, not `setAlarmClock`, which would show an alarm clock in the status bar all day. If exact alarms are off (possible only on Android 12), they're inexact, and Settings says so.
+- **The permission** is asked for once, when the first reminder is waiting to ring. With notifications off, Settings and the task's Reminder row say so.
+- **Several reminders at once need our own group summary.** Without one, Android 16 makes its own group, and a tap on that opens the app and clears every reminder in it. Cancelling a summary also removes the reminders under it, so it's cancelled only after the last one. 4.5's sync notification needs its own group, or none.
+- **Buttons** work without opening the app. Complete leaves sub-tasks open and has no Undo. A tap on the notification opens the task on top of whatever was open.
+- **Settings › Reminders and background** opens the notification settings and the battery screen. On Samsung that's the Never sleeping apps list, through the intent Samsung documents (developer.samsung.com/mobile/app-management.html); elsewhere it's battery optimisation.
+- **For 4.5:** a sync needs no code to re-plan, because `plans` emits after one. But a WorkManager job should call `graph.reminders?.replan(graph.data.reminders)` before it returns, or the process may stop first. The Sync problems channel exists (`Channels.SYNC_PROBLEMS`).
+- **Tests** that pass no `ReminderSystem` schedule nothing and never see the permission prompt.
+- **Known gap, on the Mac too:** flying east can put a reminder that hasn't rung into the past (10:00, when it's already 12:30 there). The shared diff cancels it, so it never rings.
+- **Evidence, 12 Dec 2026.**
+  - `:androidApp:connectedDebugAndroidTest`: 64 pass on each of API 31 and API 36 (49 before); `RemindersTest` is the new 15. `:androidApp:testDebugUnitTest`: 33 pass. `lintDebug`: 0 errors, and 1 warning for the missing icon. No shared code changed.
+  - **Swiped away, screen off:** on both emulators, with the process dead and deep Doze forced, the notification was up when checked 4 s after the minute. On API 36 the app was swiped out of Recents first.
+  - **Reboot (API 36):** without opening the app, both waiting alarms were set again, and a reminder that passed while it was off was shown.
+  - **Time zone (API 36):** with the process dead, Kolkata → London moved an 08:30 reminder to 08:30 London time, and back.
+  - Also on API 36: an update and a force stop, Complete and Snooze 10 min from a dead process, the snoozed reminder ringing again, and three reminders at once. On API 31: exact alarms turned off, then on again.
+  - **Not yet tried on your phone:** One UI's battery limits, and whether the Never sleeping apps row opens the right screen.
 
 ---
 

@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -20,15 +21,19 @@ import com.backlog.app.ui.search.SearchScreen
 import com.backlog.app.ui.settings.ContextsSettingsScreen
 import com.backlog.app.ui.settings.SettingsScreen
 import com.backlog.app.ui.settings.StatusesSettingsScreen
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 
 private const val MOTION_MILLIS = 250
 
 /**
  * The app's screens. `NavHost` drives the transitions from the predictive
  * back gesture, so a swipe from the edge previews the screen underneath.
+ *
+ * A task put in [taskToOpen] opens on top of whatever is there.
  */
 @Composable
-fun BackLogNavHost() {
+fun BackLogNavHost(taskToOpen: MutableStateFlow<String?>) {
     val nav = rememberNavController()
     val open: (Route) -> Unit = { route ->
         val top = nav.currentBackStackEntry
@@ -57,5 +62,12 @@ fun BackLogNavHost() {
         composable<SettingsRoute> { SettingsScreen(open, back) }
         composable<ContextsSettingsRoute> { ContextsSettingsScreen(back) }
         composable<StatusesSettingsRoute> { StatusesSettingsScreen(back) }
+    }
+    // After NavHost, which sets the graph this navigates in.
+    LaunchedEffect(nav, taskToOpen) {
+        taskToOpen.filterNotNull().collect { taskId ->
+            taskToOpen.value = null
+            open(TaskRoute(taskId))
+        }
     }
 }

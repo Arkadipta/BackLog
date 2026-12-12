@@ -2,6 +2,10 @@ package com.backlog.app.data
 
 import android.content.Context
 import com.backlog.LocalData
+import com.backlog.app.remind.PendingReminders
+import com.backlog.app.remind.ReminderEvent
+import com.backlog.app.remind.ReminderScheduler
+import com.backlog.app.remind.ReminderSystem
 import com.backlog.repo.UndoSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -11,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Whether the database is open. */
@@ -29,10 +34,14 @@ sealed interface DataState {
  * container holds its state and the UI shows it.
  *
  * The database opens on the first [open], not when the process starts.
+ *
+ * @param reminderSystem null schedules no reminders, for tests.
  */
 class AppContainer(
     context: Context,
     val settings: AppSettings = AppSettings(context),
+    private val reminderSystem: ReminderSystem? = null,
+    pendingReminders: PendingReminders = PendingReminders(context),
     private val openData: suspend () -> LocalData,
 ) {
     private val appContext = context.applicationContext
@@ -43,6 +52,11 @@ class AppContainer(
     private val _state = MutableStateFlow<DataState>(DataState.Opening)
     val state: StateFlow<DataState> = _state.asStateFlow()
 
+    private val scheduler = reminderSystem?.let { ReminderScheduler(it, pendingReminders) }
+
+    /** A reminder was tapped: its task, until the UI has shown it. */
+    val taskToOpen = MutableStateFlow<String?>(null)
+
     private var opening: Job? = null
 
     /** Opens the database if it isn't open or opening. After a failure, tries again. Main thread. */
@@ -51,8 +65,9 @@ class AppContainer(
         _state.value = DataState.Opening
         opening = scope.launch {
             _state.value = try {
-                val graph = AppGraph(openData(), settings, scope)
+                val graph = AppGraph(openData(), settings, scope, reminderSystem, scheduler)
                 forwardTimeChanges(appContext, graph.data.dates)
+                scheduler?.let { launch { it.follow(graph.data.reminders) } }
                 DataState.Ready(graph)
             } catch (e: CancellationException) {
                 throw e
@@ -61,10 +76,56 @@ class AppContainer(
             }
         }
     }
+
+    /**
+     * The graph, once the database is open: for work with no UI, such as a
+     * receiver's. Main thread.
+     *
+     * @throws IllegalStateException if the database couldn't be opened.
+     */
+    suspend fun graph(): AppGraph {
+        open()
+        return when (val state = state.first { it != DataState.Opening }) {
+            is DataState.Ready -> state.graph
+            is DataState.Failed -> error("the database didn't open: ${state.message}")
+            DataState.Opening -> error("still opening")
+        }
+    }
+
+    /** Does what `ReminderReceiver` was woken for, and returns once the alarms match. Main thread. */
+    suspend fun handle(event: ReminderEvent) {
+        val scheduler = scheduler ?: return
+        if (event is ReminderEvent.Ring) scheduler.ring(event.reminder)
+        val data = graph().data
+        when (event) {
+            // Complete leaves sub-tasks open, since a notification can't ask. Neither
+            // has an Undo: there may be no UI to show it. A notification can be out of
+            // date; then they do nothing (1.9), and it goes.
+            is ReminderEvent.Complete -> {
+                data.reminders.complete(event.taskId)
+                scheduler.dismiss(event.taskId)
+            }
+            is ReminderEvent.Snooze -> {
+                data.reminders.snooze(event.taskId, event.minutes)
+                scheduler.dismiss(event.taskId)
+            }
+            ReminderEvent.TimeChanged -> data.dates.timeChanged()
+            // Every one plans again below, which also brings in what has come within 14 days.
+            is ReminderEvent.Ring, ReminderEvent.Daily, ReminderEvent.AlarmsLost -> Unit
+        }
+        scheduler.replan(data.reminders, afresh = event == ReminderEvent.AlarmsLost)
+    }
 }
 
 /** What screens use once the database is open: the shared repositories, the settings, and the way to write. */
-class AppGraph(val data: LocalData, val settings: AppSettings, val scope: CoroutineScope) {
+class AppGraph(
+    val data: LocalData,
+    val settings: AppSettings,
+    val scope: CoroutineScope,
+    /** Null where reminders aren't scheduled, as in most tests. */
+    val reminderSystem: ReminderSystem? = null,
+    val reminders: ReminderScheduler? = null,
+) {
     val messages = Messages()
     val writes = Writes(scope, messages)
 

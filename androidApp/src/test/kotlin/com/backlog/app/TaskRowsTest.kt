@@ -1,5 +1,6 @@
 package com.backlog.app
 
+import com.backlog.app.remind.dueText
 import com.backlog.app.ui.lists.taskMove
 import com.backlog.app.ui.tasks.DateFormats
 import com.backlog.app.ui.tasks.nextWeek
@@ -13,6 +14,7 @@ import com.backlog.model.TaskItem
 import com.backlog.model.TaskList
 import com.backlog.model.TaskStatus
 import com.backlog.model.TaskSummary
+import com.backlog.remind.PlannedReminder
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import org.junit.Assert.assertEquals
@@ -43,6 +45,16 @@ class TaskRowsTest {
         assertEquals("10 Dec", due(LocalDate(2026, 12, 10)))
         assertEquals("2 Jan 2027", due(LocalDate(2027, 1, 2)))
         assertEquals("Today 5:30 pm", formats(is24Hour = false).due(saturday, LocalTime(17, 30), saturday).lowercase().replace("today", "Today"))
+    }
+
+    @Test fun aNotificationSaysWhenTheTaskIsDue() {
+        fun text(date: LocalDate?, time: LocalTime? = null) = dueText(PlannedReminder("t", "Call bank", 0, date, time), saturday, formats())
+        assertEquals("Due today 17:00", text(saturday, LocalTime(17, 0)))
+        assertEquals("Due yesterday", text(LocalDate(2026, 12, 11)))
+        assertEquals("Due tomorrow", text(LocalDate(2026, 12, 13)))
+        assertEquals("Due Mon", text(LocalDate(2026, 12, 14)))
+        assertEquals("Due 19 Dec", text(LocalDate(2026, 12, 19)))
+        assertNull(text(null))
     }
 
     @Test fun nextWeekIsTheComingMonday() {

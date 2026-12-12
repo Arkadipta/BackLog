@@ -128,6 +128,11 @@ class TaskDetailTextTest {
         )
         assertEquals("Rang Tue 8 Dec 08:00.", reminderNote(task(date, LocalTime(9, 0), offset), now, zone, formats))
         assertNull(reminderNote(task(), now, zone, formats))
+        assertEquals(
+            "Rings Wed 9 Dec 09:00. BackLog’s notifications are off, so it won’t show: see Settings.",
+            reminderNote(task(reminder = fixed), now, zone, formats, canNotify = false),
+        )
+        assertEquals("once it's past, it doesn't matter", "Rang Tue 8 Dec 08:00.", reminderNote(task(date, LocalTime(9, 0), offset), now, zone, formats, canNotify = false))
     }
 
     @Test fun notesOpenOnlyWebAndMailLinks() {

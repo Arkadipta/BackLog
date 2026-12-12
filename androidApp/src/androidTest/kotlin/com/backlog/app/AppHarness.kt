@@ -11,6 +11,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.backlog.LocalData
 import com.backlog.app.data.AppContainer
 import com.backlog.app.data.AppSettings
+import com.backlog.app.remind.PendingReminders
+import com.backlog.app.remind.ReminderSystem
 import com.backlog.app.ui.BackLogApp
 import com.backlog.openInMemoryLocalData
 import kotlinx.coroutines.awaitCancellation
@@ -33,18 +35,21 @@ abstract class AppHarness {
 
     @Before fun openDatabase() {
         context.deleteSharedPreferences(SETTINGS)
+        context.deleteSharedPreferences(PENDING)
         settings = AppSettings(context, SETTINGS)
         data = runBlocking { openInMemoryLocalData(context) { System.currentTimeMillis() + clockOffset } }
     }
 
-    protected fun launch() {
-        val container = AppContainer(context, settings) { data }
+    /** With no [reminderSystem], nothing is scheduled and nothing asks to notify. */
+    protected fun launch(reminderSystem: ReminderSystem? = null): AppContainer {
+        val container = AppContainer(context, settings, reminderSystem, PendingReminders(context, PENDING)) { data }
         compose.setContent {
             // No on-screen keyboard: Compose's idling doesn't wait for its
             // animation, so a tap could land where a button was a moment ago.
             InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) { BackLogApp(container) }
         }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Inbox").fetchSemanticsNodes().isNotEmpty() }
+        return container
     }
 
     protected fun lists() = runBlocking { data.lists.lists().first().map { it.list } }
@@ -60,5 +65,6 @@ abstract class AppHarness {
 
     protected companion object {
         const val SETTINGS = "test-settings"
+        const val PENDING = "test-reminders"
     }
 }
