@@ -61,6 +61,16 @@ private struct GeneralSettings: View {
             } footer: {
                 loginFooter
             }
+            Section {
+                Picker("Show in Dock", selection: $settings.dockIcon) {
+                    Text("Always").tag(DockIcon.always)
+                    Text("While a window is open").tag(DockIcon.whileWindowOpen)
+                }
+            } footer: {
+                if settings.dockIcon == .whileWindowOpen {
+                    Text("With no window open, BackLog is only in the menu bar, and not in ⌘Tab.")
+                }
+            }
             Section("Quick add") {
                 Picker("Read 5/12 as", selection: $settings.dateOrder) {
                     Text("5 December (day/month)").tag(DateOrder.dayMonth)

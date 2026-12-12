@@ -20,6 +20,8 @@ final class AppModel {
     @ObservationIgnored let menu = MenuStore()
     /// Brings the main window forward; the main window sets it once it's shown.
     @ObservationIgnored var openMainWindow: (() -> Void)?
+    /// Hides the Dock icon while no window is open, if Settings says so. Nil in the hosted tests.
+    @ObservationIgnored private var dock: DockController?
     @ObservationIgnored private var quickAddPanel: QuickAddPanelController?
     private let environment: AppEnvironment
 
@@ -34,6 +36,7 @@ final class AppModel {
         if environment.opensDatabaseAtLaunch {
             Task { await open() }
             registerHotkeys()
+            dock = DockController(settings: settings)
         }
     }
 
@@ -59,9 +62,16 @@ final class AppModel {
         quickAddPanel?.toggle()
     }
 
+    /// Activates the app, to show one of its windows.
+    func activate() {
+        // First, because an app without a Dock icon has no menu bar to show (D35).
+        dock?.willShowWindow()
+        NSApp.activate()
+    }
+
     /// Activates the app and brings the main window forward.
     func showMainWindow() {
-        NSApp.activate()
+        activate()
         openMainWindow?()
     }
 

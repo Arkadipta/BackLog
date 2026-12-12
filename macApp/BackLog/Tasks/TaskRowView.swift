@@ -63,6 +63,7 @@ struct TaskRowView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("\(progress.done) of \(progress.total) sub-tasks done")
             }
+            RepeatMark(item: item)
             DueChip(item: item, today: models.dateViews.currentDate)
             PriorityMark(priority: item.priority)
         }
@@ -280,6 +281,22 @@ struct DueChip: View {
         if prominence == .increased { return .white }
         if item.isCompleted { return .secondary }
         return label.isOverdue ? .red : label.isToday ? .accentColor : .secondary
+    }
+}
+
+/// On a repeating task's row (2.11), styled like the sub-task count. The
+/// tooltip says how often.
+struct RepeatMark: View {
+    let item: TaskItem
+
+    var body: some View {
+        if let rule = item.repeatRule {
+            Image(systemName: "repeat")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .help("Repeats: \(rule.describe())")
+                .accessibilityLabel("Repeats")
+        }
     }
 }
 

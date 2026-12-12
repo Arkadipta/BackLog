@@ -9,6 +9,7 @@ final class AppSettings {
         static let dateOrder = "dateOrder"
         static let defaultListId = "defaultListId"
         static let syncWorkerUrl = "syncWorkerUrl"
+        static let dockIcon = "dockIcon"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -29,8 +30,14 @@ final class AppSettings {
         didSet { defaults.set(syncWorkerUrl, forKey: Key.syncWorkerUrl) }
     }
 
+    /// When BackLog has a Dock icon (D35).
+    var dockIcon: DockIcon {
+        didSet { defaults.set(dockIcon.rawValue, forKey: Key.dockIcon) }
+    }
+
     init(defaults: UserDefaults) {
         self.defaults = defaults
+        dockIcon = defaults.string(forKey: Key.dockIcon).flatMap(DockIcon.init) ?? .always
         syncWorkerUrl = defaults.string(forKey: Key.syncWorkerUrl)
         dateOrder = defaults.string(forKey: Key.dateOrder) == "monthDay" ? .monthDay : .dayMonth
         defaultListId = defaults.string(forKey: Key.defaultListId)

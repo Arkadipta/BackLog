@@ -333,6 +333,7 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 **D35. Dock icon.** Settings › General gets "Show in Dock: Always / While a window is open". The default is Always, which is how the app behaves now.
 - With the second option, the app switches to `.accessory` when its last ordinary window closes, and back to `.regular` when one opens. Ordinary windows are the main window and Settings. The menu bar window and the quick-add panel don't count.
 - Always hiding was rejected: an accessory app has no menu bar and no Cmd+Tab entry, and BackLog's commands live in its menus.
+- *Refined in 2.11:* a window minimised to the Dock counts as open, so the icon stays.
 
 ## Later phases
 
