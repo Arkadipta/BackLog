@@ -1,0 +1,67 @@
+package com.backlog.app.ui.lists
+
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.backlog.app.R
+import com.backlog.app.data.AppGraph
+import com.backlog.app.ui.common.graphViewModel
+import com.backlog.app.ui.tasks.RowContext
+import com.backlog.app.ui.tasks.TaskActionsViewModel
+import com.backlog.app.ui.tasks.TaskPrompts
+import com.backlog.app.ui.tasks.TaskRow
+import com.backlog.app.ui.tasks.rememberDateFormats
+import com.backlog.app.ui.tasks.rowContext
+import com.backlog.app.ui.theme.contextColor
+import com.backlog.model.ContextContents
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+
+/** [contents] is null once the context is deleted. */
+data class ContextState(val contents: ContextContents?, val context: RowContext)
+
+class ContextViewModel(graph: AppGraph, contextId: String) : ViewModel() {
+    val state: StateFlow<ContextState?> =
+        combine(graph.data.contexts.contents(contextId), graph.data.rowContext(), ::ContextState)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+}
+
+/**
+ * A context's open tasks across every list, in the lists' order (D31). It
+ * closes if the context is deleted, or merged into another.
+ */
+@Composable
+fun ContextScreen(contextId: String, onBack: () -> Unit) {
+    val model = graphViewModel { ContextViewModel(it, contextId) }
+    val actions = graphViewModel { TaskActionsViewModel(it) }
+    val state by model.state.collectAsStateWithLifecycle()
+    val contents = state?.contents
+    val deleted = state != null && contents == null
+    LaunchedEffect(deleted) { if (deleted) onBack() }
+    val formats = rememberDateFormats()
+    val name = contents?.context?.name.orEmpty()
+    val tint = contextColor
+    TaskScreen(R.drawable.ic_alternate_email, tint, name, onBack) {
+        val context = state?.context
+        if (contents == null || context == null) return@TaskScreen
+        if (contents.tasks.isEmpty()) {
+            item("none") {
+                NoTasks(
+                    R.drawable.ic_alternate_email, tint, "No open tasks",
+                    Modifier.animateItem(), "Tasks with @$name appear here, from every list.",
+                )
+            }
+        }
+        items(contents.tasks, key = { it.task.id }, contentType = { "task" }) { summary ->
+            TaskRow(summary, context, formats, actions, Modifier.animateItem(), showsList = true)
+        }
+    }
+    TaskPrompts(actions, state?.context, formats)
+}
