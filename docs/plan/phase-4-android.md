@@ -25,7 +25,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 - The build runs on your phone.
 
 **Notes:**
-- **Waiting on you:** "The build runs on your phone" is the one Done-when item left. No phone was attached on 12 Dec 2026.
+- **On your phone, 12 Dec 2026:** you installed the debug APK, created lists, and they were still there after a restart. You didn’t try export or import there; that Done-when item rests on the emulator and Mac checks under Evidence.
 - **Dependency injection: by hand, not Hilt.** The whole graph hangs off one `LocalData`, and opening it is a suspend function that can fail and be retried. Hilt would have added KSP and a plugin to pin with Kotlin (D2), only to wrap that one object. Hilt wasn't tried.
   - `AppContainer` (one per process, in `BackLogApplication`; reach it with `context.appContainer`) opens the database on the first `open()` and holds `DataState`: opening, ready or failed, with a retry.
   - `AppGraph` is what screens use once it's open (`LocalGraph.current`). A screen's `ViewModel` comes from `graphViewModel { SomeViewModel(it) }`. 4.4's receivers and 4.6's widgets will need a suspending way to wait for the graph.
