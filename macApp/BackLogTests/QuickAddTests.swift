@@ -75,6 +75,48 @@ struct QuickAddTests {
         #expect(manager.undoActionName == "New Task")
     }
 
+    /// The spec's other four examples. Android's `QuickAddTest` expects the same of them (4.3).
+    @Test func theSpecsOtherExamplesSaveEveryField() async throws {
+        func save(_ text: String) async throws -> TaskDetail {
+            type(text)
+            return try await stored(try #require(await quickAdd.save()).taskId)
+        }
+        let today = date(daysFromToday: 0)
+
+        let card = try await save("Pay credit card every month on 5 ^9am").task
+        #expect(card.title == "Pay credit card")
+        #expect(card.rrule == "FREQ=MONTHLY;BYMONTHDAY=5")
+        #expect(card.repeatFrom == .due)
+        let cardDue = try #require(card.dueDate)
+        #expect(cardDue.day == 5)
+        #expect(card.dueTime == nil)
+        guard case .absolute(let reminder) = onEnum(of: try #require(card.reminder)) else {
+            Issue.record("the reminder isn't absolute (D7)")
+            return
+        }
+        let nine = Kotlinx_datetimeLocalTime(hour: 9, minute: 0, second: 0, nanosecond: 0)
+        #expect(PickerDates.date(millis: reminder.atMillis) == PickerDates.instant(on: cardDue, at: nine))
+
+        let plants = try await save("Water plants every 3 days after done").task
+        #expect(plants.title == "Water plants")
+        #expect(plants.rrule == "FREQ=DAILY;INTERVAL=3")
+        #expect(plants.repeatFrom == .completion)
+        #expect(plants.dueDate == today)
+
+        let paper = try await save("Read Network Momentum paper fri // focus on the graph construction").task
+        #expect(paper.title == "Read Network Momentum paper")
+        #expect(paper.dueDate?.dayOfWeek == .friday)
+        #expect(paper.notesMd == "focus on the graph construction")
+
+        let personal = try await data.lists.create(name: "Personal", color: .sky, icon: nil).id
+        let lists = models.lists
+        try await eventually { lists.lists.count == 4 }
+        let goa = try await save("Plan Goa trip +personal\n- book flights\n- book hotel")
+        #expect(goa.task.title == "Plan Goa trip")
+        #expect(goa.task.listId == personal)
+        #expect(goa.checklist.items.map(\.title) == ["book flights", "book hotel"])
+    }
+
     @Test func linesStartingWithADashBecomeSubtasksAndOtherLinesNotes() async throws {
         type("Plan Goa trip +home // book early\n- book flights\n- book hotel")
         let saved = try #require(await quickAdd.save())
