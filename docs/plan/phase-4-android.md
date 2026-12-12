@@ -24,7 +24,31 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 - An export made on the phone imports on the Mac, and the reverse.
 - The build runs on your phone.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Waiting on you:** "The build runs on your phone" is the one Done-when item left. No phone was attached on 12 Dec 2026.
+- **Dependency injection: by hand, not Hilt.** The whole graph hangs off one `LocalData`, and opening it is a suspend function that can fail and be retried. Hilt would have added KSP and a plugin to pin with Kotlin (D2), only to wrap that one object. Hilt wasn't tried.
+  - `AppContainer` (one per process, in `BackLogApplication`; reach it with `context.appContainer`) opens the database on the first `open()` and holds `DataState`: opening, ready or failed, with a retry.
+  - `AppGraph` is what screens use once it's open (`LocalGraph.current`). A screen's `ViewModel` comes from `graphViewModel { SomeViewModel(it) }`. 4.4's receivers and 4.6's widgets will need a suspending way to wait for the graph.
+- **Writes** go through `graph.writes.launch(done = "Deleted “X”") { … }`. It runs in the app's scope, so leaving a screen never cancels a write, and turns an exception into a snackbar. With `done`, the snackbar offers Undo (D15). 4.2's complete, delete and move use the same call.
+- **Navigation:** navigation-compose 2.10.2 with serializable routes (`ui/Routes.kt`). Predictive back previews the screen underneath; leaving the app from Home with it wasn’t checked.
+- **Drag to reorder** is our own (`ui/common/Reorder.kt`), with no library. 4.2 can use it for tasks:
+  - `rememberReorderState(listState, keys, group, onMove)`, then `Modifier.reorderable(…)` on the row, and `dragAfterLongPress` or `dragHandle`.
+  - Only rows whose keys are passed move, and only within their group. It scrolls at the edges. The new order shows until the data catches up.
+  - Put `dragAfterLongPress` after `clickable`, or a long press also counts as a tap.
+- **Home.** A long press lifts a list; released without moving, it opens the menu (Edit list, Delete list). TalkBack gets Move up, Move down, Edit and Delete as actions. Deleting asks first, as on the Mac, and then also offers Undo.
+- **Icons.** `list.icon` keeps the Mac's SF Symbol names on both platforms, and `ListIcon` maps the 48 to Material Symbols. `TextsTest` reads `ListStyle.swift` and fails if the two lists differ. The drawables are Google's Material Symbols Rounded (Apache 2.0) from `google/material-design-icons`, `symbols/android/<name>/materialsymbolsrounded/<name>_24px.xml`, without their `android:tint` line. `material-icons-extended` is no longer developed and would add thousands of unused icons.
+- **Theme.** Every phone since Android 12 has dynamic colour, so the spec's fallback to the list palette is a setting, "Wallpaper colours". System, Light and Dark use `UiModeManager.setApplicationNightMode`, so the splash screen follows too.
+- **Android's backup is off** (D36).
+- **Placeholders.** Today, Planned, a list and a context open a screen with its title and open count (`ui/lists/Placeholders.kt`). 4.2 replaces that file; keep a list's ⋮ menu and closing when the list is deleted.
+- **Not done:** there's no launcher icon, so the phone shows Android's default. The spec lists a custom icon as nice to have.
+- **Shared:** `openLocalData(context)` and `openInMemoryLocalData(context)` (tests) in `androidMain`. `DatabaseStatus` is gone.
+- **Evidence, 12 Dec 2026.**
+  - `:shared:allTests :shared:testAndroidHostTest`: 429 on jvm, 431 on macosArm64, 429 on the Android host, 0 failures. Mac: 180 tests pass.
+  - `:androidApp:testDebugUnitTest`: 13 pass. `:androidApp:connectedDebugAndroidTest`: 12 pass on each of API 31 and API 36. `AppTest` drives the whole UI over an in-memory database. `lintDebug`: 0 errors, and 1 warning for the missing icon.
+  - **Lists survive a restart:** on the emulator, a new list, dragged to a new place, was still there after a force-stop.
+  - **Mac export to phone:** a `BackupModel` export (5 lists, one of them deleted, with contexts, a field and sub-tasks) imported through the system file picker. Colours, icons, order and counts matched.
+  - **Phone export to Mac:** exported through the file picker, then imported with the Mac's `BackupModel` in a temporary hosted test. All 170 fields matched in value and stamp. The Mac's own Import button wasn't clicked for this.
+  - Checked by screenshot: light, dark, both colour sources, landscape, 1.5× text, the editor above the keyboard and the predictive back preview.
 
 ---
 
