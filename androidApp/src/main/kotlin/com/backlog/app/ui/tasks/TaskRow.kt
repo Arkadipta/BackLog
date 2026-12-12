@@ -76,9 +76,9 @@ class RowReorder(
 
 /**
  * A task: at least 56 dp high (spec, Visual design), with its details on a
- * second line. Swipe right to complete, left to reschedule. A long press lifts
- * it to reorder, or without moving opens its menu; so does a tap, until 4.3
- * makes that open the task. TalkBack gets the same as actions.
+ * second line. A tap opens it. Swipe right to complete, left to reschedule. A
+ * long press lifts it to reorder, or without moving opens its menu. TalkBack
+ * gets the same as actions.
  *
  * @param showsList Today, Planned and a context say which list each task is in.
  */
@@ -88,6 +88,7 @@ fun TaskRow(
     context: RowContext,
     formats: DateFormats,
     actions: TaskActionsViewModel,
+    onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     showsList: Boolean = false,
     reorder: RowReorder? = null,
@@ -130,12 +131,13 @@ fun TaskRow(
                         .then(
                             if (reorder == null) {
                                 Modifier.combinedClickable(
-                                    onClickLabel = "Show actions",
+                                    onLongClickLabel = "Show actions",
                                     onLongClick = { menuOpen = true },
-                                ) { menuOpen = true }
+                                    onClick = onOpen,
+                                )
                             } else {
                                 Modifier
-                                    .clickable(onClickLabel = "Show actions") { menuOpen = true }
+                                    .clickable(onClick = onOpen)
                                     .dragAfterLongPress(reorder.state, task.id) { menuOpen = true }
                             },
                         )
@@ -143,7 +145,7 @@ fun TaskRow(
                         .heightIn(min = 56.dp)
                         .padding(end = 12.dp),
                 ) {
-                    Checkbox(summary, list?.color) { actions.toggle(summary) }
+                    TaskCheckbox(task, summary.status.category == StatusCategory.CANCELLED, list?.color) { actions.toggle(summary) }
                     Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             task.title,
@@ -213,10 +215,8 @@ private fun TaskMenu(
 
 /** A circle in the list's colour, filled when done, with a cross if a Cancelled status closed it. */
 @Composable
-private fun Checkbox(summary: TaskSummary, color: ListColor?, onToggle: () -> Unit) {
+internal fun TaskCheckbox(task: TaskItem, cancelled: Boolean, color: ListColor?, onToggle: () -> Unit) {
     val haptics = LocalHapticFeedback.current
-    val task = summary.task
-    val cancelled = summary.status.category == StatusCategory.CANCELLED
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -275,7 +275,7 @@ private fun Details(summary: TaskSummary, today: LocalDate, formats: DateFormats
 }
 
 @Composable
-private fun Detail(text: String, icon: Int, modifier: Modifier = Modifier) {
+internal fun Detail(text: String, icon: Int, modifier: Modifier = Modifier) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = modifier) {
         val color = MaterialTheme.colorScheme.onSurfaceVariant
         SymbolIcon(icon, label = null, Modifier.size(16.dp), color)
@@ -291,7 +291,7 @@ private fun Detail(text: String, icon: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DueChip(task: TaskItem, date: LocalDate, today: LocalDate, formats: DateFormats) {
+internal fun DueChip(task: TaskItem, date: LocalDate, today: LocalDate, formats: DateFormats) {
     val colors = MaterialTheme.colorScheme
     val overdue = date < today && !task.isCompleted
     val text = formats.due(date, task.dueTime, today)
@@ -326,7 +326,7 @@ private fun RowContexts(contexts: List<ContextItem>) {
 private const val SHOWN_CONTEXTS = 2
 
 @Composable
-private fun Chip(text: String, tint: Color, modifier: Modifier = Modifier) {
+internal fun Chip(text: String, tint: Color, modifier: Modifier = Modifier) {
     Text(
         text,
         style = MaterialTheme.typography.labelMedium.tabular(),

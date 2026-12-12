@@ -6,14 +6,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.backlog.app.ui.detail.TaskDetailScreen
 import com.backlog.app.ui.home.HomeScreen
 import com.backlog.app.ui.lists.ContextScreen
 import com.backlog.app.ui.lists.DateScreen
 import com.backlog.app.ui.lists.ListScreen
+import com.backlog.app.ui.search.SearchScreen
 import com.backlog.app.ui.settings.ContextsSettingsScreen
 import com.backlog.app.ui.settings.SettingsScreen
 import com.backlog.app.ui.settings.StatusesSettingsScreen
@@ -27,7 +30,13 @@ private const val MOTION_MILLIS = 250
 @Composable
 fun BackLogNavHost() {
     val nav = rememberNavController()
-    val open: (Route) -> Unit = { route -> nav.navigate(route) { launchSingleTop = true } }
+    val open: (Route) -> Unit = { route ->
+        val top = nav.currentBackStackEntry
+        // A second tap during the transition must not open the screen twice. But a
+        // sub-task's parent is another screen, though "single top" would reuse this one.
+        val otherTask = route is TaskRoute && top?.destination?.hasRoute<TaskRoute>() == true && top.toRoute<TaskRoute>() != route
+        nav.navigate(route) { launchSingleTop = !otherTask }
+    }
     // A second tap on Back during the transition must not pop Home as well.
     val back: () -> Unit = { if (nav.previousBackStackEntry != null) nav.popBackStack() }
     NavHost(
@@ -39,10 +48,12 @@ fun BackLogNavHost() {
         popExitTransition = { slideOutHorizontally(tween(MOTION_MILLIS)) { it / 6 } + fadeOut(tween(MOTION_MILLIS)) },
     ) {
         composable<HomeRoute> { HomeScreen(open) }
-        composable<TodayRoute> { DateScreen(planned = false, back) }
-        composable<PlannedRoute> { DateScreen(planned = true, back) }
-        composable<ListRoute> { ListScreen(it.toRoute<ListRoute>().listId, back) }
-        composable<ContextRoute> { ContextScreen(it.toRoute<ContextRoute>().contextId, back) }
+        composable<TodayRoute> { DateScreen(planned = false, open, back) }
+        composable<PlannedRoute> { DateScreen(planned = true, open, back) }
+        composable<ListRoute> { ListScreen(it.toRoute<ListRoute>().listId, open, back) }
+        composable<ContextRoute> { ContextScreen(it.toRoute<ContextRoute>().contextId, open, back) }
+        composable<TaskRoute> { TaskDetailScreen(it.toRoute<TaskRoute>().taskId, open, back) }
+        composable<SearchRoute> { SearchScreen(open, back) }
         composable<SettingsRoute> { SettingsScreen(open, back) }
         composable<ContextsSettingsRoute> { ContextsSettingsScreen(back) }
         composable<StatusesSettingsRoute> { StatusesSettingsScreen(back) }

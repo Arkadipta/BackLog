@@ -10,7 +10,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.backlog.app.R
 import com.backlog.app.data.AppGraph
+import com.backlog.app.ui.Route
+import com.backlog.app.ui.TaskRoute
 import com.backlog.app.ui.common.graphViewModel
+import com.backlog.app.ui.quickadd.QuickAddButton
+import com.backlog.app.ui.quickadd.QuickAddDefaults
 import com.backlog.app.ui.tasks.RowContext
 import com.backlog.app.ui.tasks.TaskActionsViewModel
 import com.backlog.app.ui.tasks.TaskPrompts
@@ -38,7 +42,7 @@ class ContextViewModel(graph: AppGraph, contextId: String) : ViewModel() {
  * closes if the context is deleted, or merged into another.
  */
 @Composable
-fun ContextScreen(contextId: String, onBack: () -> Unit) {
+fun ContextScreen(contextId: String, open: (Route) -> Unit, onBack: () -> Unit) {
     val model = graphViewModel { ContextViewModel(it, contextId) }
     val actions = graphViewModel { TaskActionsViewModel(it) }
     val state by model.state.collectAsStateWithLifecycle()
@@ -48,7 +52,10 @@ fun ContextScreen(contextId: String, onBack: () -> Unit) {
     val formats = rememberDateFormats()
     val name = contents?.context?.name.orEmpty()
     val tint = contextColor
-    TaskScreen(R.drawable.ic_alternate_email, tint, name, onBack) {
+    TaskScreen(
+        R.drawable.ic_alternate_email, tint, name, onBack,
+        button = { if (contents != null) QuickAddButton(QuickAddDefaults(contextId = contextId)) },
+    ) {
         val context = state?.context
         if (contents == null || context == null) return@TaskScreen
         if (contents.tasks.isEmpty()) {
@@ -60,7 +67,12 @@ fun ContextScreen(contextId: String, onBack: () -> Unit) {
             }
         }
         items(contents.tasks, key = { it.task.id }, contentType = { "task" }) { summary ->
-            TaskRow(summary, context, formats, actions, Modifier.animateItem(), showsList = true)
+            TaskRow(
+                summary, context, formats, actions,
+                onOpen = { open(TaskRoute(summary.task.id)) },
+                Modifier.animateItem(),
+                showsList = true,
+            )
         }
     }
     TaskPrompts(actions, state?.context, formats)

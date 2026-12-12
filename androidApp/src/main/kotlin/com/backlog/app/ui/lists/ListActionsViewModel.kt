@@ -51,16 +51,15 @@ class ListActionsViewModel(private val graph: AppGraph) : ViewModel() {
     var pendingDeletion by mutableStateOf<ListSummary?>(null)
         private set
 
-    /** A new list starts with the first colour no other list uses. */
     fun startCreating() {
         viewModelScope.launch {
-            val used = lists.lists().first().map { it.list.color }.toSet()
+            val color = nextListColor(lists.lists().first().map { it.list })
             val all = statuses.statuses().first()
             val given = TaskStatus.NEW_LIST_IDS.filter { id -> all.any { it.id == id } }.toSet()
             draft = ListDraft(
                 existing = null,
                 name = "",
-                color = ListColor.entries.firstOrNull { it !in used } ?: ListColor.SKY,
+                color = color,
                 icon = null,
                 statuses = all,
                 chosen = given,
@@ -159,6 +158,12 @@ class ListActionsViewModel(private val graph: AppGraph) : ViewModel() {
         pendingDeletion = null
         graph.writes.launch(done = "Deleted “${list.name}”") { lists.delete(list.id) }
     }
+}
+
+/** What a new list starts with: the first colour no other list uses. */
+internal fun nextListColor(lists: List<TaskList>): ListColor {
+    val used = lists.map { it.color }.toSet()
+    return ListColor.entries.firstOrNull { it !in used } ?: ListColor.SKY
 }
 
 /** What the dialog says deleting a list does. */

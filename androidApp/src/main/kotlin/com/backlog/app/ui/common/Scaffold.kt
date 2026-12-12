@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import com.backlog.app.R
 import com.backlog.app.data.AppGraph
 
@@ -28,13 +29,18 @@ val LocalGraph = staticCompositionLocalOf<AppGraph> { error("the database isn't 
 /** The app's one snackbar host, shown by whichever screen is up, so a snackbar survives navigation. */
 val LocalSnackbars = staticCompositionLocalOf<SnackbarHostState> { error("no snackbar host") }
 
-/** A screen: a top bar that tints as content scrolls under it, and the app's snackbars. [onBack] null has no back arrow. */
+/**
+ * A screen: a top bar that tints as content scrolls under it, and the app's
+ * snackbars. [onBack] null has no back arrow. [button] floats over the content;
+ * leave [BUTTON_SPACE] below the last row for it.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackLogScaffold(
     title: @Composable () -> Unit,
     onBack: (() -> Unit)?,
     actions: @Composable RowScope.() -> Unit = {},
+    button: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val scroll = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
@@ -52,10 +58,14 @@ fun BackLogScaffold(
                 scrollBehavior = scroll,
             )
         },
+        floatingActionButton = button,
         snackbarHost = { SnackbarHost(LocalSnackbars.current) },
         content = content,
     )
 }
+
+/** A floating button's height and margins, and a little air. */
+val BUTTON_SPACE = 96.dp
 
 /** A Material Symbol from `res/drawable`. [label] null is decoration, which TalkBack skips. */
 @Composable

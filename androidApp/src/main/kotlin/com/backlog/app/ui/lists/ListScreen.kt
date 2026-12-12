@@ -34,11 +34,15 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.backlog.app.R
+import com.backlog.app.ui.Route
+import com.backlog.app.ui.TaskRoute
 import com.backlog.app.ui.common.SymbolIcon
 import com.backlog.app.ui.common.graphViewModel
 import com.backlog.app.ui.common.inOrder
 import com.backlog.app.ui.common.rememberReorderState
 import com.backlog.app.ui.common.reorderable
+import com.backlog.app.ui.quickadd.QuickAddButton
+import com.backlog.app.ui.quickadd.QuickAddDefaults
 import com.backlog.app.ui.tasks.RowReorder
 import com.backlog.app.ui.tasks.TaskActionsViewModel
 import com.backlog.app.ui.tasks.TaskPrompts
@@ -52,7 +56,7 @@ import com.backlog.model.TaskSummary
 
 /** A list: its open tasks, then the Completed group, folded until it's opened. It closes if the list is deleted, here or on another device. */
 @Composable
-fun ListScreen(listId: String, onBack: () -> Unit) {
+fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
     val model = graphViewModel { ListViewModel(it, listId) }
     val listActions = graphViewModel { ListActionsViewModel(it) }
     val actions = graphViewModel { TaskActionsViewModel(it) }
@@ -63,10 +67,10 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
 
     val formats = rememberDateFormats()
     var showsCompleted by rememberSaveable { mutableStateOf(false) }
-    val open = contents?.open.orEmpty()
+    val openTasks = contents?.open.orEmpty()
     val completed = contents?.completed.orEmpty()
-    val openIds = remember(open) { open.map { it.task.id } }
-    val movable = remember(open, completed, showsCompleted) {
+    val openIds = remember(openTasks) { openTasks.map { it.task.id } }
+    val movable = remember(openTasks, completed, showsCompleted) {
         if (showsCompleted) openIds + completed.map { it.task.id } else openIds
     }
     val column = rememberLazyListState()
@@ -79,6 +83,7 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
         title = list?.name.orEmpty(),
         onBack = onBack,
         menu = { if (list != null) ListMenu(list, listActions) },
+        button = { if (list != null) QuickAddButton(QuickAddDefaults(listId = listId)) },
         column = column,
     ) {
         val context = state?.context
@@ -89,14 +94,15 @@ fun ListScreen(listId: String, onBack: () -> Unit) {
             val id = summary.task.id
             TaskRow(
                 summary, context, formats, actions,
+                onOpen = { open(TaskRoute(id)) },
                 modifier = Modifier.reorderable(this, reorder, id),
                 reorder = RowReorder(reorder) { by -> model.moveTask(id, by) },
             )
         }
-        if (open.isEmpty()) {
+        if (openTasks.isEmpty()) {
             item("none") { NoTasks(list.listIcon.drawable, list.color.color, "No open tasks", Modifier.animateItem()) }
         }
-        rows(open)
+        rows(openTasks)
         if (completed.isNotEmpty()) {
             item("completed") {
                 CompletedHeader(completed.size, showsCompleted, Modifier.animateItem()) { showsCompleted = !showsCompleted }
