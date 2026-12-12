@@ -15,6 +15,7 @@ This phase adds the calendar views, the spec's animated moments, and a dark-mode
   - Ghosts are drawn faint and are read-only (D26).
   - A toggle shows or hides completed tasks.
   - Keys: arrows, T, and Option+Left/Right; Cmd+3 opens the calendar.
+  - The menu bar window's views include the calendar, after Planned (2.12's Notes say where).
 
 **Done when**
 - A drag-reschedule is saved and syncs.

@@ -689,4 +689,29 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac. Write d
 - These are checked by hosting `MenuBarView(app:)` in an ordinary window, as CLAUDE.md describes, and once with a real click on the icon.
 - The installed copy is updated.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | Item | File |
+  | --- | --- |
+  | `MenuBarModel` (`ReadyModels.menuBar`): `views` (the order), `shown`, `title`, `sections`, `step(forward:)`, `willShow()`, and the window's own expanded tasks and `checklists` | `macApp/BackLog/MenuBar/MenuBarModel.swift` |
+  | The header with ‹ and ›, `MenuBarTaskRow` with its disclosure, `MenuBarSubtaskRow` | `macApp/BackLog/MenuBar/MenuBarView.swift` |
+  | `ReadyModels.icon(of:)`, split out of `viewIcon` | `macApp/BackLog/Sidebar/ViewIcon.swift` |
+  | The keys and the window's description | spec, Mac app › Three surfaces (2) and Menu bar window keys |
+
+- **Keys: Cmd+] and Cmd+[**, next and previous view. The quick-add field has the keyboard, so plain keys and arrows belong to it, and these two are Back and Forward in Safari and Finder. They're `keyboardShortcut`s on the buttons, so they work only in this window.
+- **Views.** The window's view and expanded tasks are apart from the main window's: stepping or expanding in one doesn't change the other. It goes back to Today, with everything collapsed, each time it becomes the key window. If the shown list or context is deleted, or the context is merged away, Today shows instead.
+- **5.1:** add `.calendar` to `MenuBarModel.views` and give `sections` its tasks. Its icon and title are already there.
+- **Quick-add.** A list view sets `QuickAddModel.defaults.listId` and a context view `contextId`, as their add fields in the main window do, and a typed `+other` still wins. The empty field says "Add a task to Work" or "Add a task with @errands". In Today and Planned it's as before: a rotating hint, the default list and no date. Text kept after Escape reopens on Today, so it then goes to the default list.
+- **Rows.** A list's rows leave out the list name. Outside Today, every dated task shows its due chip. Only tasks with sub-tasks have a triangle; the other rows keep its 16 pt so the checkboxes line up. Ticked sub-tasks stay, struck through.
+- **Height.** While the next list or context is read, the list keeps the last view's height, so the window doesn't shrink and grow on each step.
+- **Checking the UI.** A temporary hosted test (deleted before the commit) put `MenuBarView(app:)` in an ordinary window, as in 2.9.
+  - Posted Cmd+] went through every view and back to Today, and Cmd+[ from Today went to the last context. Posted clicks stepped with ‹ and ›, expanded a task and ticked its sub-task. "can", typed with posted keys while Work was shown, landed in Work with Option+Return.
+  - Screenshots of all the views in dark and light mode, and of the expanded, ticked and added states in dark mode.
+  - **Pitfall.** If you click another app during a run, the hosted window loses the keyboard and posted keys do nothing. Log `isKeyWindow` at each step, or it looks like a broken shortcut.
+  - You checked the installed build with real clicks on the icon: the keys and buttons step, a task expands, and it reopens on Today with no flash of the old view.
+  - Not checked: VoiceOver, and macOS 14 or 15.
+- **Evidence, 12 Dec 2026.**
+  - `xcodebuild … test`: 180 Swift Testing tests in 25 suites pass (6 new, in `MenuBarViewsTests.swift`). Debug and Release build with no Swift warnings. No shared code changed, so the Gradle tests weren't rerun.
+  - The Done-when items map to: `steppingGoesThroughTheSidebarsViewsAndWrapsEitherWay`; `aTaskGoesToTheShownListOrGetsTheShownContext`; `expandingShowsSubtasksThatCanBeTicked`. `openingTheWindowGoesBackToTodayWithEverythingCollapsed`, `eachViewShowsItsOpenTasks` and `aShownListThatsDeletedGivesWayToToday` cover the rest.
+  - The Release build was `ditto`ed over `/Applications/BackLog.app` and reopened; its binary matches the build and `codesign --verify` passes.
