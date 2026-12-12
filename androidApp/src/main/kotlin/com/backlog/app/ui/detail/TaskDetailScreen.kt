@@ -65,6 +65,7 @@ import com.backlog.app.ui.common.SymbolIcon
 import com.backlog.app.ui.common.dragHandle
 import com.backlog.app.ui.common.graphViewModel
 import com.backlog.app.ui.common.inOrder
+import com.backlog.app.ui.common.rememberCanNotify
 import com.backlog.app.ui.common.rememberReorderState
 import com.backlog.app.ui.common.reorderable
 import com.backlog.app.ui.quickadd.title
@@ -262,7 +263,7 @@ private fun LazyListScope.schedule(task: TaskItem, today: LocalDate, formats: Da
             "Reminder",
             task.reminder?.let { reminderValue(it, today, zone, formats) } ?: "None",
             Modifier.animateItem(),
-            note = reminderNote(task, graph.data.nowMillis(), zone, formats),
+            note = reminderNote(task, graph.data.nowMillis(), zone, formats, rememberCanNotify()),
             clear = if (task.reminder == null) null else ({ model.pickReminder(ReminderChoice.None) }),
         ) { model.prompt = DetailPrompt.PickReminder }
     }

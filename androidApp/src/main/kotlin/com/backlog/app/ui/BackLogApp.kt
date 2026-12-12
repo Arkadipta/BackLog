@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.backlog.app.data.AppContainer
 import com.backlog.app.data.AppGraph
 import com.backlog.app.data.DataState
+import com.backlog.app.ui.common.AskToNotify
 import com.backlog.app.ui.common.LocalGraph
 import com.backlog.app.ui.common.LocalSnackbars
 import com.backlog.app.ui.theme.BackLogTheme
@@ -47,7 +48,8 @@ fun BackLogApp(container: AppContainer) {
                     LocalSnackbars provides remember { SnackbarHostState() },
                 ) {
                     ShowMessages(s.graph)
-                    BackLogNavHost()
+                    AskToNotify(s.graph)
+                    BackLogNavHost(container.taskToOpen)
                 }
             }
         }

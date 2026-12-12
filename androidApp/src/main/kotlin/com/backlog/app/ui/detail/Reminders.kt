@@ -65,14 +65,27 @@ internal fun reminderValue(reminder: Reminder, today: LocalDate, zone: TimeZone,
     is Reminder.Absolute -> localTime(reminder.atMillis, zone).let { formats.due(it.date, it.time, today) }
 }
 
-/** "Rings Sat 12 Dec 16:30.", or "Rang" once it's past. */
-internal fun reminderNote(task: TaskItem, nowMillis: Long, zone: TimeZone, formats: DateFormats): String? {
+/**
+ * "Rings Sat 12 Dec 16:30.", or "Rang" once it's past. With notifications off
+ * ([canNotify]), one still to come says it won't show.
+ */
+internal fun reminderNote(
+    task: TaskItem,
+    nowMillis: Long,
+    zone: TimeZone,
+    formats: DateFormats,
+    canNotify: Boolean = true,
+): String? {
     val reminder = task.reminder ?: return null
     val at = localTime(reminder.atMillis, zone)
-    val verb = if (reminder.atMillis > nowMillis) "Rings" else "Rang"
+    val ahead = reminder.atMillis > nowMillis
+    val verb = if (ahead) "Rings" else "Rang"
     val allDay = reminder is Reminder.BeforeDue && task.dueTime == null
-    return "$verb ${formats.weekdayAndDay(at.date)} ${formats.time(at.time)}." +
-        if (allDay) " The task is all-day, so this counts back from ${formats.time(NINE)}." else ""
+    return listOfNotNull(
+        "$verb ${formats.weekdayAndDay(at.date)} ${formats.time(at.time)}.",
+        if (allDay) "The task is all-day, so this counts back from ${formats.time(NINE)}." else null,
+        if (ahead && !canNotify) "BackLog’s notifications are off, so it won’t show: see Settings." else null,
+    ).joinToString(" ")
 }
 
 internal fun localTime(millis: Long, zone: TimeZone): LocalDateTime = Instant.fromEpochMilliseconds(millis).toLocalDateTime(zone)
