@@ -44,11 +44,13 @@ import com.backlog.app.data.ThemeMode
 import com.backlog.app.ui.ContextsSettingsRoute
 import com.backlog.app.ui.Route
 import com.backlog.app.ui.StatusesSettingsRoute
+import com.backlog.app.ui.SyncSettingsRoute
 import com.backlog.app.ui.common.BackLogScaffold
 import com.backlog.app.ui.common.ChoiceDialog
 import com.backlog.app.ui.common.LocalGraph
 import com.backlog.app.ui.common.SymbolIcon
 import com.backlog.app.ui.common.graphViewModel
+import com.backlog.app.ui.common.title
 import com.backlog.parse.DateOrder
 import kotlinx.coroutines.flow.map
 
@@ -75,6 +77,12 @@ fun SettingsScreen(open: (Route) -> Unit, onBack: () -> Unit) {
 
             SettingsHeader("Appearance")
             Appearance(settings)
+
+            graph.sync?.let { sync ->
+                val status by sync.status.collectAsStateWithLifecycle()
+                SettingsHeader("Sync")
+                SettingsRow("Sync with your Mac", status.title, chevron = true) { open(SyncSettingsRoute) }
+            }
 
             SettingsHeader("Reminders and background")
             RemindersSettings()

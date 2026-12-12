@@ -21,6 +21,8 @@ sealed interface Route
 
 @Serializable data object SettingsRoute : Route
 
+@Serializable data object SyncSettingsRoute : Route
+
 @Serializable data object ContextsSettingsRoute : Route
 
 @Serializable data object StatusesSettingsRoute : Route

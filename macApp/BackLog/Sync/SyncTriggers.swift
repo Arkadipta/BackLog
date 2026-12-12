@@ -2,7 +2,8 @@ import AppKit
 import Foundation
 
 /// When the Mac syncs (spec, Sync › Phase 1; 3.5): 2 s after a local change,
-/// when BackLog comes to the front, every 5 minutes, and on wake. Also when a
+/// when BackLog comes to the front, every 30 s while it stays there (D38),
+/// every 5 minutes, and on wake. Also when a
 /// failed cycle's backoff ends, so a short outage clears without waiting for
 /// the next 5-minute tick. The engine runs one cycle at a time and folds
 /// overlapping calls, so triggers can fire freely.
@@ -11,6 +12,8 @@ final class SyncTriggers {
     struct Timing {
         var debounce: Duration = .seconds(2)
         var interval: Duration = .seconds(5 * 60)
+        /// In front, so that a phone's edit shows while you look.
+        var whileActive: Duration = .seconds(30)
         /// Wi-Fi takes a moment to come back after wake.
         var afterWake: Duration = .seconds(3)
     }
@@ -23,6 +26,7 @@ final class SyncTriggers {
     private var debounced: Task<Void, Never>?
     private var retry: Task<Void, Never>?
     private var periodic: Task<Void, Never>?
+    private var active: Task<Void, Never>?
     private var tokens: [(NotificationCenter, NSObjectProtocol)] = []
 
     init(timing: Timing = Timing(), run: @escaping Run) {
@@ -40,15 +44,24 @@ final class SyncTriggers {
                 try? await Task.sleep(for: interval)
             }
         }
-        observe(NotificationCenter.default, NSApplication.didBecomeActiveNotification) { $0.fire() }
+        observe(NotificationCenter.default, NSApplication.didBecomeActiveNotification) {
+            $0.fire()
+            $0.pollWhileActive()
+        }
+        observe(NotificationCenter.default, NSApplication.didResignActiveNotification) {
+            $0.active?.cancel()
+            $0.active = nil
+        }
+        if NSApp.isActive { pollWhileActive() }
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification) { $0.fire(after: $0.timing.afterWake) }
     }
 
     func stop() {
-        for task in [debounced, retry, periodic] { task?.cancel() }
+        for task in [debounced, retry, periodic, active] { task?.cancel() }
         debounced = nil
         retry = nil
         periodic = nil
+        active = nil
         tokens.forEach { $0.removeObserver($1) }
         tokens = []
     }
@@ -67,6 +80,18 @@ final class SyncTriggers {
     /// "Sync Now": ignores a backoff, though not the daily limit's pause.
     func syncNow() {
         fire(force: true)
+    }
+
+    private func pollWhileActive() {
+        active?.cancel()
+        let pause = timing.whileActive
+        active = Task { @MainActor [weak self] in
+            while true {
+                try? await Task.sleep(for: pause)
+                guard !Task.isCancelled else { return }
+                self?.fire()
+            }
+        }
     }
 
     private func fire(force: Bool = false, after delay: Duration? = nil) {

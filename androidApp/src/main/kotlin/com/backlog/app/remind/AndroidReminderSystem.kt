@@ -21,7 +21,7 @@ import kotlinx.datetime.toKotlinLocalDate
 object Channels {
     const val REMINDERS = "reminders"
 
-    /** 4.5 posts here when sync keeps failing. */
+    /** `AndroidSyncSystem` posts here when sync keeps failing. */
     const val SYNC_PROBLEMS = "sync-problems"
 
     /** Creating one that exists only renames it, so this runs at every start. */

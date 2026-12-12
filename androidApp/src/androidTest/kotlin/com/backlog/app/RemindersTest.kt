@@ -15,7 +15,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.backlog.app.data.AppContainer
 import com.backlog.app.remind.AndroidReminderSystem
-import com.backlog.app.remind.PendingReminders
 import com.backlog.app.remind.ReminderEvent
 import com.backlog.app.remind.ReminderIntents
 import com.backlog.app.remind.ReminderSystem
@@ -40,7 +39,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.ZoneId
 import java.util.TimeZone
-import java.util.concurrent.ConcurrentHashMap
 
 private const val MINUTE = 60_000L
 private const val HOUR = 60 * MINUTE
@@ -48,32 +46,7 @@ private const val HOUR = 60 * MINUTE
 /** Alarms and notifications against the database, with a fake Android in between (4.4). */
 @RunWith(AndroidJUnit4::class)
 class RemindersTest : AppHarness() {
-    /** Android, as far as reminders see it. It outlives a process, as the real one does. */
-    private class FakeSystem : ReminderSystem {
-        val alarms = ConcurrentHashMap<String, PlannedReminder>()
-        val shown = ConcurrentHashMap<String, PlannedReminder>()
-        @Volatile var alarmsSet = 0
-        @Volatile var timesShown = 0
-        @Volatile var dailyReplans = 0
-        @Volatile var notificationsOn = true
-
-        override fun setAlarm(reminder: PlannedReminder) {
-            alarms[reminder.notificationId] = reminder
-            alarmsSet++
-        }
-        override fun cancelAlarm(id: String) { alarms.remove(id) }
-        override fun setDailyReplan() { dailyReplans++ }
-        override fun show(reminder: PlannedReminder) {
-            shown[reminder.notificationId] = reminder
-            timesShown++
-        }
-        override fun dismiss(id: String) { shown.remove(id) }
-        override fun shownIds(): Set<String> = shown.keys.toSet()
-        override fun canNotify() = notificationsOn
-        override fun canSetExactAlarms() = true
-    }
-
-    private val system = FakeSystem()
+    private val system = FakeReminderSystem()
     private val containers = mutableListOf<AppContainer>()
     private val zone = TimeZone.getDefault()
 
@@ -83,7 +56,7 @@ class RemindersTest : AppHarness() {
     /** A new process. The one before is gone, with whatever it was following. */
     private fun startProcess(): AppContainer {
         containers.forEach { it.scope.cancel() }
-        return AppContainer(context, settings, system, PendingReminders(context, PENDING)) { data }.also { containers += it }
+        return container(system).also { containers += it }
     }
 
     private fun AppContainer.receive(event: ReminderEvent) = runBlocking(Dispatchers.Main) { handle(event) }

@@ -349,6 +349,13 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - A reminder missed because the phone was off, or the app was force-stopped, is shown as soon as BackLog next runs. After a reboot that's right after the first unlock.
 - Nothing rings between a reboot and the first unlock, because the database is encrypted until then. Ringing earlier would mean keeping titles where they can be read without unlocking.
 
+**D38. When the phone syncs (12 Dec 2026).** The spec's triggers (a change while the app is open, opening the app, a job every 15 min) leave an open phone up to 15 minutes behind the Mac. Added:
+- While BackLog is on the phone's screen it pulls every 30 s. The Mac does the same while it's the app in front; otherwise it keeps its 5 minutes. A pull with nothing new reads about 3 rows, so an hour open costs about 360 of the 250,000 rows a day that 5% allows.
+- A change made in the background, such as a reminder's Complete, or not yet sent when the app is left, gets a one-off background job that runs as soon as the phone is online.
+- On the phone, having had no connection doesn't delay the next try (D17's backoff). Nothing reaches the Worker while offline, and a phone loses its connection all the time. Every other failure still backs off, up to 15 min.
+- A failure is told in a notification once it has lasted an hour, or a day for the kinds that tend to pass (no connection, a Worker error, the daily limit). It's told once until a sync works again.
+- BackLog doesn't register `backlog://` links with Android. Any web page could then offer a link that pairs the phone with someone else's Worker.
+
 ## Later phases
 
 **D27. Purging tombstones (task 6.1).** The data model says a tombstone is purged once it's more than 90 days old and every device has synced past it, but the roadmap never schedules this. Task 6.1 owns it:
