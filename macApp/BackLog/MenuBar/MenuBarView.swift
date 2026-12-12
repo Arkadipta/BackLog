@@ -17,7 +17,8 @@ struct MenuBarLabel: View {
     }
 }
 
-/// The menu bar's window: a quick-add field over Today, with checkboxes.
+/// The menu bar's window: a quick-add field over one of the sidebar's views,
+/// with checkboxes. It opens on Today, and ‹ and › step through the rest (2.12).
 struct MenuBarView: View {
     let app: AppModel
 
@@ -37,47 +38,35 @@ private struct MenuBarContent: View {
     let app: AppModel
     let models: ReadyModels
     @State private var window: NSWindow?
+    /// The last view's height, kept while the next one is read, so the window
+    /// doesn't shrink and grow again on every step.
+    @State private var lastListHeight: CGFloat = 0
     @Environment(\.openSettings) private var openSettings
 
     static let width: CGFloat = 360
     private static let rowHeight: CGFloat = 36
+    private static let subtaskHeight: CGFloat = 30
     private static let headerHeight: CGFloat = 26
     private static let maxListHeight: CGFloat = 420
 
     var body: some View {
-        let sections = models.dateViews.today
+        let menuBar = models.menuBar
         VStack(spacing: 0) {
-            QuickAddEditor(model: models.menuBarQuickAdd, metrics: .menuBar, onKey: handle)
+            QuickAddEditor(model: models.menuBarQuickAdd, metrics: .menuBar, prompt: prompt, onKey: handle)
                 .padding(12)
             Divider()
             if let offer = models.tasks.subtaskOffer(on: .menuBar) {
                 OfferBanner(offer: offer, tasks: models.tasks)
                 Divider()
             }
-            if sections.isEmpty {
-                Label("Nothing due today", systemImage: "sun.max")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 20)
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(sections, id: \.group) { section in
-                            Text(section.group.title)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 14)
-                                .frame(height: Self.headerHeight, alignment: .bottomLeading)
-                            ForEach(section.tasks, id: \.task.id) { summary in
-                                MenuBarTaskRow(item: summary.task, status: summary.status, models: models) { open(summary.task) }
-                                    .frame(height: Self.rowHeight)
-                            }
-                        }
-                    }
-                    .padding(.bottom, 6)
+            header
+            if let sections = menuBar.sections {
+                Group {
+                    if sections.isEmpty { empty } else { list(sections) }
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: listHeight(sections))
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { lastListHeight = $0 }
+            } else {
+                Color.clear.frame(height: lastListHeight)
             }
             Divider()
             footer
@@ -92,10 +81,102 @@ private struct MenuBarContent: View {
         }
     }
 
+    /// The view's icon and name, and the buttons that step to its neighbours.
+    private var header: some View {
+        HStack(spacing: 2) {
+            if let icon = models.icon(of: models.menuBar.shown) {
+                Image(systemName: icon.symbol)
+                    .foregroundStyle(icon.color)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+            }
+            Text(models.menuBar.title)
+                .font(.headline)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            stepButton("Previous View", "chevron.left", key: "[", forward: false)
+            stepButton("Next View", "chevron.right", key: "]", forward: true)
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+    }
+
+    /// The keys are Cmd+[ and Cmd+], Back and Forward elsewhere on the Mac:
+    /// the field has the keyboard, so a plain key or an arrow would be its own.
+    private func stepButton(_ title: String, _ symbol: String, key: Character, forward: Bool) -> some View {
+        Button { models.menuBar.step(forward: forward) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 26, height: 22)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.borderless)
+        .keyboardShortcut(KeyEquivalent(key), modifiers: .command)
+        .help("\(title) (⌘\(String(key)))")
+        .accessibilityLabel(title)
+    }
+
+    /// Says where a task goes when the view decides it; else a quick-add hint.
+    private var prompt: String? {
+        switch models.menuBar.shown {
+        case .list: "Add a task to \(models.menuBar.title)"
+        case .context: "Add a task with @\(models.menuBar.title)"
+        case .today, .planned, .calendar: nil
+        }
+    }
+
+    private var empty: some View {
+        let shown = models.menuBar.shown
+        let text = switch shown {
+        case .today: "Nothing due today"
+        case .planned: "Nothing planned"
+        case .calendar, .list, .context: "No open tasks"
+        }
+        return Label(text, systemImage: models.icon(of: shown)?.symbol ?? "checklist")
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 20)
+    }
+
+    private func list(_ sections: [MenuBarModel.Section]) -> some View {
+        let menuBar = models.menuBar
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(sections) { section in
+                    if let group = section.group {
+                        Text(group.title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 14)
+                            .frame(height: Self.headerHeight, alignment: .bottomLeading)
+                    }
+                    ForEach(section.tasks, id: \.task.id) { summary in
+                        MenuBarTaskRow(summary: summary, models: models) { open(summary.task) }
+                            .frame(height: Self.rowHeight)
+                        ForEach(menuBar.checklists[summary.task.id]?.items ?? [], id: \.id) { item in
+                            MenuBarSubtaskRow(item: item, models: models) { open(item) }
+                                .frame(height: Self.subtaskHeight)
+                        }
+                    }
+                }
+            }
+            .padding(.bottom, 6)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: listHeight(sections))
+        // Each view starts at its top.
+        .id(menuBar.shown)
+    }
+
     /// Tall enough for every row, up to a limit; then it scrolls.
-    private func listHeight(_ sections: [DueSection]) -> CGFloat {
-        let rows = sections.reduce(0) { $0 + $1.tasks.count }
-        let height = CGFloat(rows) * Self.rowHeight + CGFloat(sections.count) * Self.headerHeight + 6
+    private func listHeight(_ sections: [MenuBarModel.Section]) -> CGFloat {
+        let tasks = sections.flatMap(\.tasks)
+        let subtasks = tasks.reduce(0) { $0 + (models.menuBar.checklists[$1.task.id]?.items.count ?? 0) }
+        let headers = sections.count { $0.group != nil }
+        let height = CGFloat(tasks.count) * Self.rowHeight + CGFloat(subtasks) * Self.subtaskHeight
+            + CGFloat(headers) * Self.headerHeight + 6
         return min(height, Self.maxListHeight)
     }
 
@@ -124,8 +205,9 @@ private struct MenuBarContent: View {
 
     // MARK: - Showing and closing
 
-    /// The window opened: the keyboard goes to the field.
+    /// The window opened: on Today, with the keyboard in the field.
     private func opened(_ window: NSWindow) {
+        models.menuBar.willShow()
         models.menuBarQuickAdd.willShow()
         if let field = window.initialFirstResponder { window.makeFirstResponder(field) }
     }
@@ -173,31 +255,32 @@ private struct MenuBarContent: View {
     }
 }
 
-/// A Today task: tick it, or click it to open it in the main window.
+/// A task: tick it, show its sub-tasks, or click it to open it in the main window.
 private struct MenuBarTaskRow: View {
-    let item: TaskItem
-    let status: TaskStatus
+    let summary: TaskSummary
     let models: ReadyModels
     let open: () -> Void
-    @State private var hovering = false
+
+    private var item: TaskItem { summary.task }
 
     var body: some View {
         let list = models.lists.list(item.listId)
-        HStack(spacing: 6) {
+        HStack(spacing: 2) {
+            disclosure
             Checkbox(item: item, color: list?.color.color ?? .secondary, model: models.tasks, surface: .menuBar)
-            Button(action: open) {
+            OpenButton(action: open) {
                 HStack(spacing: 8) {
                     Text(item.title)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if let list {
+                    if showsList, let list {
                         Text(list.name)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
-                    if status.showsOnRow {
-                        StatusChip(status: status)
+                    if summary.status.showsOnRow {
+                        StatusChip(status: summary.status)
                     }
                     RepeatMark(item: item)
                     if showsDue {
@@ -205,23 +288,100 @@ private struct MenuBarTaskRow: View {
                     }
                     PriorityMark(priority: item.priority)
                 }
-                .frame(maxHeight: .infinity)
-                .contentShape(.rect)
             }
-            .buttonStyle(.plain)
-            .help("Open in BackLog")
         }
-        .padding(.horizontal, 8)
-        .background(.primary.opacity(hovering ? 0.06 : 0), in: .rect(cornerRadius: 6))
-        .padding(.horizontal, 6)
-        .onHover { hovering = $0 }
+        .modifier(MenuBarRowBackground())
     }
 
-    /// Every row is due today or earlier, so "Today" alone says nothing; a
-    /// time or an earlier day does.
+    /// Only a task with sub-tasks has one; the others keep its room, so the
+    /// checkboxes line up.
+    @ViewBuilder
+    private var disclosure: some View {
+        if summary.progress != nil {
+            let expanded = models.menuBar.isExpanded(item.id)
+            Button { models.menuBar.toggleExpanded(item.id) } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .frame(width: MenuBarRowBackground.disclosureWidth, height: 28)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help(expanded ? "Hide sub-tasks" : "Show sub-tasks")
+            .accessibilityLabel(expanded ? "Hide sub-tasks" : "Show sub-tasks")
+        } else {
+            Color.clear.frame(width: MenuBarRowBackground.disclosureWidth, height: 1)
+        }
+    }
+
+    /// A list's own rows needn't say it.
+    private var showsList: Bool {
+        if case .list = models.menuBar.shown { false } else { true }
+    }
+
+    /// In Today every row is due today or earlier, so "Today" alone says
+    /// nothing; a time or an earlier day does.
     private var showsDue: Bool {
+        guard models.menuBar.shown == .today else { return true }
         guard let date = item.dueDate, let today = models.dateViews.currentDate else { return false }
         return item.dueTime != nil || date.toEpochDays() < today.toEpochDays()
+    }
+}
+
+/// A sub-task under its expanded task, one step in from the task's checkbox.
+private struct MenuBarSubtaskRow: View {
+    let item: TaskItem
+    let models: ReadyModels
+    let open: () -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Checkbox(
+                item: item, color: models.lists.list(item.listId)?.color.color ?? .secondary, model: models.tasks,
+                surface: .menuBar
+            )
+            OpenButton(action: open) {
+                Text(item.title)
+                    .lineLimit(1)
+                    .strikethrough(item.isCompleted)
+                    .foregroundStyle(item.isCompleted ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.leading, MenuBarRowBackground.disclosureWidth + 26)
+        .modifier(MenuBarRowBackground())
+    }
+}
+
+/// The rest of a row, which opens the task in the main window.
+private struct OpenButton<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        Button(action: action) {
+            label
+                .padding(.leading, 4)
+                .frame(maxHeight: .infinity)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help("Open in BackLog")
+    }
+}
+
+private struct MenuBarRowBackground: ViewModifier {
+    static let disclosureWidth: CGFloat = 16
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.leading, 2)
+            .padding(.trailing, 8)
+            .background(.primary.opacity(hovering ? 0.06 : 0), in: .rect(cornerRadius: 6))
+            .padding(.horizontal, 6)
+            .onHover { hovering = $0 }
     }
 }
 

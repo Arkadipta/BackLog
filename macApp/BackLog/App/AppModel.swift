@@ -137,6 +137,8 @@ final class ReadyModels {
     let quickAdd: QuickAddModel
     /// The menu bar's own field, so its text is apart from the panel's.
     let menuBarQuickAdd: QuickAddModel
+    /// The view the menu bar's window shows (2.12).
+    let menuBar: MenuBarModel
     /// The open task add field's, in the main window (2.8).
     let addField: QuickAddModel
     let reminders: RemindersModel
@@ -161,6 +163,10 @@ final class ReadyModels {
         palette = PaletteModel(repository: data.tasks)
         quickAdd = QuickAddModel(tasks: tasks, lists: lists, contexts: contexts, settings: settings)
         menuBarQuickAdd = QuickAddModel(tasks: tasks, lists: lists, contexts: contexts, settings: settings)
+        menuBar = MenuBarModel(
+            tasks: data.tasks, contextTasks: data.contexts, lists: lists, contexts: contexts, dateViews: dateViews,
+            quickAdd: menuBarQuickAdd
+        )
         let addField = QuickAddModel(tasks: tasks, lists: lists, contexts: contexts, settings: settings)
         self.addField = addField
         tasks.addingChanged = { [weak addField] in addField?.reset() }

@@ -279,7 +279,7 @@ Every action can be done without the mouse; the global hotkey adds a task from a
 **Three surfaces**
 
 1. **Main window**: SwiftUI `NavigationSplitView`. Sidebar (Today, Planned, Calendar, then lists), task list in the middle, detail inspector on the right with fields, sub-tasks and a notes editor with live preview.
-2. **Menu bar icon** (`MenuBarExtra`): shows today's open-task count; the popover lists Today with checkboxes and a quick-add field at the top.
+2. **Menu bar icon** (`MenuBarExtra`): shows today's open-task count; the popover has a quick-add field at the top and opens on Today, with checkboxes. Buttons step through the sidebar's other views, and a task with sub-tasks expands to show them.
 3. **Quick-add panel**: a floating `NSPanel` that can take typing without activating the app, so it never switches Spaces or raises the main window. It appears centred on the screen holding the mouse pointer, above full-screen apps.
 
 **Global hotkeys** (both re-recordable in Settings via KeyboardShortcuts)
@@ -296,6 +296,12 @@ Every action can be done without the mouse; the global hotkey adds a task from a
 | Shift+Enter | New line (lines starting ` -  ` become sub-tasks) |
 | Option+Enter | Save and keep the panel open for the next task |
 | Esc | Close without saving (text kept for 60 s, in case it was an accident) |
+
+**Menu bar window keys** (the quick-add panel's, plus these)
+
+| Key | Action |
+| --- | --- |
+| Cmd+] / Cmd+[ | Next / previous view in the sidebar's order, wrapping at either end |
 
 **Main window keys**
 
