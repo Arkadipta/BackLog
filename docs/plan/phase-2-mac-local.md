@@ -642,7 +642,31 @@ Gate (spec): you use the app for a week in place of MS To Do on the Mac. Write d
 - With "While a window is open", closing the main window removes the Dock icon, and opening it from the hotkey or the menu bar brings the icon and the menu bar back. The menu commands' keys still work.
 - The installed copy is updated.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | Item | File |
+  | --- | --- |
+  | `RepeatMark`, on main-window rows and the menu bar's | `macApp/BackLog/Tasks/TaskRowView.swift` |
+  | `TaskItem.repeatRule` (shared, added here): `rrule` parsed, null when the task doesn't repeat. The inspector and E's popover use it too, and 4.2 can | `shared/…/model/Entities.kt` |
+  | `ViewIcon` (each view's symbol and colour, shared by the sidebar and the title) and `ReadyModels.viewIcon` | `macApp/BackLog/Sidebar/ViewIcon.swift` |
+  | `MiddleColumn.titleIcon`, `TitleIcon` | `macApp/BackLog/App/MainView.swift` |
+  | `DockIcon` (the setting), `DockController` | `macApp/BackLog/App/DockController.swift` |
+  | `AppSettings.dockIcon`, stored as `dockIcon`; the picker | `macApp/BackLog/Settings/` |
+
+- **Repeat marker.** `repeat` in caption size and secondary colour, between the sub-task count and the due chip. VoiceOver reads "Repeats", and the tooltip adds the rule ("Repeats: Weekly"). A completed task keeps its rule, so its row keeps the marker. A rule outside the supported subset shows none, because it never makes a next instance. Search results don't have the marker.
+- **Title icon.** One `.navigation` toolbar item on the middle column, following `viewIcon`. macOS 26+ hides its glass with `sharedBackgroundVisibility(.hidden)`. Search shows a grey magnifying glass. The icon is hidden from VoiceOver, since the title says the same.
+- **Dock.** `DockController` goes `.accessory` only when an ordinary window closes (or the setting changes) and none is left open. The menu bar's window closing never hides the icon, because it also closes just as it opens the main window. `AppModel.activate()` goes `.regular` before `NSApp.activate()`; the menu bar, hotkey, quick-add's Cmd+Return, reminders and a Dock or Finder reopen all go through it.
+  - **Pitfall.** `NSWindow.canBecomeMain` is false for a minimised window or one not yet on screen. The first version used it to tell ordinary windows apart, so minimising the main window and closing Settings would have hidden the icon. An ordinary window is now a titled one that isn't an `NSPanel`.
+- **Checking the UI.** A temporary Debug-only driver (deleted before the commit) ran in the scratch profile and took commands as distributed notifications, sent with `osascript -l JavaScript`. It logged the activation policy and every window, and `screencapture -l<window>` took the shots.
+  - Screenshots of Today, Planned, Calendar, two lists, a context and search, in dark and light mode: each icon is beside its title with no glass. The marker is on the repeating rows only, in Today, Planned, a list (selected row too), the context view and the hosted menu bar view. Settings › General was checked in both modes as well.
+  - "While a window is open" in the running app: regular with the main window open or minimised, accessory once it closed, still accessory with the quick-add panel open, regular again on reopening, Cmd+2 working after that, and regular with only Settings open. "Always" stayed regular throughout.
+  - macOS refuses to activate an app without real input, with either setting. You checked that part by hand in the installed build, from the menu bar and from the hotkey: the window came to the front, the Dock icon and menus came back, and Cmd+2 worked.
+  - Not checked: VoiceOver itself, macOS 14 or 15 (only macOS 27 is here), and opening from a reminder with the icon hidden.
+- **Evidence, 12 Dec 2026.**
+  - `xcodebuild … test`: 174 Swift Testing tests in 24 suites pass (8 new, in `ViewIconTests.swift`). Debug and Release build with no Swift warnings.
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :androidApp:assembleDebug`: 429 tests on jvm and the Android host, 431 on macosArm64, 0 failures (1 new: `aTaskRepeatsOnlyWithASupportedRule`). No schema change.
+  - The Release build was `ditto`ed over `/Applications/BackLog.app` and reopened; its binary matches the build and `codesign --verify` passes.
 
 ---
 
