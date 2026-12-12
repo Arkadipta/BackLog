@@ -1,16 +1,11 @@
 package com.backlog.app
 
-import android.content.Context
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.InterceptPlatformTextInput
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -22,65 +17,24 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import com.backlog.LocalData
-import com.backlog.app.data.AppContainer
 import com.backlog.app.data.AppSettings
-import com.backlog.app.ui.BackLogApp
 import com.backlog.model.ListColor
 import com.backlog.model.StatusCategory
 import com.backlog.model.TaskStatus
-import com.backlog.openInMemoryLocalData
 import com.backlog.parse.DateOrder
 import com.backlog.repo.TaskDraft
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The whole app over an in-memory database. Run on an emulator only (androidApp/build.gradle.kts). */
+/** Home, the list editor and Settings. */
 @RunWith(AndroidJUnit4::class)
-@OptIn(ExperimentalComposeUiApi::class)
-class AppTest {
-    @get:Rule val compose = createComposeRule()
-
-    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
-    private lateinit var data: LocalData
-    private lateinit var settings: AppSettings
-
-    @Before fun open() {
-        context.deleteSharedPreferences(SETTINGS)
-        settings = AppSettings(context, SETTINGS)
-        data = runBlocking { openInMemoryLocalData(context) }
-    }
-
-    private fun launch() {
-        val container = AppContainer(context, settings) { data }
-        compose.setContent {
-            // No on-screen keyboard: Compose's idling doesn't wait for its
-            // animation, so a tap could land where a button was a moment ago.
-            InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) { BackLogApp(container) }
-        }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Inbox").fetchSemanticsNodes().isNotEmpty() }
-    }
-
-    private fun lists() = runBlocking { data.lists.lists().first().map { it.list } }
-    private fun names() = lists().map { it.name }
-    private fun statuses() = runBlocking { data.statuses.statuses().first() }
-    private fun eventually(condition: () -> Boolean) = compose.waitUntil(5_000, condition)
-    private fun shown(text: String): SemanticsNodeInteraction {
-        eventually { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
-        return compose.onNodeWithText(text)
-    }
-    private fun gone(text: String) = eventually { compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
-
+class AppTest : AppHarness() {
     @Test fun createsAListWithAColourAndAnIcon() {
         launch()
         shown("New list").performClick()
@@ -173,7 +127,7 @@ class AppTest {
         compose.onNodeWithContentDescription("Today, 1 task").assertIsDisplayed()
         compose.onNodeWithContentDescription("Planned, 1 task").assertIsDisplayed()
         compose.onNodeWithText("phone").performClick()
-        shown("1 task open").assertIsDisplayed()
+        shown("Call bank").assertIsDisplayed()
     }
 
     @Test fun mergesAndDeletesContexts() {
@@ -255,9 +209,5 @@ class AppTest {
         // The Inbox is stored as null.
         compose.runOnIdle { settings.setDefaultList(lists().single()) }
         assertNull(AppSettings(context, SETTINGS).defaultListId.value)
-    }
-
-    private companion object {
-        const val SETTINGS = "test-settings"
     }
 }

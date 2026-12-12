@@ -1,0 +1,64 @@
+package com.backlog.app
+
+import android.content.Context
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.platform.app.InstrumentationRegistry
+import com.backlog.LocalData
+import com.backlog.app.data.AppContainer
+import com.backlog.app.data.AppSettings
+import com.backlog.app.ui.BackLogApp
+import com.backlog.openInMemoryLocalData
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Before
+import org.junit.Rule
+
+/** The whole app over an in-memory database. Run on an emulator only (androidApp/build.gradle.kts). */
+@OptIn(ExperimentalComposeUiApi::class)
+abstract class AppHarness {
+    @get:Rule val compose = createComposeRule()
+
+    protected val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    protected lateinit var data: LocalData
+    protected lateinit var settings: AppSettings
+
+    /** Added to the real time to give the app's. */
+    @Volatile protected var clockOffset = 0L
+
+    @Before fun openDatabase() {
+        context.deleteSharedPreferences(SETTINGS)
+        settings = AppSettings(context, SETTINGS)
+        data = runBlocking { openInMemoryLocalData(context) { System.currentTimeMillis() + clockOffset } }
+    }
+
+    protected fun launch() {
+        val container = AppContainer(context, settings) { data }
+        compose.setContent {
+            // No on-screen keyboard: Compose's idling doesn't wait for its
+            // animation, so a tap could land where a button was a moment ago.
+            InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) { BackLogApp(container) }
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Inbox").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    protected fun lists() = runBlocking { data.lists.lists().first().map { it.list } }
+    protected fun names() = lists().map { it.name }
+    protected fun statuses() = runBlocking { data.statuses.statuses().first() }
+    protected fun eventually(condition: () -> Boolean) = compose.waitUntil(5_000, condition)
+    protected fun isShown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    protected fun shown(text: String): SemanticsNodeInteraction {
+        eventually { isShown(text) }
+        return compose.onNodeWithText(text)
+    }
+    protected fun gone(text: String) = eventually { !isShown(text) }
+
+    protected companion object {
+        const val SETTINGS = "test-settings"
+    }
+}
