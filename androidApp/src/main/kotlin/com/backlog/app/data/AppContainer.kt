@@ -9,6 +9,9 @@ import com.backlog.app.remind.ReminderSystem
 import com.backlog.app.sync.SyncController
 import com.backlog.app.sync.SyncRecord
 import com.backlog.app.sync.SyncSystem
+import com.backlog.app.ui.Route
+import com.backlog.app.widget.ListWidgets
+import com.backlog.app.widget.WidgetSystem
 import com.backlog.repo.UndoSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +43,7 @@ sealed interface DataState {
  *
  * @param reminderSystem null schedules no reminders, for tests.
  * @param syncSystem null can't sync, for tests.
+ * @param widgetSystem null has no list widgets to keep current, for tests.
  */
 class AppContainer(
     context: Context,
@@ -49,6 +53,7 @@ class AppContainer(
     private val syncSystem: SyncSystem? = null,
     private val syncRecord: SyncRecord = SyncRecord(context),
     private val syncTiming: SyncController.Timing = SyncController.Timing(),
+    private val widgetSystem: WidgetSystem? = null,
     private val openData: suspend () -> LocalData,
 ) {
     private val appContext = context.applicationContext
@@ -61,8 +66,8 @@ class AppContainer(
 
     private val scheduler = reminderSystem?.let { ReminderScheduler(it, pendingReminders) }
 
-    /** A reminder was tapped: its task, until the UI has shown it. */
-    val taskToOpen = MutableStateFlow<String?>(null)
+    /** A reminder or a widget was tapped: the screen it opens, until the UI has shown it. */
+    val toOpen = MutableStateFlow<Route?>(null)
 
     private var opening: Job? = null
 
@@ -74,9 +79,14 @@ class AppContainer(
             _state.value = try {
                 val data = openData()
                 val sync = syncSystem?.let { SyncController(data, it, syncRecord, scope, syncTiming) }
-                val graph = AppGraph(data, settings, scope, reminderSystem, scheduler, sync)
+                val widgets = widgetSystem?.let { system ->
+                    // The process may stop soon after a widget's tick is written.
+                    ListWidgets(data, system, scope) { scheduler?.replan(data.reminders) }
+                }
+                val graph = AppGraph(data, settings, scope, reminderSystem, scheduler, sync, widgets)
                 forwardTimeChanges(appContext, graph.data.dates)
                 scheduler?.let { launch { it.follow(graph.data.reminders) } }
+                widgets?.start()
                 // Before anyone gets the graph, so it sees their first change.
                 sync?.start()
                 DataState.Ready(graph)
@@ -125,6 +135,8 @@ class AppContainer(
             is ReminderEvent.Ring, ReminderEvent.Daily, ReminderEvent.AlarmsLost -> Unit
         }
         scheduler.replan(data.reminders, afresh = event == ReminderEvent.AlarmsLost)
+        // Complete and Snooze changed a task; a new day or zone moved Today.
+        graph().widgets?.refresh()
     }
 
     /** Does what `SyncWorker` was started for, and returns whether trying again soon may help. Main thread. */
@@ -132,8 +144,9 @@ class AppContainer(
         val graph = graph()
         val again = graph.sync?.syncInBackground() ?: return false
         // What follows the database would get to it too, but the process may
-        // stop as soon as this returns. 4.7's widgets refresh here as well.
+        // stop as soon as this returns.
         graph.reminders?.replan(graph.data.reminders)
+        graph.widgets?.refresh()
         return again
     }
 }
@@ -148,6 +161,8 @@ class AppGraph(
     val reminders: ReminderScheduler? = null,
     /** Null where nothing can sync, as in most tests. */
     val sync: SyncController? = null,
+    /** Null where there are no list widgets to keep current, as in most tests. */
+    val widgets: ListWidgets? = null,
 ) {
     val messages = Messages()
     val writes = Writes(scope, messages::show)

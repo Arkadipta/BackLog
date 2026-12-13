@@ -26,6 +26,9 @@ import com.backlog.app.sync.SyncController
 import com.backlog.app.sync.SyncRecord
 import com.backlog.app.sync.SyncSystem
 import com.backlog.app.sync.SyncWorker
+import com.backlog.app.widget.WidgetSystem
+import com.backlog.app.widget.WidgetTarget
+import com.backlog.app.widget.widgetData
 import com.backlog.openInMemoryLocalData
 import com.backlog.repo.ReminderSpec
 import com.backlog.repo.TaskDraft
@@ -110,9 +113,9 @@ class SyncTest : AppHarness() {
         "backlog://pair?u=${URLEncoder.encode(worker.url, "UTF-8")}&k=${with.encoded}"
 
     /** A new process. The one before is gone. */
-    private fun startProcess(timing: SyncController.Timing = never, on: SyncSystem = system): AppContainer {
+    private fun startProcess(timing: SyncController.Timing = never, on: SyncSystem = system, widgets: WidgetSystem? = null): AppContainer {
         containers.forEach { it.scope.cancel() }
-        return container(reminders, on, timing).also { containers += it }
+        return container(reminders, on, timing, widgets).also { containers += it }
     }
 
     private fun <T> AppContainer.main(block: suspend SyncController.() -> T): T =
@@ -265,6 +268,24 @@ class SyncTest : AppHarness() {
         Thread.sleep(200) // or the flow would merge the two, and nothing was ever closed
         system.inForeground.value = true
         eventually { data.title(task) == "While away" }
+    }
+
+    /** The process may stop as soon as the job returns, so the widgets are drawn before then (4.7). */
+    @Test fun aBackgroundSyncRedrawsTheListWidgetsBeforeItReturns() {
+        val widgets = FakeWidgetSystem(setOf(WidgetTarget.Today))
+        val phone = startProcess(widgets = widgets).paired()
+        phone.work()
+        eventually { widgets.redraws.get() > 0 }
+        Thread.sleep(500)
+        val before = widgets.redraws.get()
+        val today = runBlocking { data.dates.currentDate.first() }
+        runBlocking { mac.tasks.create(mac.lists.lists().first().first { it.list.isInbox }.list.id, TaskDraft("From the Mac", dueDate = today)) }
+        syncMac()
+
+        phone.work()
+        assertTrue(widgets.redraws.get() > before)
+        val shown = runBlocking { data.widgetData(WidgetTarget.Today).first() }
+        assertEquals(listOf("From the Mac"), shown.tasks!!.map { it.task.title })
     }
 
     @Test fun aChangeInTheBackgroundOrJustBeforeLeavingIsSentSoon() {

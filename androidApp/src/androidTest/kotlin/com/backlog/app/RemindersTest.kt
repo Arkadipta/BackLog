@@ -18,6 +18,7 @@ import com.backlog.app.remind.AndroidReminderSystem
 import com.backlog.app.remind.ReminderEvent
 import com.backlog.app.remind.ReminderIntents
 import com.backlog.app.remind.ReminderSystem
+import com.backlog.app.ui.TaskRoute
 import com.backlog.model.TaskItem
 import com.backlog.remind.PlannedReminder
 import com.backlog.repo.ReminderSpec
@@ -324,12 +325,12 @@ class RemindersTest : AppHarness() {
         val first = add("Call bank", now() + HOUR)
         val second = add("Pay rent", now() + HOUR)
         val app = launch(system).also { containers += it }
-        app.taskToOpen.value = first
+        app.toOpen.value = TaskRoute(first)
         eventually { isShown("Due date") && isShown("Call bank") }
-        app.taskToOpen.value = second
+        app.toOpen.value = TaskRoute(second)
         eventually { isShown("Due date") && isShown("Pay rent") }
         compose.waitForIdle()
-        assertNull(app.taskToOpen.value)
+        assertNull(app.toOpen.value)
         compose.onNodeWithContentDescription("Back").performClick()
         eventually { isShown("Due date") && isShown("Call bank") }
     }
@@ -339,7 +340,7 @@ class RemindersTest : AppHarness() {
         settings.askedToNotify = true // or the phone's own dialog would cover the app
         val id = add("Call bank", now() + HOUR)
         val app = launch(system).also { containers += it }
-        app.taskToOpen.value = id
+        app.toOpen.value = TaskRoute(id)
         eventually { compose.onAllNodes(hasText("so it won’t show", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Back").performClick()
         eventually { isShown("New list") }

@@ -31,10 +31,10 @@ private const val MOTION_MILLIS = 250
  * The app's screens. `NavHost` drives the transitions from the predictive
  * back gesture, so a swipe from the edge previews the screen underneath.
  *
- * A task put in [taskToOpen] opens on top of whatever is there.
+ * A screen put in [toOpen] opens on top of whatever is there.
  */
 @Composable
-fun BackLogNavHost(taskToOpen: MutableStateFlow<String?>) {
+fun BackLogNavHost(toOpen: MutableStateFlow<Route?>) {
     val nav = rememberNavController()
     val open: (Route) -> Unit = { route ->
         val top = nav.currentBackStackEntry
@@ -66,10 +66,10 @@ fun BackLogNavHost(taskToOpen: MutableStateFlow<String?>) {
         composable<StatusesSettingsRoute> { StatusesSettingsScreen(back) }
     }
     // After NavHost, which sets the graph this navigates in.
-    LaunchedEffect(nav, taskToOpen) {
-        taskToOpen.filterNotNull().collect { taskId ->
-            taskToOpen.value = null
-            open(TaskRoute(taskId))
+    LaunchedEffect(nav, toOpen) {
+        toOpen.filterNotNull().collect { route ->
+            toOpen.value = null
+            open(route)
         }
     }
 }

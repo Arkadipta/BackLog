@@ -17,6 +17,7 @@ import com.backlog.app.sync.SyncController
 import com.backlog.app.sync.SyncRecord
 import com.backlog.app.sync.SyncSystem
 import com.backlog.app.ui.BackLogApp
+import com.backlog.app.widget.WidgetSystem
 import com.backlog.openInMemoryLocalData
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
@@ -44,13 +45,14 @@ abstract class AppHarness {
         data = runBlocking { openInMemoryLocalData(context) { System.currentTimeMillis() + clockOffset } }
     }
 
-    /** A new process's container, with no UI. With no [syncSystem], it can't sync. */
+    /** A new process's container, with no UI. With no [syncSystem], it can't sync; with no [widgetSystem], it has no list widgets. */
     protected fun container(
         reminderSystem: ReminderSystem? = null,
         syncSystem: SyncSystem? = null,
         syncTiming: SyncController.Timing = SyncController.Timing(),
+        widgetSystem: WidgetSystem? = null,
     ) = AppContainer(
-        context, settings, reminderSystem, PendingReminders(context, PENDING), syncSystem, SyncRecord(context, SYNC), syncTiming,
+        context, settings, reminderSystem, PendingReminders(context, PENDING), syncSystem, SyncRecord(context, SYNC), syncTiming, widgetSystem,
     ) { data }
 
     /** With no [reminderSystem], nothing is scheduled and nothing asks to notify. */

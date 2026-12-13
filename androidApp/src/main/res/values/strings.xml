@@ -10,4 +10,8 @@
     <string name="widget_icon_description">Add a task with one tap</string>
     <string name="widget_bar_label">Quick add bar</string>
     <string name="widget_bar_description">Type or speak a new task</string>
+
+    <!-- List widget (4.7) -->
+    <string name="widget_list_label">List</string>
+    <string name="widget_list_description">A list or Today, with tasks to tick</string>
 </resources>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The list widget (4.7): 2x2 at the smallest, 3x3 when placed. No dp maximum:
+  cells differ between launchers, so a cap meant as 4x5 on one would stop
+  short of it on another; the grid itself caps the width at 4 on a phone.
+  The launcher opens the configuration screen when it's placed, and again
+  from the widget's settings.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="com.backlog.app.widget.ListWidgetConfigureActivity"
+    android:description="@string/widget_list_description"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="110dp"
+    android:previewLayout="@layout/widget_preview_list"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="3"
+    android:targetCellHeight="3"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable" />

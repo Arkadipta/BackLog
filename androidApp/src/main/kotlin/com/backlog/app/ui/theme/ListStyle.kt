@@ -16,7 +16,8 @@ val ListColor.color: Color
     @Composable @ReadOnlyComposable
     get() = if (isSystemInDarkTheme()) dark else light
 
-private val ListColor.light: Color
+/** Also the list widget's, which has no Compose theme to ask. */
+internal val ListColor.light: Color
     get() = when (this) {
         ListColor.SKY -> Color(0xFF0A84D6)
         ListColor.MINT -> Color(0xFF1FA971)
@@ -28,7 +29,7 @@ private val ListColor.light: Color
         ListColor.TEAL -> Color(0xFF0E8C96)
     }
 
-private val ListColor.dark: Color
+internal val ListColor.dark: Color
     get() = when (this) {
         ListColor.SKY -> Color(0xFF4FB3F6)
         ListColor.MINT -> Color(0xFF4ED69A)
