@@ -38,7 +38,7 @@ internal val TaskSummary.openSubtasks: Int get() = progress?.let { it.total - it
  * What a task row can do, for every screen that shows tasks. Completing,
  * rescheduling, moving and deleting show a snackbar with Undo (D15).
  */
-class TaskActionsViewModel(private val graph: AppGraph) : ViewModel() {
+class TaskActionsViewModel(private val graph: AppGraph) : ViewModel(), TaskRowActions {
     private val tasks = graph.data.tasks
 
     var prompt by mutableStateOf<TaskPrompt?>(null)
@@ -49,7 +49,7 @@ class TaskActionsViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     /** The checkbox, and a swipe to the right. */
-    fun toggle(summary: TaskSummary) {
+    override fun toggle(summary: TaskSummary) {
         if (summary.task.isCompleted) {
             graph.writes.launch { tasks.uncomplete(summary.task.id) }
         } else {
@@ -97,7 +97,7 @@ class TaskActionsViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    fun askReschedule(task: TaskItem) {
+    override fun askReschedule(task: TaskItem) {
         prompt = TaskPrompt.Reschedule(task)
     }
 
@@ -111,11 +111,11 @@ class TaskActionsViewModel(private val graph: AppGraph) : ViewModel() {
         graph.writes.launch(done = "${quoted(task.title)} is due $label") { tasks.setDue(task.id, date, task.dueTime) }
     }
 
-    fun askStatus(summary: TaskSummary) {
+    override fun askStatus(summary: TaskSummary) {
         prompt = TaskPrompt.PickStatus(summary)
     }
 
-    fun askList(task: TaskItem) {
+    override fun askList(task: TaskItem) {
         viewModelScope.launch {
             prompt = TaskPrompt.PickList(task, graph.data.lists.lists().first().map { it.list })
         }
@@ -127,7 +127,7 @@ class TaskActionsViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     /** The task and its sub-tasks. It doesn't ask, because the snackbar undoes it. */
-    fun delete(task: TaskItem) {
+    override fun delete(task: TaskItem) {
         graph.writes.launch(done = "Deleted ${quoted(task.title)}") { tasks.delete(task.id) }
     }
 }

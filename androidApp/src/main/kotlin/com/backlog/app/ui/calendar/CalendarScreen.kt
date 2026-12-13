@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -85,9 +84,14 @@ import com.backlog.app.ui.common.SymbolIcon
 import com.backlog.app.ui.common.graphViewModel
 import com.backlog.app.ui.quickadd.QuickAddButton
 import com.backlog.app.ui.quickadd.QuickAddDefaults
-import com.backlog.app.ui.tasks.Chip
 import com.backlog.app.ui.tasks.DateFormats
-import com.backlog.app.ui.tasks.Detail
+import com.backlog.app.ui.tasks.MetaChip
+import com.backlog.app.ui.tasks.StatusCheckbox
+import com.backlog.app.ui.common.SegmentPosition
+import com.backlog.app.ui.common.SegmentedRow
+import com.backlog.app.ui.common.segmentedItems
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import com.backlog.app.ui.tasks.RowContext
 import com.backlog.app.ui.tasks.TaskActionsViewModel
 import com.backlog.app.ui.tasks.TaskPrompts
@@ -447,12 +451,14 @@ private fun Agenda(
                 )
             }
         }
-        items(entries, key = { it.id }, contentType = { if (it.isGhost) "ghost" else "task" }) { entry ->
+        // The day's tasks, ghosts and all, are one segmented group (D41).
+        segmentedItems(entries, key = { it.id }, contentType = { if (it.isGhost) "ghost" else "task" }) { entry, position ->
             if (entry.isGhost) {
                 GhostRow(
                     entry, state.context, formats,
                     onOpen = { open(TaskRoute(entry.task.id)) },
                     onLongPress = model::refuse,
+                    position = position,
                     modifier = Modifier.animateItem(),
                 )
             } else {
@@ -462,6 +468,7 @@ private fun Agenda(
                     entry.summary, state.context, formats, actions,
                     onOpen = { open(TaskRoute(entry.task.id)) },
                     modifier = Modifier.animateItem().alpha(if (drag.entry?.id == entry.id) 0.4f else 1f),
+                    position = position,
                     showsList = true,
                     showsDate = false,
                     drag = { menu -> liftsInto(drag, anchor, menu) },
@@ -498,7 +505,7 @@ private fun AgendaHeading(date: LocalDate, today: LocalDate, formats: DateFormat
  * and no checkbox. A tap opens the task it repeats; a long press says why it
  * can't be moved.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun GhostRow(
     entry: CalendarEntry,
@@ -506,34 +513,34 @@ private fun GhostRow(
     formats: DateFormats,
     onOpen: () -> Unit,
     onLongPress: () -> Unit,
+    position: SegmentPosition,
     modifier: Modifier,
 ) {
     val task = entry.task
     val list = context.lists[task.listId]
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val time = task.dueTime?.let(formats::time)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .combinedClickable(onLongClickLabel = "Why it can’t move", onLongClick = onLongPress, onClickLabel = "Open the task it repeats", onClick = onOpen)
-            .semantics(mergeDescendants = true) {
-                contentDescription = listOfNotNull("Future repeat", time, task.title, list?.name).joinToString(", ")
+    SegmentedRow(position, modifier) {
+        Row(
+            modifier = Modifier
+                .combinedClickable(onLongClickLabel = "Why it can’t move", onLongClick = onLongPress, onClickLabel = "Open the task it repeats", onClick = onOpen)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = listOfNotNull("Future repeat", time, task.title, list?.name).joinToString(", ")
+                }
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(start = 4.dp, end = 12.dp, top = 8.dp)
+                .alpha(0.6f),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
+                DashedCircle(list?.color?.color ?: muted)
             }
-            .heightIn(min = 56.dp)
-            .padding(end = 12.dp)
-            .alpha(0.6f),
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-            DashedCircle(list?.color?.color ?: muted)
-        }
-        Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(task.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (time != null) Chip(time, muted)
-                SymbolIcon(R.drawable.ic_repeat, label = null, Modifier.size(16.dp), muted)
-                if (list != null) Detail(list.name, list.listIcon.drawable)
+            Column(Modifier.weight(1f).padding(start = 6.dp, top = 13.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(task.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MetaChip(time ?: "Repeats", icon = if (time != null) R.drawable.ic_schedule else R.drawable.ic_repeat, trailingIcons = if (time != null) listOf(R.drawable.ic_repeat) else emptyList())
+                    if (list != null) MetaChip(list.name, icon = list.listIcon.drawable, iconTint = list.color.color, maxWidth = 140.dp)
+                }
             }
         }
     }
@@ -571,7 +578,12 @@ private fun DraggedCopy(drag: CalendarDrag, context: RowContext?, formats: DateF
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.widthIn(max = 280.dp).padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                 ) {
-                    SymbolIcon(R.drawable.ic_circle, label = null, Modifier.size(20.dp), list?.color?.color ?: MaterialTheme.colorScheme.onSurfaceVariant)
+                    StatusCheckbox(
+                        entry.summary.status.category,
+                        list?.color?.color ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        onToggle = null,
+                        size = 20.dp,
+                    )
                     Column {
                         Text(entry.task.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(

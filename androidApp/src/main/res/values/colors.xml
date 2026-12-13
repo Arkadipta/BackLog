@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="window_background">#F8F9FF</color>
+    <!-- BackLog's own schemes' background (5.5), so a cold start doesn't flash another shade. -->
+    <color name="window_background">#F9F9FF</color>
     <!-- The list palette's sky, as the theme's primary (4.1). -->
     <color name="shortcut_background">#00629F</color>
     <!-- The widget picker's previews, in the wallpaper's tones (Android 12+). -->

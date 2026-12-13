@@ -39,8 +39,13 @@ class AppSettings(context: Context, name: String = "settings") {
 
     private val _wallpaperColors = MutableStateFlow(prefs.getBoolean(WALLPAPER_COLORS, true))
 
-    /** Material You colours from the wallpaper; off uses BackLog's own, from the list palette. */
+    /** Material You colours from the wallpaper; off uses BackLog's own scheme (D41). */
     val wallpaperColors: StateFlow<Boolean> = _wallpaperColors.asStateFlow()
+
+    private val _blackBackground = MutableStateFlow(prefs.getBoolean(BLACK_BACKGROUND, false))
+
+    /** A pure black background while the theme is dark, for OLED screens (D41). */
+    val blackBackground: StateFlow<Boolean> = _blackBackground.asStateFlow()
 
     private val _calendarShowsCompleted = MutableStateFlow(prefs.getBoolean(CALENDAR_SHOWS_COMPLETED, false))
 
@@ -80,6 +85,11 @@ class AppSettings(context: Context, name: String = "settings") {
         prefs.edit { putBoolean(WALLPAPER_COLORS, on) }
     }
 
+    fun setBlackBackground(on: Boolean) {
+        _blackBackground.value = on
+        prefs.edit { putBoolean(BLACK_BACKGROUND, on) }
+    }
+
     /**
      * Tells the system the app's night mode, so the splash screen, resources
      * and `isSystemInDarkTheme()` all follow [theme]. It recreates the
@@ -100,6 +110,7 @@ class AppSettings(context: Context, name: String = "settings") {
         private const val DEFAULT_LIST = "defaultListId"
         private const val THEME = "theme"
         private const val WALLPAPER_COLORS = "wallpaperColors"
+        private const val BLACK_BACKGROUND = "blackBackground"
         private const val ASKED_TO_NOTIFY = "askedToNotify"
         private const val CALENDAR_SHOWS_COMPLETED = "calendarShowsCompleted"
         private const val DAY_MONTH = "dayMonth"

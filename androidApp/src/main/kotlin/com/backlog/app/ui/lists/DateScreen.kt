@@ -1,6 +1,5 @@
 package com.backlog.app.ui.lists
 
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -13,6 +12,7 @@ import com.backlog.app.data.AppGraph
 import com.backlog.app.ui.Route
 import com.backlog.app.ui.TaskRoute
 import com.backlog.app.ui.common.graphViewModel
+import com.backlog.app.ui.common.segmentedItems
 import com.backlog.app.ui.quickadd.QuickAddButton
 import com.backlog.app.ui.quickadd.QuickAddDefaults
 import com.backlog.app.ui.tasks.RowContext
@@ -68,15 +68,16 @@ fun DateScreen(planned: Boolean, open: (Route) -> Unit, onBack: () -> Unit) {
             item(section.group.name) {
                 GroupHeader(
                     section.group.title,
-                    if (section.group == DueGroup.OVERDUE) colors.error else colors.onSurfaceVariant,
+                    if (section.group == DueGroup.OVERDUE) colors.error else colors.primary,
                     Modifier.animateItem(),
                 )
             }
-            items(section.tasks, key = { it.task.id }, contentType = { "task" }) { summary ->
+            segmentedItems(section.tasks, key = { it.task.id }, contentType = { "task" }) { summary, position ->
                 TaskRow(
                     summary, context, formats, actions,
                     onOpen = { open(TaskRoute(summary.task.id)) },
                     Modifier.animateItem(),
+                    position = position,
                     showsList = true,
                 )
             }

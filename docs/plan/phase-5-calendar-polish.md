@@ -216,7 +216,48 @@ The redesign tasks share these rules:
 - The shared rules above hold. Screenshots cover a list, Today and the calendar's agenda, with wallpaper colours on and off, in light, dark and black.
 - The `StatusCheckbox` preview shows all five categories.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are:** `androidApp/…/ui/`.
+
+  | Item | File |
+  | --- | --- |
+  | `BackLogTheme`: `MaterialExpressiveTheme` with `MotionScheme.expressive()`, BackLog's light and dark schemes, `Tone` (light, dark, black) in `LocalTone`, `ColorScheme.blackened()` | `theme/Theme.kt` |
+  | Roboto Flex families and `BackLogTypography` | `theme/Type.kt` |
+  | `BackLogShapes`: tiles, the segmented group's corners, icon containers, chips, pills, FABs | `theme/Shapes.kt` |
+  | `ListPalette` (accent and container) for the eight colours in each tone, `contextPalette`, `fieldColor`, the widget's unticked grey | `theme/ListStyle.kt` |
+  | `SegmentPosition`, `SegmentedRow`, `SegmentedGroup`, `LazyListScope.segmentedItems` | `common/Segmented.kt` |
+  | `IconBadge`, `ListIconBadge`, `ContextIconBadge`, `CountBadge` | `common/Badges.kt` |
+  | `PreviewSurface` and `PreviewTones`, for previews in one tone or all three | `common/Previews.kt` |
+  | `StatusCheckbox`, its `TaskItem` overload, `plainCategory` | `tasks/StatusCheckbox.kt` |
+  | `MetaChip` (plain, today, overdue, context) and `StatusPill` | `tasks/MetaChip.kt` |
+  | `TaskRow`, `TaskRowActions`, `DueChip`, and `PreviewTasks`, the previews' fake data | `tasks/TaskRow.kt` |
+
+- **Material 3 1.5.0** (Compose BOM 2026.11.01), checked with `javap` before use: `MaterialExpressiveTheme`, `MotionScheme.expressive()`, the emphasized type styles and `Shapes`' new sizes are all there. It also has `SegmentedListItem` and `ListItemDefaults.segmentedShapes`, but `TaskRow` needs its own layout for the swipes, the drag and the two long presses, so the group's corners are built with `RoundedCornerShape` (24 dp outside, 6 dp inside, 3 dp gaps), as the commit says.
+- **Colours.**
+  - The dark scheme is the handoff's. Its values are Material's tonal-spot scheme from a seed of hue 261, chroma 36 (checked with the `materialyoucolor` Python library), so the light scheme is generated from the same seed.
+  - Wallpaper colours stay on by default; off uses these schemes.
+  - **Black background** (D41) is under Settings › Appearance, kept in `AppSettings.blackBackground`, and greyed out while the theme is Light. In dark it applies `blackened()`, which works on the wallpaper's scheme too: background and surface go to black, and each container is blended toward black by a fixed step (0.6 to 0.85) so cards still stand out from the background and chips from the cards (`ThemeTest`).
+  - The list colours are HCT tones of each colour's hue: dark accents at tone 78 and containers at 23 (the handoff's sky, mint, rose and amber are exactly these), light accents at 45 (amber 50, or it turns olive) and containers at 90, and black keeps the dark accents with containers at 16. Contexts are purple, hue 298, in the same tones. **Violet (hue 297) and the context purple look nearly alike;** the badge's shape tells them apart (rounded square for a list, circle for a context). If that's not enough, violet could move toward indigo.
+  - The app's window background (`res/values*/colors.xml`) now matches the schemes, so a cold start doesn't flash another shade.
+- **Roboto Flex** is `res/font/roboto_flex.ttf`, 889 KB. It's cut from Google Fonts' `RobotoFlex[GRAD,opsz,slnt,wdth,wght].ttf` (1.7 MB) with fontTools' `varLib.instancer`, pinning GRAD, slnt and the parametric axes to their defaults and keeping opsz, wght and wdth. The licence is OFL with no Reserved Font Name, so the cut can keep the name; it's in `assets/licenses/roboto_flex_OFL.txt`, and the name table still carries it.
+  - `RobotoFlex` (width 100) and `RobotoFlexWide` (115, for the 32 sp titles and Home's counts) have a face per weight the handoff uses, each with the weight and width set as variation settings.
+  - The font has no `tnum` feature, but its default figures are already tabular, so `tabular()` changes nothing for it and stays for the system-font fallback.
+  - At 115 % the 32 sp test string is only 3.6 % wider than at 100 % (the font's own advances say the same), so the handoff's wide titles are a subtle change.
+- **`StatusCheckbox`** draws each category on a 24-unit grid: Open a ring, Active a ring with its right half filled, Stalled a ring with two bars, Done a filled disc with a tick, Cancelled a filled disc with a cross. It's the list's accent, and the mark is the surface colour. It reads as a checkbox to TalkBack ("Not done", "Done", "Cancelled"), and with `onToggle = null` it's display only (search, the calendar's lifted copy) and takes just its own size instead of 48 dp. `ic_cancel_fill` went, since nothing else used it.
+- **`TaskRow`.**
+  - The chips, in order: the due date (a sun when it's today, the calendar's clock when the day's in the heading; tonal for today and red for overdue), a reminder bell, sub-task progress, the list (on Today, Planned and the agenda) and up to two contexts and "+n". The status pill is on the right for any status other than TODO and DONE, and opens the status picker, as before.
+  - A reminder at the due time doesn't get a chip of its own; the due chip shows a bell instead ("Today 6:30 PM 🔔 ⟳"), and TalkBack says "reminder at the due time". The first screenshots had "Today 6:30 PM" next to "6:30 PM".
+  - **The two long presses.** A long press on the checkbox picks a status, or opens the row's menu in a list with only TODO and DONE. Anywhere else it opens the menu, or starts the drag in a list that reorders or on the calendar. The row's own gestures sit on an inner `Row` that leaves the checkbox out, so the two never both fire; the ripple is on the outer row, through a shared `MutableInteractionSource`, so a press shows across the whole card.
+  - `TaskActionsViewModel` implements the new `TaskRowActions`, so previews can give the row fake actions.
+- **Groups everywhere already.** Lists, Today, Planned (each section its own group), contexts, search and the calendar's agenda all show their rows in segmented groups through `segmentedItems`, which works out each row's place from its index. `SwipeActions` takes the row's shape, so a swipe's colour is clipped to the card. 5.7 still does the title blocks, the Completed pill and the FAB; this task left them as they were, except that Today's and Planned's section headings are now in the primary colour.
+- **Previews** are in every new file, with fake data, in one tone or all three; `TaskRow`'s are dark, light (with lists), black and 1.3× text. `PreviewsTest` draws each one on the device at 390 dp and checks it shows what it's for, and that the `StatusCheckbox` preview has all five categories in each tone at both sizes. It also saves them as PNGs under the app's external files (`previews/`); run that class with `adb shell am instrument -w -e class com.backlog.app.PreviewsTest com.backlog.app.test/androidx.test.runner.AndroidJUnitRunner` and `adb pull /sdcard/Android/data/com.backlog.app/files/previews`, because `connectedAndroidTest` uninstalls the app and them with it.
+- **Evidence, 13 Dec 2026.**
+  - `:androidApp:testDebugUnitTest`: 60 pass. `lintDebug`: 0 errors, and 1 warning for the missing icon (its first run also flagged the now unused `ic_cancel_fill`, which went).
+  - `:androidApp:connectedDebugAndroidTest` on API 36: 117 pass (110 before). New: `ThemeTest` (3: Roboto Flex loads with its weights and widths rather than falling back silently, black applies only while dark, `blackened()` keeps the surface steps in order on the wallpaper's scheme), `PreviewsTest` (2) and, in `TaskScreensTest`, `aLongPressOnTheCheckboxPicksAStatus` and `withoutStatusesALongPressOnTheCheckboxOpensTheMenu`. No existing test changed: the checkbox keeps its old descriptions and states.
+  - No `Color(0x…)` outside `ui/theme/`. The widget's two greys moved there (`WidgetUnticked`), and quick-add's field colour (`fieldColor`).
+  - The shared module, sync and quick-add parsing are untouched.
+  - **Screenshots** on the API 36 emulator at 390 dp (density 443), with seeded lists, statuses, contexts, reminders, repeats and sub-tasks: a list (Inbox), Today and the calendar's agenda, each in light, dark and black, with wallpaper colours on and off (18), plus dark at 1.3× text. The dark Inbox sits next to the handoff's `task-list.png` and its rows match: the checkbox glyphs, 17 sp titles, chip colours, the status pills and the group's corners. Its title block, quick chips, Completed pill and FAB differ, as they're 5.7's. At 1.3× nothing is clipped: two-line titles ellipsize and chips wrap. The screenshots found the repeated reminder time above; the previews' PNGs found a badge row too wide for 390 dp, which now wraps.
+  - Not tried on your phone, and not on API 31.
 
 ---
 

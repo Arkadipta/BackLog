@@ -71,7 +71,8 @@ import com.backlog.app.ui.common.reorderable
 import com.backlog.app.ui.quickadd.title
 import com.backlog.app.ui.tasks.DateFormats
 import com.backlog.app.ui.tasks.TaskActionsViewModel
-import com.backlog.app.ui.tasks.TaskCheckbox
+import com.backlog.app.ui.tasks.StatusCheckbox
+import com.backlog.app.ui.tasks.plainCategory
 import com.backlog.app.ui.tasks.TaskPrompts
 import com.backlog.app.ui.tasks.rememberDateFormats
 import com.backlog.app.ui.theme.color
@@ -82,7 +83,6 @@ import com.backlog.app.ui.theme.tabular
 import com.backlog.app.ui.theme.tint
 import com.backlog.model.ListColor
 import com.backlog.model.RepeatFrom
-import com.backlog.model.StatusCategory
 import com.backlog.model.TaskDetail
 import com.backlog.model.TaskItem
 import kotlinx.datetime.LocalDate
@@ -285,7 +285,7 @@ private fun TitleRow(detail: TaskDetail, model: TaskDetailViewModel, actions: Ta
     val task = detail.task
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, bottom = 8.dp)) {
-        TaskCheckbox(task, detail.status.category == StatusCategory.CANCELLED, detail.list?.color) { actions.toggle(detail.summary) }
+        StatusCheckbox(task, detail.status.category, detail.list?.color, onToggle = { actions.toggle(detail.summary) })
         InlineField(
             task.title,
             "Title",
@@ -410,7 +410,7 @@ private fun LazyItemScope.SubtaskRow(item: TaskItem, color: ListColor?, reorder:
         modifier = Modifier.reorderable(this, reorder, item.id).padding(horizontal = 4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TaskCheckbox(item, cancelled = false, color) { model.toggleSubtask(item) }
+            StatusCheckbox(item, item.plainCategory, color, onToggle = { model.toggleSubtask(item) })
             InlineField(
                 item.title,
                 "Sub-task",

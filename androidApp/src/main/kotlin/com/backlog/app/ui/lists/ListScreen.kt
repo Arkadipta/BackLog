@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -41,6 +40,7 @@ import com.backlog.app.ui.common.graphViewModel
 import com.backlog.app.ui.common.inOrder
 import com.backlog.app.ui.common.rememberReorderState
 import com.backlog.app.ui.common.reorderable
+import com.backlog.app.ui.common.segmentedItems
 import com.backlog.app.ui.quickadd.QuickAddButton
 import com.backlog.app.ui.quickadd.QuickAddDefaults
 import com.backlog.app.ui.tasks.RowReorder
@@ -88,14 +88,16 @@ fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
     ) {
         val context = state?.context
         if (list == null || context == null) return@TaskScreen
-        fun rows(tasks: List<TaskSummary>) = items(
+        // Open and completed tasks are each a segmented group, in the order on screen, so a drag reshapes the corners as it goes.
+        fun rows(tasks: List<TaskSummary>) = segmentedItems(
             tasks.inOrder(reorder.order) { it.task.id }, key = { it.task.id }, contentType = { "task" },
-        ) { summary ->
+        ) { summary, position ->
             val id = summary.task.id
             TaskRow(
                 summary, context, formats, actions,
                 onOpen = { open(TaskRoute(id)) },
                 modifier = Modifier.reorderable(this, reorder, id),
+                position = position,
                 reorder = RowReorder(reorder) { by -> model.moveTask(id, by) },
             )
         }
