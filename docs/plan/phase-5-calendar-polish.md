@@ -69,7 +69,7 @@ This phase adds the calendar views, the spec's animated moments, and a dark-mode
   - **A drag-reschedule is saved and syncs.**
     - `CalendarTest.aRescheduleSyncsToTheOtherDevice`: two devices, with encryption, through the real `CloudflareTransport` and `FakeWorker`, converge, and the other device's calendar shows the task on its new day with its time.
     - `CalendarTests.aDropReschedulesTheTaskKeepingItsTimeAndUndoes` and `aDropOnTheTimelineSetsTheTimeAndOnTheBandMakesItAllDay` call the drop handlers the views call, and check the saved row and the undo.
-    - **Not exercised by a script:** the mouse gesture itself. Posted events can't start a drag session, and Accessibility is off.
+    - The mouse gesture itself can't be scripted: posted events can't start a drag session, and Accessibility is off. **You checked it on 13 Dec 2026** in the installed build: dragging a task to another day worked in both the month and the week, and the task moved on your Android phone after its next sync.
   - **Ghosts match the repeat rule for the next three months.** `ghostsMatchTheRepeatRuleForTheNextThreeMonths` takes 13 rules, each with both repeat modes. It completes every instance on its due date for three months and compares the instances created with the ghosts drawn beforehand. Four rules are also checked against dates worked out by hand.
   - **The calendar can be used from the keyboard alone.** A temporary Debug-only walkthrough, now deleted, ran in the real app on the scratch profile, as in 2.4. It posted `CGEvent` key events with `NSApp.postEvent`, and 34 of 34 steps passed:
     - Cmd+3, then J and K;
@@ -86,7 +86,7 @@ This phase adds the calendar views, the spec's animated moments, and a dark-mode
     Its first run found the focus pitfall above.
   - Screenshots of the month, the week, Show Completed, the D popover, the inspector over the week and the hosted menu bar window, in light and dark mode, were checked by eye. They found the week's columns out of line with the header, which was fixed by hiding the timeline's scroll bar.
   - The Release build was `ditto`ed over `/Applications/BackLog.app` and reopened. Its binary matches the build, and `codesign --verify` passes.
-  - Not checked: VoiceOver, macOS 14 or 15, and a real mouse drag (above).
+  - Not checked: VoiceOver, and macOS 14 or 15.
 
 ---
 
