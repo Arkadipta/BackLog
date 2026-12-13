@@ -105,9 +105,13 @@ class DateViewsTest {
         val planned = record(f.dates.planned())
         assertEquals(listOf(THIS_WEEK to listOf("saturday", "sunday")), planned.last.titles())
 
+        val first = record(f.dates.firstDayOfWeek)
+        assertEquals(DayOfWeek.MONDAY, first.last)
+
         f.firstDayOfWeek = DayOfWeek.SUNDAY
         f.dates.timeChanged()
         assertEquals(listOf(THIS_WEEK to listOf("saturday"), LATER to listOf("sunday")), planned.last.titles())
+        assertEquals(DayOfWeek.SUNDAY, first.last, "the calendar's weeks follow the same first day (5.2)")
 
         f.firstDayOfWeek = DayOfWeek.SATURDAY
         f.dates.timeChanged()
