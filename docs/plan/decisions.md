@@ -380,6 +380,24 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - Today's `+` makes the task due today unless the text gives a date, as Today's own button does.
 - Widgets roll over at midnight even when BackLog isn't running, by an alarm that doesn't wake the phone.
 
+**D41. Android redesign (13 Dec 2026).** Your handoff in [docs/design/android-redesign/](../design/android-redesign/HANDOFF.md) restyles Home, the task list, a new filter sheet and task details in Material 3 Expressive (material3 1.5.0, from the Compose BOM). Tasks 5.5–5.9 build it. Where the handoff and this entry disagree, this entry wins.
+- **Colour.** Wallpaper colours stay the default, as the spec says. With them off, the app uses BackLog's own scheme: the handoff's dark scheme, and a light scheme made from the same seeds, because the handoff has none. Tiles, badges and pills use scheme roles (`primaryContainer`, `tertiaryContainer`, …), so they follow the wallpaper too.
+- **Black theme.** Settings › Theme gets a "Black background" switch for OLED screens. In dark mode it makes the background and surface pure black, and lowers the surface-container steps so cards still stand out from the background. It works with either scheme. With Theme set to System, it applies only while the phone is dark.
+- **List colours.** The eight synced names stay, as the spec says. The handoff's blue, green, pink and yellow are sky, mint, rose and amber. Coral, violet, slate and teal get pairs made the same way. Each name has an accent and a tonal container for light, dark and black. They belong to the list, so they don't follow the wallpaper. The calendar's dots and the list widget use the accent.
+- **Contexts** use the handoff's purple pair on Android. The Mac keeps indigo.
+- **Font.** Roboto Flex, bundled in `res/font` as a variable font, so it's there for the first frame and offline. It replaces the spec's system font on Android. Widgets keep the system font, because Glance offers only the system families.
+- **Status checkbox.** There's one glyph per category: Open is a ring, Active a half-filled ring, Done a filled tick and Cancelled a cross (2.10). Stalled gets its own glyph in 5.5, but not a dashed ring, which marks a ghost (D26). The details screen's title checkbox uses the same glyphs; the mockup's plain ring there, on an Ongoing task, is a slip.
+  - A long press on the checkbox opens the list's statuses, in lists that use more than TODO and DONE. A long press anywhere else on a row still opens its menu or starts a drag.
+  - A row shows the status pill for any status other than TODO and DONE, Stalled ones included (D33's 4.2 refinement). The handoff mentions only Active.
+- **Task list filter.** Options in the same group are alternatives (any one matches); options in different groups must all match. The filter is kept per list on the phone (`AppSettings`), not synced. It's on list screens only, not Today, Planned or context views.
+  - The quick chips under the title are All plus the list's statuses other than TODO and DONE. They show and set the status part of the filter. The mockup's "Due soon" chip is dropped, because the sheet's Due group covers it.
+- **Left out (your call, 13 Dec 2026):**
+  - Sort in the task list's top bar. No sort exists: lists use manual order (spec), and the Mac has none.
+  - Duplicate in task details' More menu. It needs a new shared write that copies contexts, fields and sub-tasks.
+
+  Either can return later as its own task, for both platforms.
+- **Screens the handoff doesn't cover.** Today, Planned, context views, search and the calendar's agenda take the new rows and groups (5.5, 5.7). Settings, the quick-add sheet and the dialogs get only the theme and the font.
+
 ## Later phases
 
 **D27. Purging tombstones (task 6.1).** The data model says a tombstone is purged once it's more than 90 days old and every device has synced past it, but the roadmap never schedules this. Task 6.1 owns it:
