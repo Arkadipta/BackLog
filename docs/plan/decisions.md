@@ -391,6 +391,15 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
   - A row shows the status pill for any status other than TODO and DONE, Stalled ones included (D33's 4.2 refinement). The handoff mentions only Active.
 - **Task list filter.** Options in the same group are alternatives (any one matches); options in different groups must all match. The filter is kept per list on the phone (`AppSettings`), not synced. It's on list screens only, not Today, Planned or context views.
   - The quick chips under the title are All plus the list's statuses other than TODO and DONE. They show and set the status part of the filter. The mockup's "Due soon" chip is dropped, because the sheet's Due group covers it.
+  - *Refined in 5.8:*
+    - **Due:** Overdue is open tasks due before today (a completed task is never overdue, as its row's chip says). Today is the due date alone. This week runs from today to the last day of D10's week, so it includes Today and Tomorrow but not the earlier, overdue days. No date has no due date.
+    - The filter applies to both the open tasks and the Completed group. Choosing a closed status opens the Completed group.
+    - "Show N tasks" counts the open tasks that match, plus the completed ones when a closed status is chosen: the rows the list then shows.
+    - A status the list no longer uses, or a deleted context, drops out of the filter, and a group left empty is off.
+    - The sheet edits a copy: Show applies it, dismissing the sheet changes nothing.
+    - A quick chip chooses its status alone; tapping the only chosen one, or All, clears the status part.
+    - The Context group shows the chosen contexts and up to 8 others: those the list's tasks carry, or those whose name contains the typed text.
+    - Drag to reorder still works while a filter is on. A dropped task goes just after the row shown above it, so hidden rows keep their places.
 - **Left out (your call, 13 Dec 2026):**
   - Sort in the task list's top bar. No sort exists: lists use manual order (spec), and the Mac has none.
   - Duplicate in task details' More menu. It needs a new shared write that copies contexts, fields and sub-tasks.
