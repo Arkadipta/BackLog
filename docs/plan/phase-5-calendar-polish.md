@@ -277,7 +277,47 @@ The redesign tasks share these rules:
 - The shared rules above hold. Previews cover a task with every property set, a task with nothing set, and a sub-task.
 - A connected test sets and clears each tile's value, and steps the split button through a list's statuses back to the first.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are:** `androidApp/…/ui/detail/`.
+
+  | Item | File |
+  | --- | --- |
+  | `TaskDetailScreen` (view models, prompts), `TaskDetailPage` (the screen without them, for previews), the title block, More, Mark done, `PreviewDetails` and the previews | `TaskDetailScreen.kt` |
+  | `TaskDetailEdits`: what the screen changes, which `TaskDetailViewModel` implements and previews fake | `TaskDetailViewModel.kt` |
+  | `StatusSplitButton` and `statusAfter`, the step (unit-tested in `TaskDetailTextTest`) | `StatusSplitButton.kt` |
+  | `PropertyTiles`, `PropertyTile`, `TileTone` | `PropertyTiles.kt` |
+  | `TagsCard` (contexts and fields), the sub-tasks' header, rows and add line, `cardSlice`, `dashedBorder`, `TitleChip` | `DetailCards.kt` |
+  | `NotesModeToggle` (now connected toggle buttons), the field and the preview | `NotesSection.kt` |
+  | `reminderWords` (the tile's two lines) and `reminderWarning` (what doesn't fit in it) | `Reminders.kt` |
+
+- **Material 3 1.5.0**, checked with `javap`: `SplitButtonLayout` with `SplitButtonDefaults.TonalLeadingButton` and `TonalTrailingButton`, `ToggleButton` with `ButtonGroupDefaults.connectedLeadingButtonShapes()`/`connectedTrailingButtonShapes()` and `ToggleButtonDefaults.colors(…)` (not `toggleButtonColors`), and `ExtendedFloatingActionButton` are all there. The tiles, cards and chips are built by hand with `RoundedCornerShape`; Material has no tile grid.
+- **The status split button.** The leading part shows the status's glyph and name and steps to the list's next status, wrapping at the end (`statusAfter`, as the Mac's S). A status the list doesn't use steps to the first. The chevron opens the list's statuses, with a tick on the current one. Both go through `TaskRowActions.setStatus` (new on the interface; `TaskActionsViewModel` already had it), so a closed status still asks about open sub-tasks first. Hidden for sub-tasks and for TODO + DONE lists. TalkBack names the step on the leading part ("Set DONE").
+- **The title block.** A long press on the 44 dp checkbox opens the status picker, as on a row. The chip under the title is the list (tap: Move to list); on a sub-task it's "Sub-task of <parent>" and opens the parent, as the old row did. A sub-task's screen has only the title block and Mark done.
+- **More** has Move to list and Delete (D41 drops Duplicate). Delete is no longer a top-bar icon, so tests that waited on "Delete task" wait on "More".
+- **The tiles.**
+  - Due shows the date ("Tomorrow") over "Due · All day" or "Due · 3:00 PM", `primaryContainer`, or `errorContainer` when it's overdue. The tile holds both the date and the time, so the date picker has a third button, **Time**, which goes on to the time picker with the picked date, and the time picker has **All day**, which clears the time (`ExtraButton` in `DateDialogs.kt`). The old screen's separate Time row is gone.
+  - Reminder shows the time it rings over "1 hour before", or "Rings Mon 14 Dec" (Rang once past), on `tertiaryContainer`. What the old note said that doesn't fit (an offset on an all-day task counts back from 9:00; notifications are off) shows under the grid.
+  - Priority and Repeat use `secondaryContainer` when set; the handoff only gives their unset look. A repeat from completion says "Repeat · from when done".
+  - A set tile's × clears it (Priority to None). The tile is one TalkBack node: value, label, then "Change reminder" and so on, because a set reminder's label doesn't name it. Tests find tiles by that click label.
+  - Two tiles in a row share a height (`IntrinsicSize.Min`), at least 120 dp; with large text the taller one sets it.
+- **Contexts and fields** are one card of chips: a context is a purple pill with a ×, and a tap takes it off as before; a field is `key:value` (the key in the field colour) and a tap edits it. The dashed add chips are "+ @context" and "+ key:value", which TalkBack reads as "Add a context" and "Add a field". Chips are 36 dp in 48 dp touch targets.
+- **Sub-tasks** stay lazy items, so drag to reorder works as before: each item draws its slice of the card (`cardSlice`), and the rows and the add line form a segmented group inside it, with 20 dp outer corners to sit in the card's 28. The count is "none yet" or "1 of 3" (was "1/3").
+- **Notes** keep Edit/Preview, now a connected `ToggleButton` pair.
+- **Mark done** is a 64 dp extended FAB on `primary`; on a closed task it says **Reopen** and unticks it. Material's extended FAB hides its text from TalkBack (`clearAndSetSemantics` inside), so the button has its label as a content description, and tests find it by that.
+- **View model:** nothing new is read. `DetailPrompt.PickDueTime` now carries the date picked.
+- **Icon:** `ic_check` (Material Symbols Rounded `check`, as 4.1's Notes say) for Mark done and the status menu's current status.
+- **Previews** (`TaskDetailScreen.kt`): every property set (dark, black, 1.3× text), nothing set (dark, light) and a sub-task. `PreviewsTest` draws all six and checks their text; it now saves each PNG before checking it, so a failing preview can still be looked at.
+- **Evidence, 13 Dec 2026.**
+  - `:androidApp:testDebugUnitTest`: 61 pass (60 before); new `theSplitButtonStepsToTheNextStatusAndWraps`, and `remindersSayWhenTheyRing` now checks `reminderWords` and `reminderWarning`. `lintDebug`: 0 errors, and the 1 known warning for the missing icon.
+  - `:androidApp:connectedDebugAndroidTest` on API 36: 120 pass (117 before). New in `TaskDetailTest`:
+    - `theSplitButtonStepsThroughTheListsStatusesBackToTheFirst`: taps the leading part through the Inbox's set (TODO, ONGOING, DONE, CANCELLED) back to TODO, checking the stored status and `completed_at` at each step, and answers "Leave open" for the open sub-task once;
+    - `markDoneClosesTheTaskAndReopensIt` and `aSubtaskShowsItsParentAndNoStatus` (no split button, tiles, contexts or notes; Mark done ticks it; the chip opens the parent).
+  - Changed where text or structure changed, with no check dropped: tiles found by their click label; "Due · All day" for "All day"; the time set and cleared through the date picker's Time and the time picker's All day (was the Time row and its ×); Clear priority added; Move to list from the chip and from More; statuses from the chevron's menu; Delete from More; "1 of 3" for "1/3"; `field:value` chips; the add chips by description. `SearchTest` and `RemindersTest` wait on "More" and "Priority" instead of "Delete task" and "Due date", and look for the reminder warning's new words.
+  - Each tile's set and clear: Due (date, time, All day, ×), Reminder (offset, fixed, ×), Priority (Medium, ×) and Repeat (preset, builder, ×) in `titleListStatusAndPriority`, `dueDateTimeAndReminder` and `repeatPresetsAndTheBuilder`.
+  - No `Color(0x…)` outside `ui/theme/`. The shared module, sync and quick-add parsing are untouched.
+  - **Screenshots** on the API 36 emulator at 390 dp (density 443), BackLog's own colours, seeded with a throwaway instrumented class (not committed) and cleared afterwards: "Hello Test Task." (due tomorrow, a 3:00 PM reminder, ONGOING) in dark next to the handoff's `task-details.png`, and a task with every property set in dark, light, black and 1.3× text, top to bottom, plus the status menu and the date picker. The dark one matches the handoff's layout, sizes and colours, except the title checkbox, which shows ONGOING's half-filled glyph as D41 says, and "Rang" because 15:00 had passed. At 1.3× nothing clips: the tiles grow together and the chips wrap. Android's non-linear font scaling keeps the 32 sp title nearly the same size.
+  - Not tried on your phone, and not on API 31.
+
 
 ---
 
