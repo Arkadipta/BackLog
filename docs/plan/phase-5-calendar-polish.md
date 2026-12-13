@@ -334,7 +334,32 @@ The redesign tasks share these rules:
 - The shared rules above hold. Previews cover an empty list and a list with 300 tasks.
 - Drag to reorder and both swipes work inside the group, and the existing tests for them pass.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are:** `androidApp/…/ui/`.
+
+  | Item | File |
+  | --- | --- |
+  | `TaskScreen` (the frame the list, Today, Planned and context screens share), `TitleBlock` and `TitleBlockView`, `countsLine`, `GroupHeader`, `NoTasks`, `TitleBlocksPreview` | `lists/TaskScreen.kt` |
+  | `ListScreen` (view models, prompts), `ListPage` (the screen without them, for previews), `CompletedPill`, `ListMenu`, the list previews | `lists/ListScreen.kt` |
+  | `QuickAddButton(defaults, medium)` and `NewTaskButton`, its look without the sheet | `quickadd/QuickAddSheet.kt` |
+  | `MEDIUM_BUTTON_SPACE` (112 dp), the room under the rows for the 80 dp button | `common/Scaffold.kt` |
+
+- **Material 3 1.5.0**, checked with `javap`: `MediumFloatingActionButton` is there (Expressive, opted in). Its default is 20 dp corners on `primaryContainer`; the task screens pass the handoff's 28 dp (`BackLogShapes.MediumFab`) and `primary`/`onPrimary`, with a 32 dp icon. Nothing else here needed a new API.
+- **The frame.** `TaskScreen` takes a `TitleBlock` (the badge, drawn at the size it's given, the name and a line of counts), and puts it as the lazy column's first item, so it scrolls with the rows. The top bar has no title until the block has scrolled away (`firstVisibleItemIndex > 0`), then fades the name in; the item is gone from the tree by then, so tests never see the name twice. Nothing shows under the bar until the header is known.
+  - **List:** its `ListIconBadge` at 52 dp, the name in `headlineLargeEmphasized` (32 sp, wide, 2 lines then an ellipsis) and "5 open · 1 done", where done is the Completed group, cancelled tasks included.
+  - **Today and Planned:** the badges Home's tiles will use (5.9): Today a circle in `primary` on `primaryContainer`, Planned a rounded square in `tertiary` on `tertiaryContainer`; the counts are "N open". The first section's heading has no space above it (`GroupHeader(top = 0.dp)`); the rest keep 20 dp.
+  - **Contexts:** `ContextIconBadge` and "N open · across all lists".
+- **The group** was already segmented (5.5). Drag, the swipes, the menus and TalkBack's move actions are unchanged: `ListPage` keeps `ListScreen`'s reorder state and `RowReorder`, and the title block is just one more item before the keys the reorder uses.
+- **Completed N** is a 52 dp pill on `surfaceContainerLow`, as wide as its content: a chevron that turns down when open, "Completed" at 15 sp and a 24 dp `CountBadge`. It's one TalkBack node, a heading with "Expanded" or "Collapsed", as before. Open, the completed tasks are their own group under it.
+- **The new-task button** is the medium one on the four task screens. Home and the calendar keep the standard one; 5.9 can switch Home with `medium = true`.
+- **Empty list:** "No open tasks" now also says "Tap + to add one.", in the list's accent.
+- **Previews** take a snackbar host from `PreviewSurface` now, so a whole screen can be previewed; the details previews' own host went. `ListPage` previews: the handoff's Inbox in dark, light (Completed open), black and 1.3× text, an empty list and 300 tasks; `TitleBlocksPreview` shows a list, Today, Planned, a context and a two-line name in each tone. `PreviewTasks.inbox` is internal now, for them. `PreviewsTest` draws all seven and checks their text, and that the 300-task list composes only what fits.
+- **Evidence, 14 Dec 2026.**
+  - `:androidApp:testDebugUnitTest`: 61 pass. `lintDebug`: 0 errors, and the 1 known warning for the missing icon.
+  - `:androidApp:connectedDebugAndroidTest` on API 36: 121 run, 120 pass (120 before). New: `TaskScreensTest.theTitleCountsTasksAndTheBarTakesItOverOnceScrolled` (counts after a swipe, the bar's title once scrolled to the Completed pill, and back). `ListWidgetHostTest.aSecondTapTakesTheTickBack` failed once in the second full run, the timing flake 5.2's Notes describe, and passed in both reruns of its class; the first full run passed it. No existing test changed: drags in both groups, both swipes, the menu and the checkbox's long press pass as they were.
+  - No `Color(0x…)` outside `ui/theme/`. The shared module, sync and quick-add parsing are untouched.
+  - **Screenshots** on the API 36 emulator at 390 dp (density 443), seeded through a throwaway instrumented class (not committed), app data cleared afterwards: Inbox, Today, Planned and the `home` context in dark, light and black with BackLog's own colours, dark with wallpaper colours, and dark at 1.3× text, plus Planned scrolled. The dark Inbox next to the handoff's `task-list.png` matches: the badge, the 32 sp title and counts, the rows, the Completed pill and the 80 dp button. What differs is planned: there's no Filter (5.8), no Sort (D41), and no quick chips (5.8). At 1.3× nothing clips: chips wrap and the title block grows. Scrolled, the bar shows "Planned" and the last row clears the button.
+  - Not tried on your phone, and not on API 31.
 
 ---
 
