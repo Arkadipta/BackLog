@@ -17,6 +17,8 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.backlog.LocalData
 import com.backlog.app.widget.ListWidgetConfigureActivity
 import com.backlog.app.widget.ListWidgetReceiver
@@ -152,6 +154,26 @@ class ListWidgetHostTest {
         waitFor("the new name", 5_000) { "$listName!" in view.texts() }
     }
 
+    /**
+     * While Glance's session runs, the widget follows the database by itself.
+     * The session ends soon after the last draw; after that, only the app's
+     * follower (`ListWidgets`) can bring a change in.
+     */
+    @Test fun aChangeLongAfterTheLastDrawStillShows() {
+        add("Pay rent")
+        val view = showWidget()
+        configure()
+        waitFor("the task") { "Pay rent" in view.texts() }
+        // It runs as a WorkManager job, for 45 s here. Glance may queue another behind it, which waits.
+        val work = WorkManager.getInstance(context)
+        Thread.sleep(5_000)
+        waitFor("Glance's session to end", 90_000) {
+            work.getWorkInfosByTag(SESSION_WORKER).get().none { it.state == WorkInfo.State.RUNNING }
+        }
+        add("Call the bank")
+        waitFor("the new task", 5_000) { "Call the bank" in view.texts() }
+    }
+
     @Test fun tickingInTheWidgetCompletesTheTask() {
         val rent = add("Pay rent")
         val view = showWidget()
@@ -187,5 +209,6 @@ class ListWidgetHostTest {
 
     private companion object {
         const val HOST_ID = 4_700
+        const val SESSION_WORKER = "androidx.glance.session.SessionWorker"
     }
 }
