@@ -2,6 +2,8 @@
 
 This phase adds the calendar views, the spec's animated moments, and a dark-mode pass on both platforms. It's the spec roadmap's phase 5.
 
+Tasks 5.5–5.9 (added 13 Dec 2026) build your Android redesign ([handoff](../design/android-redesign/HANDOFF.md), D41) before 5.4 animates it. Order: 5.5, 5.6, 5.7, 5.8, 5.9, then 5.4.
+
 ---
 
 ### 5.1 Calendar data and Mac calendar
@@ -168,13 +170,126 @@ This phase adds the calendar views, the spec's animated moments, and a dark-mode
 ---
 
 ### 5.4 Motion and polish: Android
-**Depends on:** 5.2 · **Spec:** Visual design and animation (whole section)
+**Depends on:** 5.2, 5.6, 5.8, 5.9 · **Spec:** Visual design and animation (whole section) · **Decisions:** D41
 
 **Build**
-- The same table in Compose, using `animateItem` in lazy lists, plus haptics.
+- The same table in Compose, using `animateItem` in lazy lists, plus haptics. Animate the redesigned components (5.5–5.9), such as `StatusCheckbox`'s fill and the segmented group's corners as rows join and leave it.
 - When the system's "Remove animations" setting is on, every animation becomes a crossfade.
-- A dark-mode pass, a check on your phone that it looks right in One UI, and empty states.
+- A dark-mode pass that includes the black background (D41), a check on your phone that it looks right in One UI, and empty states.
+- Bring the list widget's colours in line with the redesign's list accents, in Glance's limits.
 
 **Done when** the 5.3 checklist passes on your phone.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+The redesign tasks share these rules:
+- Read [HANDOFF.md](../design/android-redesign/HANDOFF.md), and the screen's `designs/*.html` for exact sizes. D41 overrides the handoff where they disagree.
+- Don't change the data layer, sync or quick-add parsing. A value a screen needs that its view model doesn't expose yet goes in the view model, and the Notes say so.
+- Check every Expressive API against material3 1.5.0 before using it. Where one is missing or unstable, build the shape with `RoundedCornerShape` and say so in the commit.
+- Keep every behaviour the screen has today: swipes, drag to reorder, long-press menus, TalkBack actions, Undo. Change connected tests only where text or structure changed, never to drop a check.
+- Every **Done when** includes:
+  - a screenshot on the API 36 emulator next to the handoff's screenshot (dark, 390 dp), plus light, black and 1.3× text, with nothing clipped;
+  - `@Preview`s with fake data;
+  - `:androidApp:testDebugUnitTest :androidApp:lintDebug` and `connectedDebugAndroidTest` on API 36 passing;
+  - no `Color(0x…)` outside `ui/theme/`.
+
+---
+
+### 5.5 Android redesign A: theme and shared components
+**Depends on:** 5.2 · **Spec:** Android app; Visual design and animation › Shared tokens · **Decisions:** D41, D33 · **Design:** Theme tokens; Shared components
+
+**Build**
+- `MaterialExpressiveTheme` with BackLog's own light and dark schemes. Wallpaper colours stay the default.
+- The Black background switch in Settings › Theme (D41).
+- Roboto Flex in `res/font`, and a type scale with the handoff's sizes, weights and widths. Counts and dates keep tabular figures.
+- The handoff's shapes: 28 dp tiles, the segmented group's corners, icon containers, chips and FABs.
+- The eight list colours as accent and tonal-container pairs for light, dark and black (D41), and the purple pair for contexts.
+- The shared components, each with previews: `SegmentedGroup` and `SegmentedRow`, `ListIconBadge`, `CountBadge`, `StatusCheckbox` (with Stalled's glyph) and `MetaChip`.
+- `TaskRow` rebuilt on them: the checkbox, a 17 sp title, then chips for the due date, reminder time, sub-task progress and contexts, and the status pill on the right. A long press on the checkbox picks a status. Today, Planned, context views, search and the calendar's agenda take the new row.
+
+**Done when**
+- The shared rules above hold. Screenshots cover a list, Today and the calendar's agenda, with wallpaper colours on and off, in light, dark and black.
+- The `StatusCheckbox` preview shows all five categories.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+### 5.6 Android redesign B: task details
+**Depends on:** 5.5 · **Spec:** Android app › Screens (Task detail) · **Decisions:** D41, D31, D32, D33 · **Design:** Screen specs › 4. Task details
+
+**Build**
+- Top bar: back, the status split button and More (Move to list, Delete). The split button's leading part steps to the list's next status, wrapping, as the Mac's S does. Its chevron opens the list's statuses. The split button is hidden for sub-tasks and for lists that use only TODO and DONE.
+- The title row (a 44 dp `StatusCheckbox` and the editable 32 sp title), with the list chip under it that opens the list picker.
+- Property tiles in a 2×2 grid: Due, Reminder, Priority and Repeat. A set tile has a clear (×), and a tap opens today's picker.
+- The Contexts and Fields card, with chips before the dashed add chips. Top-level tasks only (D31).
+- The Sub-tasks card: the count, the rows (drag still works) and the inline add field.
+- The Notes card, with the Edit/Preview toggle.
+- A "Mark done" extended FAB, which reopens a closed task instead.
+
+**Done when**
+- The shared rules above hold. Previews cover a task with every property set, a task with nothing set, and a sub-task.
+- A connected test sets and clears each tile's value, and steps the split button through a list's statuses back to the first.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+### 5.7 Android redesign C: task list
+**Depends on:** 5.5 · **Spec:** Android app › Screens (List) · **Decisions:** D41 · **Design:** Screen specs › 2. Task list
+
+**Build**
+- Top bar: back and More (Edit list, which has the name and statuses, and Delete list). No Sort (D41). 5.8 adds Filter.
+- The title block: the list's icon in a 52 dp tonal badge, its name at 32 sp, and "N open · M done".
+- Tasks in a `SegmentedGroup`, the collapsible "Completed N" pill under it, and a medium FAB for a new task in this list.
+- Today, Planned and context views use the same title block and group. Each of Planned's sections is its own group.
+
+**Done when**
+- The shared rules above hold. Previews cover an empty list and a list with 300 tasks.
+- Drag to reorder and both swipes work inside the group, and the existing tests for them pass.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+### 5.8 Android redesign D: filter sheet
+**Depends on:** 5.7 · **Spec:** none (new) · **Decisions:** D41, D10, D33 · **Design:** Screen specs › 3. Filter sheet
+
+**Build**
+- A Filter button in the list's top bar opens a `ModalBottomSheet`. It has:
+  - "Filter <list>" and Reset at the top;
+  - Status: a connected button group of the list's statuses, multi-select;
+  - Due: Overdue, Today, This week and No date, single-select. This week is D10's week, starting on the locale's first weekday;
+  - Context: a search field over all contexts, with the matches as chips, multi-select. It never lists every context at once;
+  - "Show N tasks", with a live count, which applies the filter and closes the sheet.
+- The quick status chips under the title (D41).
+- The filter runs in `ListViewModel` over the list's rows, and is kept per list in `AppSettings`. While it's on, the Filter button is filled with `secondaryContainer`. A filter that matches nothing says so and offers to clear it.
+
+**Done when**
+- The shared rules above hold.
+- Unit tests cover the filter's rules: alternatives within a group and all groups together, due dates around midnight and the week's boundary, and closed statuses.
+- A connected test sets a filter, checks the count against the rows shown, leaves the list and comes back to the same filter, then resets it.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+### 5.9 Android redesign E: Home
+**Depends on:** 5.5 · **Spec:** Android app › Screens (Home) · **Decisions:** D41, D31 · **Design:** Screen specs › 1. Home
+
+**Build**
+- The header: "BackLog" at 32 sp, the sync line under it (the dot and its state in words), and Calendar, Search and Settings buttons.
+- The Today and Planned tiles.
+- The Lists | Contexts toggle with counts, over a `HorizontalPager` that follows it both ways. Only the pager scrolls, under the tiles. The page shown is kept when you come back.
+- Each page has a search pill that filters names, and a New list or New context button (`ContextRepository.create`), then its rows in a `SegmentedGroup`.
+  - Lists keep drag to reorder, which is off while the search has text, and their Edit and Delete menu.
+  - Contexts show "Across all lists", and the quick-add hint when there are few.
+- A medium FAB for a new task.
+
+**Done when**
+- The shared rules above hold for both tabs. It also works in landscape. Previews cover no lists, 300 lists and many contexts.
+- A connected test swipes and taps between the pages, searches each one, and reorders a list.
 
 **Notes:** _(filled in by the session)_

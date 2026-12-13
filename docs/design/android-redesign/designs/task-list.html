@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inbox – status chips, filter in app bar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,100..1000&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#111318}
+a{color:#A8C8FF}a:hover{color:#D6E3FF}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+svg.f{fill:currentColor;stroke:none}
+</style>
+</helmet>
+<div style="width: 390px; height: 800px; box-sizing: border-box; background: #111318; color: #E2E2E9; font-family: 'Roboto Flex', system-ui, sans-serif; display: flex; flex-direction: column; position: relative">
+
+  <header style="height: 64px; display: flex; align-items: center; padding: 0 8px; gap: 4px">
+    <button aria-label="Back" style="width: 48px; height: 48px; border-radius: 24px; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
+    <div style="flex: 1"></div>
+    <button aria-label="Filter" style="width: 48px; height: 48px; border-radius: 24px; display: flex; align-items: center; justify-content: center; color: #C4C6D0"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/></svg></button>
+    <button aria-label="Sort" style="width: 48px; height: 48px; border-radius: 24px; display: flex; align-items: center; justify-content: center; color: #C4C6D0"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg></button>
+    <button aria-label="More: rename, edit statuses, delete list" style="width: 48px; height: 48px; border-radius: 24px; display: flex; align-items: center; justify-content: center; color: #C4C6D0"><svg class="f" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
+  </header>
+
+  <div style="padding: 4px 20px 0; display: flex; align-items: center; gap: 14px">
+    <span style="width: 52px; height: 52px; border-radius: 18px; background: #1E3A5C; color: #8CC4FF; display: flex; align-items: center; justify-content: center"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h4l1.5 2.5h5L16 13h4M5 5h14l1 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5z"/></svg></span>
+    <div style="display: flex; flex-direction: column">
+      <h1 style="margin: 0; font-size: 32px; line-height: 38px; font-weight: 700; font-stretch: 115%; letter-spacing: -0.4px">Inbox</h1>
+      <span style="font-size: 14px; line-height: 20px; color: #C4C6D0">5 open · 1 done</span>
+    </div>
+  </div>
+
+  <div role="group" aria-label="Filter" style="margin: 20px 0 0; padding: 0 16px; display: flex; gap: 8px">
+    <button aria-pressed="true" style="height: 36px; padding: 0 14px 0 10px; border-radius: 18px; background: #3E4759; color: #D9E3F8; display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width: 2.6"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>All</button>
+    <button style="height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid #44474F; color: #C4C6D0; font-size: 14px; font-weight: 500">Ongoing</button>
+    <button style="height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid #44474F; color: #C4C6D0; font-size: 14px; font-weight: 500">Due soon</button>
+  </div>
+
+  <ul style="margin: 16px 12px 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px">
+    <li style="padding: 12px 16px 12px 6px; border-radius: 24px 24px 6px 6px; background: #1D2024; display: flex; gap: 6px; align-items: flex-start">
+      <button aria-label="Complete Help" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><span style="width: 24px; height: 24px; border-radius: 12px; border: 2.5px solid #A8C8FF; box-sizing: border-box"></span></button>
+      <div style="flex: 1; display: flex; flex-direction: column; gap: 6px; padding-top: 10px"><span style="font-size: 17px; line-height: 22px">Help</span>
+        <div style="display: flex; gap: 6px"><span style="height: 26px; padding: 0 8px; border-radius: 8px; background: #282A2F; color: #C4C6D0; font-size: 13px; display: flex; align-items: center; gap: 4px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l1.5 1.5L8 5M4 13l1.5 1.5L8 12M11 6.5h9M11 13.5h9"/></svg>0/1</span></div>
+      </div>
+    </li>
+    <li style="padding: 12px 16px 12px 6px; border-radius: 6px; background: #1D2024; display: flex; gap: 6px; align-items: flex-start">
+      <button aria-label="Complete Hello Test Task." style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" style="color: #A8C8FF; stroke-width: 2.5"><circle cx="12" cy="12" r="9.5"/><path d="M12 2.5a9.5 9.5 0 0 1 0 19z" style="fill: currentColor"/></svg></button>
+      <div style="flex: 1; display: flex; flex-direction: column; gap: 6px; padding-top: 10px"><span style="font-size: 17px; line-height: 22px">Hello Test Task.</span>
+        <div style="display: flex; gap: 6px"><span style="height: 26px; padding: 0 8px; border-radius: 8px; background: #282A2F; color: #C4C6D0; font-size: 13px; display: flex; align-items: center; gap: 4px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16"/></svg>Tomorrow</span><span style="height: 26px; padding: 0 8px; border-radius: 8px; background: #282A2F; color: #C4C6D0; font-size: 13px; display: flex; align-items: center; gap: 4px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/></svg>3:00 pm</span></div>
+      </div>
+      <span style="margin-top: 10px; height: 26px; padding: 0 10px; border-radius: 13px; background: #A8C8FF; color: #07305F; font-size: 12px; font-weight: 700; letter-spacing: 0.4px; display: flex; align-items: center">ONGOING</span>
+    </li>
+    <li style="padding: 12px 16px 12px 6px; border-radius: 6px; background: #1D2024; display: flex; gap: 6px; align-items: flex-start">
+      <button aria-label="Complete Do laundry" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><span style="width: 24px; height: 24px; border-radius: 12px; border: 2.5px solid #A8C8FF; box-sizing: border-box"></span></button>
+      <div style="flex: 1; display: flex; flex-direction: column; gap: 6px; padding-top: 10px"><span style="font-size: 17px; line-height: 22px">Do laundry</span>
+        <div style="display: flex; gap: 6px"><span style="height: 26px; padding: 0 8px; border-radius: 8px; background: #254777; color: #D6E3FF; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 4px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/></svg>Today</span><span style="height: 26px; padding: 0 8px; border-radius: 8px; background: #282A2F; color: #C4C6D0; font-size: 13px; display: flex; align-items: center; gap: 4px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l1.5 1.5L8 5M4 13l1.5 1.5L8 12M11 6.5h9M11 13.5h9"/></svg>0/1</span><span style="height: 26px; padding: 0 9px; border-radius: 13px; background: #362B5C; color: #D4C4FF; font-size: 13px; font-weight: 600; display: flex; align-items: center">@home</span></div>
+      </div>
+    </li>
+    <li style="padding: 6px 16px 6px 6px; border-radius: 6px; background: #1D2024; display: flex; gap: 6px; align-items: center">
+      <button aria-label="Complete Sync from android" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><span style="width: 24px; height: 24px; border-radius: 12px; border: 2.5px solid #A8C8FF; box-sizing: border-box"></span></button>
+      <span style="flex: 1; font-size: 17px; line-height: 22px">Sync from android</span>
+    </li>
+    <li style="padding: 6px 16px 6px 6px; border-radius: 6px 6px 24px 24px; background: #1D2024; display: flex; gap: 6px; align-items: center">
+      <button aria-label="Complete Sync from Mac" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><span style="width: 24px; height: 24px; border-radius: 12px; border: 2.5px solid #A8C8FF; box-sizing: border-box"></span></button>
+      <span style="flex: 1; font-size: 17px; line-height: 22px">Sync from Mac</span>
+    </li>
+  </ul>
+
+  <button aria-expanded="false" style="margin: 12px 12px 0; height: 52px; padding: 0 20px 0 14px; border-radius: 26px; background: #191C20; color: #C4C6D0; display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; align-self: flex-start"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>Completed<span style="min-width: 24px; height: 24px; border-radius: 12px; background: #282A2F; font-size: 13px; display: flex; align-items: center; justify-content: center">1</span></button>
+
+  <button aria-label="New task in Inbox" style="position: absolute; right: 16px; bottom: 24px; width: 80px; height: 80px; border-radius: 28px; background: #A8C8FF; color: #07305F; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px rgba(0,0,0,0.45)"><svg width="32" height="32" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width: 2.4"><path d="M12 5v14M5 12h14"/></svg></button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
