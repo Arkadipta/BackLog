@@ -32,6 +32,9 @@ object BackLogShapes {
     /** A task row's due, reminder and progress chips. */
     val MetaChip: Shape = RoundedCornerShape(8.dp)
 
+    /** An unchosen filter chip: the quick status chips and the filter sheet's Due group. Chosen, it's a [Pill]. */
+    val FilterChip: Shape = RoundedCornerShape(10.dp)
+
     /** Context chips and the status pill. */
     val Pill: Shape = CircleShape
 

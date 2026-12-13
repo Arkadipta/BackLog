@@ -131,7 +131,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.5 | Android redesign A: theme and shared components | 5.2 | done |
 | 5.6 | Android redesign B: task details | 5.5 | done |
 | 5.7 | Android redesign C: task list | 5.5 | done |
-| 5.8 | Android redesign D: filter sheet | 5.7 | todo |
+| 5.8 | Android redesign D: filter sheet | 5.7 | done |
 | 5.9 | Android redesign E: Home | 5.5 | todo |
 
 ### Phase 6: hardening and Syncthing ([phase-6-hardening-syncthing.md](phase-6-hardening-syncthing.md))
