@@ -27,6 +27,13 @@ import com.backlog.app.ui.detail.TaskDetailsLargeText
 import com.backlog.app.ui.detail.TaskDetailsNothing
 import com.backlog.app.ui.detail.TaskDetailsNothingLight
 import com.backlog.app.ui.detail.TaskDetailsSubtask
+import com.backlog.app.ui.lists.ListBlack
+import com.backlog.app.ui.lists.ListDark
+import com.backlog.app.ui.lists.ListEmpty
+import com.backlog.app.ui.lists.ListLargeText
+import com.backlog.app.ui.lists.ListLight
+import com.backlog.app.ui.lists.ListThreeHundred
+import com.backlog.app.ui.lists.TitleBlocksPreview
 import com.backlog.app.ui.tasks.MetaChipPreview
 import com.backlog.app.ui.tasks.StatusCheckboxPreview
 import com.backlog.app.ui.tasks.TaskRowsBlack
@@ -69,6 +76,13 @@ class PreviewsTest {
         Shown("task-details-nothing", 1000.dp) { TaskDetailsNothing() },
         Shown("task-details-nothing-light", 1000.dp) { TaskDetailsNothingLight() },
         Shown("task-details-subtask", 400.dp) { TaskDetailsSubtask() },
+        Shown("title-blocks", null) { TitleBlocksPreview() },
+        Shown("list-dark", 1000.dp) { ListDark() },
+        Shown("list-light", 1100.dp) { ListLight() },
+        Shown("list-black", 1000.dp) { ListBlack() },
+        Shown("list-large-text", 1300.dp) { ListLargeText() },
+        Shown("list-empty", 600.dp) { ListEmpty() },
+        Shown("list-300", 800.dp) { ListThreeHundred() },
     )
 
     @Test fun theStatusCheckboxPreviewShowsAllFiveCategories() {
@@ -109,6 +123,21 @@ class PreviewsTest {
                 }
                 "task-details-nothing", "task-details-nothing-light" -> {
                     for (text in listOf("Hello Test Task.", "TODO", "None", "Never", "none yet", "Notes in markdown")) assertTrue(text, isShown(text))
+                }
+                "title-blocks" -> for (text in listOf("Inbox", "5 open · 1 done", "Today", "Planned", "2 open · across all lists")) {
+                    assertTrue(text, isShown(text))
+                }
+                "list-dark", "list-light", "list-black", "list-large-text" -> {
+                    for (text in listOf("Inbox", "6 open · 1 done", "Hello Test Task.", "ONGOING", "Completed")) assertTrue(text, isShown(text))
+                    assertTrue(compose.onAllNodesWithContentDescription("New task").fetchSemanticsNodes().isNotEmpty())
+                    // Folded, except in the light one.
+                    assertEquals(preview.name == "list-light", isShown("Sync from Mac"))
+                }
+                "list-empty" -> for (text in listOf("Inbox", "0 open · 0 done", "No open tasks")) assertTrue(text, isShown(text))
+                "list-300" -> {
+                    assertTrue(isShown("300 open · 1 done"))
+                    assertTrue(isShown("Task 1: Hello Test Task."))
+                    assertTrue("lazy: only what fits is composed", !isShown("Task 300: Help"))
                 }
                 "task-details-subtask" -> {
                     assertTrue(isShown("Sub-task of"))

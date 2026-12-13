@@ -1,6 +1,9 @@
 package com.backlog.app.ui.lists
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +21,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -26,28 +32,53 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.backlog.app.ui.common.BUTTON_SPACE
+import com.backlog.app.R
 import com.backlog.app.ui.common.BackLogScaffold
+import com.backlog.app.ui.common.ContextIconBadge
+import com.backlog.app.ui.common.IconBadge
+import com.backlog.app.ui.common.ListIconBadge
+import com.backlog.app.ui.common.PreviewTones
+import com.backlog.app.ui.common.MEDIUM_BUTTON_SPACE
 import com.backlog.app.ui.common.SymbolIcon
+import com.backlog.app.ui.theme.BackLogShapes
+import com.backlog.app.ui.theme.ListIcon
+import com.backlog.app.ui.theme.tabular
+import com.backlog.model.ListColor
 
-/** What the list, Today, Planned and context screens share: the title with its icon, and a column of rows. [button] is its quick-add button. */
+/**
+ * The top of a task screen (D41): an icon [badge] drawn at the size it's
+ * given, the [title] at 32 sp and a line of counts under it.
+ */
+internal class TitleBlock(
+    val title: String,
+    val counts: String,
+    val badge: @Composable (size: Dp) -> Unit,
+)
+
+/**
+ * What the list, Today, Planned and context screens share: a top bar with
+ * back and [menu], the [header]'s title block as the column's first item,
+ * then [rows]. The bar shows the title once the block has scrolled away.
+ * [button] is the screen's medium quick-add button. Until [header] is known
+ * (null), the column is empty.
+ */
 @Composable
 internal fun TaskScreen(
-    @DrawableRes icon: Int?,
-    tint: Color,
-    title: String,
+    header: TitleBlock?,
     onBack: () -> Unit,
     menu: @Composable () -> Unit = {},
     button: @Composable () -> Unit = {},
     column: LazyListState = rememberLazyListState(),
     rows: LazyListScope.() -> Unit,
 ) {
+    val scrolledPast by remember(column) { derivedStateOf { column.firstVisibleItemIndex > 0 } }
     BackLogScaffold(
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (icon != null) SymbolIcon(icon, label = null, tint = tint)
-                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AnimatedVisibility(header != null && scrolledPast, enter = fadeIn(), exit = fadeOut()) {
+                Text(header?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         },
         onBack = onBack,
@@ -60,23 +91,56 @@ internal fun TaskScreen(
             contentPadding = PaddingValues(
                 start = padding.calculateStartPadding(direction) + 12.dp,
                 end = padding.calculateEndPadding(direction) + 12.dp,
-                top = padding.calculateTopPadding() + 8.dp,
-                bottom = padding.calculateBottomPadding() + BUTTON_SPACE,
+                top = padding.calculateTopPadding() + 4.dp,
+                bottom = padding.calculateBottomPadding() + MEDIUM_BUTTON_SPACE,
             ),
             modifier = Modifier.fillMaxSize(),
-            content = rows,
-        )
+        ) {
+            if (header == null) return@LazyColumn
+            item("title", contentType = "title") { TitleBlockView(header, Modifier.padding(bottom = 16.dp)) }
+            rows()
+        }
     }
 }
 
-/** Above a group of rows: 14 sp semibold, in `primary` unless it warns (D41). */
+/** The 52 dp badge, then the name and its counts. 8 dp in from the rows, as the handoff has it. */
 @Composable
-internal fun GroupHeader(title: String, color: Color, modifier: Modifier = Modifier) {
+internal fun TitleBlockView(header: TitleBlock, modifier: Modifier = Modifier) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp),
+    ) {
+        header.badge(52.dp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                header.title,
+                style = MaterialTheme.typography.headlineLargeEmphasized,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                header.counts,
+                style = MaterialTheme.typography.bodyMedium.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** "5 open · 1 done", or "5 open" where nothing done is shown. */
+internal fun countsLine(open: Int, done: Int? = null): String =
+    if (done == null) "$open open" else "$open open · $done done"
+
+/** Above a group of rows: 14 sp semibold, in `primary` unless it warns (D41). The first under the title block needs no [top] space. */
+@Composable
+internal fun GroupHeader(title: String, color: Color, modifier: Modifier = Modifier, top: Dp = 20.dp) {
     Text(
         title,
         style = MaterialTheme.typography.titleSmall,
         color = color,
-        modifier = modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp).semantics { heading() },
+        modifier = modifier.padding(start = 16.dp, top = top, bottom = 8.dp).semantics { heading() },
     )
 }
 
@@ -86,12 +150,25 @@ internal fun NoTasks(@DrawableRes icon: Int, tint: Color, title: String, modifie
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 64.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
     ) {
         SymbolIcon(icon, label = null, Modifier.size(48.dp), tint = tint)
         Text(title, style = MaterialTheme.typography.titleMedium)
         if (detail != null) {
             Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
+    }
+}
+
+@Preview(name = "Title blocks", widthDp = 390)
+@Composable
+internal fun TitleBlocksPreview() = PreviewTones {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.padding(vertical = 12.dp, horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        TitleBlockView(TitleBlock("Inbox", countsLine(5, 1)) { ListIconBadge(ListColor.SKY, ListIcon.TRAY, size = it) })
+        TitleBlockView(TitleBlock("Today", countsLine(3)) { IconBadge(R.drawable.ic_sunny, colors.primary, colors.primaryContainer, BackLogShapes.RoundContainer, size = it) })
+        TitleBlockView(TitleBlock("Planned", countsLine(12)) { IconBadge(R.drawable.ic_calendar_clock, colors.tertiary, colors.tertiaryContainer, BackLogShapes.iconContainer(it), size = it) })
+        TitleBlockView(TitleBlock("home", "${countsLine(2)} · across all lists") { ContextIconBadge(size = it) })
+        TitleBlockView(TitleBlock("Things to sort out before the move in March", countsLine(140, 2_031)) { ListIconBadge(ListColor.AMBER, ListIcon.HOUSE, size = it) })
     }
 }

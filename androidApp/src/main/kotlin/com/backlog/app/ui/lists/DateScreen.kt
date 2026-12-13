@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -11,6 +12,7 @@ import com.backlog.app.R
 import com.backlog.app.data.AppGraph
 import com.backlog.app.ui.Route
 import com.backlog.app.ui.TaskRoute
+import com.backlog.app.ui.common.IconBadge
 import com.backlog.app.ui.common.graphViewModel
 import com.backlog.app.ui.common.segmentedItems
 import com.backlog.app.ui.quickadd.QuickAddButton
@@ -22,6 +24,7 @@ import com.backlog.app.ui.tasks.TaskRow
 import com.backlog.app.ui.tasks.rememberDateFormats
 import com.backlog.app.ui.tasks.rowContext
 import com.backlog.app.ui.tasks.title
+import com.backlog.app.ui.theme.BackLogShapes
 import com.backlog.model.DueGroup
 import com.backlog.model.DueSection
 import kotlinx.coroutines.flow.SharingStarted
@@ -49,10 +52,17 @@ fun DateScreen(planned: Boolean, open: (Route) -> Unit, onBack: () -> Unit) {
     val formats = rememberDateFormats()
     val icon = if (planned) R.drawable.ic_calendar_clock else R.drawable.ic_sunny
     val colors = MaterialTheme.colorScheme
-    TaskScreen(
-        icon, colors.primary, if (planned) "Planned" else "Today", onBack,
-        button = { QuickAddButton(QuickAddDefaults(dueToday = true)) },
-    ) {
+    val header = state?.let { (sections) ->
+        // As on Home's tiles: Today a circle on primaryContainer, Planned a rounded square on tertiaryContainer.
+        TitleBlock(if (planned) "Planned" else "Today", countsLine(sections.sumOf { it.tasks.size })) { size ->
+            if (planned) {
+                IconBadge(icon, colors.tertiary, colors.tertiaryContainer, BackLogShapes.iconContainer(size), size = size)
+            } else {
+                IconBadge(icon, colors.primary, colors.primaryContainer, BackLogShapes.RoundContainer, size = size)
+            }
+        }
+    }
+    TaskScreen(header, onBack, button = { QuickAddButton(QuickAddDefaults(dueToday = true), medium = true) }) {
         val (sections, context) = state ?: return@TaskScreen
         if (sections.isEmpty()) {
             item("none") {
@@ -70,6 +80,7 @@ fun DateScreen(planned: Boolean, open: (Route) -> Unit, onBack: () -> Unit) {
                     section.group.title,
                     if (section.group == DueGroup.OVERDUE) colors.error else colors.primary,
                     Modifier.animateItem(),
+                    top = if (section === sections.first()) 0.dp else 20.dp,
                 )
             }
             segmentedItems(section.tasks, key = { it.task.id }, contentType = { "task" }) { summary, position ->
