@@ -1,5 +1,6 @@
 package com.backlog.repo
 
+import com.backlog.model.CalendarDay
 import com.backlog.model.DueGroup
 import com.backlog.model.DueSection
 import com.backlog.model.TaskSummary
@@ -9,7 +10,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 /**
  * The views built from due dates: Today, Planned (D10), and the date they're
@@ -51,6 +54,50 @@ class DateViewRepository internal constructor(private val store: Store) {
         combine(store.days.days, store.observe(*Tables.ROWS) { dated(NO_UPPER_BOUND) }) { day, tasks ->
             sections(tasks, day.date, day.firstDayOfWeek)
         }.distinctUntilChanged()
+
+    /**
+     * The calendar (5.1): every day of [from]..[to], each with its all-day and
+     * timed tasks, completed ones only when [showCompleted], and the ghost
+     * occurrences of recurring tasks (D26), which [CalendarLayout] explains.
+     * Top-level tasks only, as in Today and Planned (D10). It follows
+     * [currentDate], because ghosts start at today.
+     *
+     * @throws IllegalArgumentException when [to] is before [from].
+     */
+    fun calendarRange(from: LocalDate, to: LocalDate, showCompleted: Boolean): Flow<List<CalendarDay>> {
+        require(from <= to) { "the range ends before it starts: $from..$to" }
+        return currentDate.flatMapLatest { today ->
+            store.observe(*Tables.ROWS) { calendar(from, to, showCompleted, today) }
+        }.distinctUntilChanged()
+    }
+
+    /**
+     * [days] days of the calendar from today, as [calendarRange] gives them,
+     * moving on at midnight. For the Mac's menu bar window (5.1).
+     */
+    fun upcoming(days: Int, showCompleted: Boolean): Flow<List<CalendarDay>> {
+        require(days >= 1) { "at least one day: $days" }
+        return currentDate.flatMapLatest { today ->
+            calendarRange(today, today.plus(days - 1, DateTimeUnit.DAY), showCompleted)
+        }.distinctUntilChanged()
+    }
+
+    private fun calendar(from: LocalDate, to: LocalDate, showCompleted: Boolean, today: LocalDate): List<CalendarDay> {
+        val first = from.toString()
+        val last = to.toString()
+        val shown = if (showCompleted) 1L else 0L
+        val rows = views.calendarTasks(first, last, shown).executeAsList()
+        val tasks = if (rows.isEmpty()) {
+            emptyList()
+        } else {
+            val progress = progressMap(
+                views.progressOfCalendar(first, last, shown).executeAsList().map { Triple(it.parent_id, it.total, it.done) },
+            )
+            val tags = Tags.of(views.tagsOfCalendar(first, last, shown, ::TagRow).executeAsList())
+            rows.summaries(progress, tags, StatusBook.load(store.db.queries.statusQueries))
+        }
+        return CalendarLayout.days(tasks, from, to, today)
+    }
 
     /** Open dated tasks due on or before [lastDay] (`YYYY-MM-DD`), in display order. */
     private fun dated(lastDay: String): List<TaskSummary> {
