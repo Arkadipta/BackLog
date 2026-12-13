@@ -8,6 +8,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ class QuickAddViewModel(graph: AppGraph, defaults: QuickAddDefaults) : ViewModel
 @Composable
 fun QuickAddButton(defaults: QuickAddDefaults = QuickAddDefaults()) {
     val model = graphViewModel { QuickAddViewModel(it, defaults) }.model
+    SideEffect { model.defaults = defaults }
     var open by rememberSaveable { mutableStateOf(false) }
     FloatingActionButton(
         onClick = {

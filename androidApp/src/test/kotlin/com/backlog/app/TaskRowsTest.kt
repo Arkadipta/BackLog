@@ -29,7 +29,7 @@ class TaskRowsTest {
     private fun formats(is24Hour: Boolean = true) = DateFormats.of(Locale.UK, is24Hour) {
         mapOf(
             "EEE" to "EEE", "dMMM" to "d MMM", "dMMMyyyy" to "d MMM yyyy", "EEEdMMM" to "EEE, d MMM",
-            "Hm" to "HH:mm", "hm" to "h:mm a",
+            "Hm" to "HH:mm", "hm" to "h:mm a", "EEEEdMMMM" to "EEEE d MMMM", "MMMMyyyy" to "MMMM yyyy",
         ).getValue(it)
     }
 

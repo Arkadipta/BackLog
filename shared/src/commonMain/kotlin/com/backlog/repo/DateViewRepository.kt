@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 
@@ -36,6 +37,13 @@ class DateViewRepository internal constructor(private val store: Store) {
 
     /** Today in the device's current zone. Emits when collected, then on every change. */
     val currentDate: Flow<LocalDate> = store.days.days.map { it.date }.distinctUntilChanged()
+
+    /**
+     * The first day of the week, from the device's locale, as [planned]'s
+     * "This week" uses it (D10). A calendar starts its weeks here (5.2).
+     * Emits when collected, then on every change.
+     */
+    val firstDayOfWeek: Flow<DayOfWeek> = store.days.days.map { it.firstDayOfWeek }.distinctUntilChanged()
 
     /** Re-reads the clock, zone and first weekday now. Safe from any thread. */
     fun timeChanged() = store.days.nudge()

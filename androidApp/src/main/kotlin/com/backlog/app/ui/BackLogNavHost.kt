@@ -12,6 +12,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.backlog.app.ui.calendar.CalendarScreen
 import com.backlog.app.ui.detail.TaskDetailScreen
 import com.backlog.app.ui.home.HomeScreen
 import com.backlog.app.ui.lists.ContextScreen
@@ -56,6 +57,7 @@ fun BackLogNavHost(toOpen: MutableStateFlow<Route?>) {
         composable<HomeRoute> { HomeScreen(open) }
         composable<TodayRoute> { DateScreen(planned = false, open, back) }
         composable<PlannedRoute> { DateScreen(planned = true, open, back) }
+        composable<CalendarRoute> { CalendarScreen(open, back) }
         composable<ListRoute> { ListScreen(it.toRoute<ListRoute>().listId, open, back) }
         composable<ContextRoute> { ContextScreen(it.toRoute<ContextRoute>().contextId, open, back) }
         composable<TaskRoute> { TaskDetailScreen(it.toRoute<TaskRoute>().taskId, open, back) }

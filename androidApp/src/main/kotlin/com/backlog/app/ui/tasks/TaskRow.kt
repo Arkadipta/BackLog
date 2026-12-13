@@ -81,6 +81,11 @@ class RowReorder(
  * gets the same as actions.
  *
  * @param showsList Today, Planned and a context say which list each task is in.
+ * @param showsDate false shows only the due time: the calendar's agenda,
+ *   whose heading gives the day (5.2).
+ * @param drag a long press that moves takes the row somewhere else, as the
+ *   calendar's does: the gesture it adds calls `menu` for a long press that
+ *   never moved. Not with [reorder].
  */
 @Composable
 fun TaskRow(
@@ -92,6 +97,8 @@ fun TaskRow(
     modifier: Modifier = Modifier,
     showsList: Boolean = false,
     reorder: RowReorder? = null,
+    showsDate: Boolean = true,
+    drag: (Modifier.(menu: () -> Unit) -> Modifier)? = null,
 ) {
     val task = summary.task
     val list = context.listOf(summary)
@@ -129,16 +136,16 @@ fun TaskRow(
                     modifier = Modifier
                         .semantics { customActions = accessibilityActions(summary, statuses, actions, reorder) }
                         .then(
-                            if (reorder == null) {
-                                Modifier.combinedClickable(
+                            when {
+                                reorder != null -> Modifier
+                                    .clickable(onClick = onOpen)
+                                    .dragAfterLongPress(reorder.state, task.id) { menuOpen = true }
+                                drag != null -> Modifier.clickable(onClick = onOpen).drag { menuOpen = true }
+                                else -> Modifier.combinedClickable(
                                     onLongClickLabel = "Show actions",
                                     onLongClick = { menuOpen = true },
                                     onClick = onOpen,
                                 )
-                            } else {
-                                Modifier
-                                    .clickable(onClick = onOpen)
-                                    .dragAfterLongPress(reorder.state, task.id) { menuOpen = true }
                             },
                         )
                         .fillMaxWidth()
@@ -155,7 +162,7 @@ fun TaskRow(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Details(summary, context.today, formats, list.takeIf { showsList })
+                        Details(summary, context.today, formats, list.takeIf { showsList }, showsDate)
                     }
                     // Only for a status the checkbox doesn't already say, as on the Mac (D33).
                     if (!summary.status.isBuiltIn) {
@@ -246,17 +253,17 @@ internal fun TaskCheckbox(task: TaskItem, cancelled: Boolean, color: ListColor?,
 /** The second line; nothing at all for a task with only a title. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Details(summary: TaskSummary, today: LocalDate, formats: DateFormats, list: TaskList?) {
+private fun Details(summary: TaskSummary, today: LocalDate, formats: DateFormats, list: TaskList?, showsDate: Boolean) {
     val task = summary.task
     val repeats = remember(task.rrule) { task.repeatRule != null }
-    val due = task.dueDate
+    val due = task.dueDate.takeIf { showsDate || task.dueTime != null }
     if (list == null && due == null && summary.progress == null && !repeats && summary.contexts.isEmpty()) return
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        if (due != null) DueChip(task, due, today, formats)
+        if (due != null) DueChip(task, due, today, formats, showsDate)
         if (repeats) {
             SymbolIcon(R.drawable.ic_repeat, "Repeats", Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -291,10 +298,11 @@ internal fun Detail(text: String, icon: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun DueChip(task: TaskItem, date: LocalDate, today: LocalDate, formats: DateFormats) {
+internal fun DueChip(task: TaskItem, date: LocalDate, today: LocalDate, formats: DateFormats, showsDate: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     val overdue = date < today && !task.isCompleted
-    val text = formats.due(date, task.dueTime, today)
+    val time = task.dueTime
+    val text = if (showsDate || time == null) formats.due(date, time, today) else formats.time(time)
     Chip(
         text,
         when {

@@ -30,7 +30,7 @@ class WidgetViewTest {
     private val formats = DateFormats.of(Locale.UK, is24Hour = true) {
         mapOf(
             "EEE" to "EEE", "dMMM" to "d MMM", "dMMMyyyy" to "d MMM yyyy", "EEEdMMM" to "EEE, d MMM",
-            "Hm" to "HH:mm", "hm" to "h:mm a",
+            "Hm" to "HH:mm", "hm" to "h:mm a", "EEEEdMMMM" to "EEEE d MMMM", "MMMMyyyy" to "MMMM yyyy",
         ).getValue(it)
     }
 
