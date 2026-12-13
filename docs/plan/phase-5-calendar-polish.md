@@ -173,12 +173,15 @@ Tasks 5.5–5.9 (added 13 Dec 2026) build your Android redesign ([handoff](../de
 **Depends on:** 5.2, 5.6, 5.8, 5.9 · **Spec:** Visual design and animation (whole section) · **Decisions:** D41
 
 **Build**
-- The same table in Compose, using `animateItem` in lazy lists, plus haptics. Animate the redesigned components (5.5–5.9), such as `StatusCheckbox`'s fill and the segmented group's corners as rows join and leave it.
+- Every row of the spec's Animated moments table in Compose, using `animateItem` in lazy lists, plus haptics. 5.4 comes before 5.3, so it sets the timings and the "all clear" state that the Mac will follow. Animate the redesigned components (5.5–5.9), such as `StatusCheckbox`'s fill and the segmented group's corners as rows join and leave it.
 - When the system's "Remove animations" setting is on, every animation becomes a crossfade.
 - A dark-mode pass that includes the black background (D41), a check on your phone that it looks right in One UI, and empty states.
 - Bring the list widget's colours in line with the redesign's list accents, in Glance's limits.
 
-**Done when** the 5.3 checklist passes on your phone.
+**Done when**, on your phone:
+- each animated moment has been checked in light mode, in dark mode, with the black background, and with "Remove animations" on (as a crossfade);
+- no count or date jitters as it changes;
+- every list and view has an empty state.
 
 **Notes:** _(filled in by the session)_
 
