@@ -9,17 +9,46 @@ import Observation
 final class MenuBarModel {
     /// Tasks under a heading, or a list's or a context's with none.
     struct Section: Identifiable {
-        let group: DueGroup?
+        let title: String?
         let tasks: [TaskSummary]
+        /// The calendar's ghosts among `tasks` (D26): faint, with no checkbox.
+        var ghostIds: Set<String> = []
 
-        var id: String { group?.title ?? "" }
+        var id: String { title ?? "" }
+
+        init(group: DueGroup?, tasks: [TaskSummary]) {
+            title = group?.title
+            self.tasks = tasks
+        }
+
+        /// A day of the calendar: its open tasks and ghosts, all-day first.
+        init(day: CalendarDay, today: Int64) {
+            title = Self.title(of: day.date.toEpochDays(), today: today)
+            let entries = day.entries.filter { !$0.task.isCompleted }
+            tasks = entries.map(\.summary)
+            ghostIds = Set(entries.filter(\.isGhost).map(\.task.id))
+        }
+
+        /// "Today", "Tomorrow", then "Wednesday 16 December".
+        static func title(of day: Int64, today: Int64) -> String {
+            switch day - today {
+            case 0: "Today"
+            case 1: "Tomorrow"
+            default: CalendarDays.date(day).formatted(Date.FormatStyle(timeZone: .gmt).weekday(.wide).day().month(.wide))
+            }
+        }
     }
+
+    /// How many days the calendar shows, from today.
+    static let upcomingDays = 7
 
     /// The view stepped to. `shown` is what's on screen: this view's list or
     /// context may have gone since.
     private var selection: SidebarItem = .today
     /// The selected list's or context's open tasks; nil until they've been read.
     private var loaded: [TaskSummary]?
+    /// The calendar's next days, from today; nil until they've been read.
+    private var calendarDays: [CalendarDay]?
     /// The sub-tasks of every expanded task. Missing until they've been read.
     private(set) var checklists: [String: Checklist] = [:]
     /// One per expanded task.
@@ -28,6 +57,7 @@ final class MenuBarModel {
 
     private let tasks: TaskRepository
     private let contextTasks: ContextRepository
+    private let dates: DateViewRepository
     private let lists: ListsModel
     private let contexts: ContextsModel
     private let dateViews: DateViewsModel
@@ -35,11 +65,12 @@ final class MenuBarModel {
     private let quickAdd: QuickAddModel
 
     init(
-        tasks: TaskRepository, contextTasks: ContextRepository, lists: ListsModel, contexts: ContextsModel,
-        dateViews: DateViewsModel, quickAdd: QuickAddModel
+        tasks: TaskRepository, contextTasks: ContextRepository, dates: DateViewRepository, lists: ListsModel,
+        contexts: ContextsModel, dateViews: DateViewsModel, quickAdd: QuickAddModel
     ) {
         self.tasks = tasks
         self.contextTasks = contextTasks
+        self.dates = dates
         self.lists = lists
         self.contexts = contexts
         self.dateViews = dateViews
@@ -48,9 +79,9 @@ final class MenuBarModel {
 
     // MARK: - The view
 
-    /// The sidebar's order. The calendar joins once 5.1 builds it.
+    /// The sidebar's order.
     var views: [SidebarItem] {
-        [.today, .planned] + lists.lists.map { .list($0.id) } + contexts.summaries.map { .context($0.context.id) }
+        [.today, .planned, .calendar] + lists.lists.map { .list($0.id) } + contexts.summaries.map { .context($0.context.id) }
     }
 
     /// The view on screen: Today if the selected list or context has gone.
@@ -72,9 +103,19 @@ final class MenuBarModel {
         switch shown {
         case .today: dateViews.today.map { Section(group: $0.group, tasks: $0.tasks) }
         case .planned: dateViews.planned.map { Section(group: $0.group, tasks: $0.tasks) }
-        case .calendar: []
+        case .calendar:
+            calendarSections
         case .list, .context: loaded.map { $0.isEmpty ? [] : [Section(group: nil, tasks: $0)] }
         }
+    }
+
+    /// The next days that have open tasks or ghosts; nil until they've been read.
+    private var calendarSections: [Section]? {
+        guard let calendarDays else { return nil }
+        guard let today = calendarDays.first?.date.toEpochDays() else { return [] }
+        return calendarDays
+            .map { Section(day: $0, today: today) }
+            .filter { !$0.tasks.isEmpty }
     }
 
     /// The window is opening: on Today, with everything collapsed.
@@ -96,6 +137,7 @@ final class MenuBarModel {
         observation?.cancel()
         observation = nil
         loaded = nil
+        calendarDays = nil
         switch item {
         case .list(let id):
             quickAdd.defaults = .init(listId: id)
@@ -103,7 +145,12 @@ final class MenuBarModel {
         case .context(let id):
             quickAdd.defaults = .init(contextId: id)
             observation = observe(contextTasks.contents(contextId: id), for: self) { $0.loaded = $1?.tasks }
-        case .today, .planned, .calendar:
+        case .calendar:
+            quickAdd.defaults = .quickAdd
+            observation = observe(dates.upcoming(days: Int32(Self.upcomingDays), showCompleted: false), for: self) {
+                $0.calendarDays = $1
+            }
+        case .today, .planned:
             quickAdd.defaults = .quickAdd
         }
     }

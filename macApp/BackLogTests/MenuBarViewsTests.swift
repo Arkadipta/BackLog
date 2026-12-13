@@ -46,7 +46,7 @@ struct MenuBarViewsTests {
     @Test func steppingGoesThroughTheSidebarsViewsAndWrapsEitherWay() {
         let inbox = models.lists.lists[0]
         #expect(inbox.isInbox)
-        let names = ["Today", "Planned", inbox.name, "Work", "Home", "Desk", "errands"]
+        let names = ["Today", "Planned", "Calendar", inbox.name, "Work", "Home", "Desk", "errands"]
         var forward: [String] = [], back: [String] = []
         for _ in names {
             forward.append(menuBar.title)
@@ -61,7 +61,6 @@ struct MenuBarViewsTests {
         }
         #expect(back == names.reversed())
         #expect(menuBar.shown == .today)
-        #expect(!menuBar.views.contains(.calendar))
     }
 
     @Test func eachViewShowsItsOpenTasks() async throws {
@@ -73,10 +72,10 @@ struct MenuBarViewsTests {
 
         try show(.planned)
         try await eventually { titles == ["Stamps"] }
-        #expect(menuBar.sections?.map(\.group) == [.tomorrow])
+        #expect(menuBar.sections?.map(\.title) == ["Tomorrow"])
         try show(.list(work))
         try await eventually { titles == ["Report"] }
-        #expect(menuBar.sections?.map(\.group) == [nil])
+        #expect(menuBar.sections?.map(\.title) == [nil])
         try show(.list(home))
         try await eventually { titles == ["Stamps"] }
         try show(.context(errands))

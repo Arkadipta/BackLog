@@ -291,6 +291,21 @@ class TaskRepository internal constructor(private val store: Store) {
     }
 
     /**
+     * Moves the task to [date], as a drag in the calendar or Option+Left and
+     * Right do (5.1). With [time] it's due at that time; without one it keeps
+     * its own, so an all-day task stays all-day. Otherwise it's [setDue]: an
+     * offset reminder follows the new due time, and an absolute one stays put
+     * (D7).
+     */
+    @Throws(Exception::class)
+    suspend fun reschedule(taskId: String, date: LocalDate, time: LocalTime?): UndoSet = store.write {
+        val task = liveTask(taskId)
+        val schedule = Schedule.of(task)
+        schedule.setDue(date, time ?: schedule.time, zone)
+        commit(schedule.edits(taskId))
+    }
+
+    /**
      * Sets or clears the task's one reminder (D7). The device's current zone
      * is stored with it (D6).
      *

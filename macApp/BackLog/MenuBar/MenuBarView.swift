@@ -132,7 +132,8 @@ private struct MenuBarContent: View {
         let text = switch shown {
         case .today: "Nothing due today"
         case .planned: "Nothing planned"
-        case .calendar, .list, .context: "No open tasks"
+        case .calendar: "Nothing in the next \(MenuBarModel.upcomingDays) days"
+        case .list, .context: "No open tasks"
         }
         return Label(text, systemImage: models.icon(of: shown)?.symbol ?? "checklist")
             .foregroundStyle(.secondary)
@@ -145,16 +146,18 @@ private struct MenuBarContent: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(sections) { section in
-                    if let group = section.group {
-                        Text(group.title)
+                    if let title = section.title {
+                        Text(title)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 14)
                             .frame(height: Self.headerHeight, alignment: .bottomLeading)
                     }
                     ForEach(section.tasks, id: \.task.id) { summary in
-                        MenuBarTaskRow(summary: summary, models: models) { open(summary.task) }
-                            .frame(height: Self.rowHeight)
+                        MenuBarTaskRow(summary: summary, isGhost: section.ghostIds.contains(summary.task.id), models: models) {
+                            open(summary.task)
+                        }
+                        .frame(height: Self.rowHeight)
                         ForEach(menuBar.checklists[summary.task.id]?.items ?? [], id: \.id) { item in
                             MenuBarSubtaskRow(item: item, models: models) { open(item) }
                                 .frame(height: Self.subtaskHeight)
@@ -174,7 +177,7 @@ private struct MenuBarContent: View {
     private func listHeight(_ sections: [MenuBarModel.Section]) -> CGFloat {
         let tasks = sections.flatMap(\.tasks)
         let subtasks = tasks.reduce(0) { $0 + (models.menuBar.checklists[$1.task.id]?.items.count ?? 0) }
-        let headers = sections.count { $0.group != nil }
+        let headers = sections.count { $0.title != nil }
         let height = CGFloat(tasks.count) * Self.rowHeight + CGFloat(subtasks) * Self.subtaskHeight
             + CGFloat(headers) * Self.headerHeight + 6
         return min(height, Self.maxListHeight)
@@ -258,6 +261,8 @@ private struct MenuBarContent: View {
 /// A task: tick it, show its sub-tasks, or click it to open it in the main window.
 private struct MenuBarTaskRow: View {
     let summary: TaskSummary
+    /// A future repeat in the calendar (D26): faint, and it can't be ticked.
+    var isGhost = false
     let models: ReadyModels
     let open: () -> Void
 
@@ -266,8 +271,18 @@ private struct MenuBarTaskRow: View {
     var body: some View {
         let list = models.lists.list(item.listId)
         HStack(spacing: 2) {
-            disclosure
-            Checkbox(item: item, color: list?.color.color ?? .secondary, model: models.tasks, surface: .menuBar)
+            if isGhost {
+                Color.clear.frame(width: MenuBarRowBackground.disclosureWidth, height: 1)
+                Image(systemName: "circle.dashed")
+                    .font(.system(size: 17))
+                    .foregroundStyle(list?.color.color ?? .secondary)
+                    .frame(width: 24, height: 28)
+                    .help("A future repeat")
+                    .accessibilityLabel("Future repeat")
+            } else {
+                disclosure
+                Checkbox(item: item, color: list?.color.color ?? .secondary, model: models.tasks, surface: .menuBar)
+            }
             OpenButton(action: open) {
                 HStack(spacing: 8) {
                     Text(item.title)
@@ -283,13 +298,19 @@ private struct MenuBarTaskRow: View {
                         StatusChip(status: summary.status)
                     }
                     RepeatMark(item: item)
-                    if showsDue {
+                    if models.menuBar.shown == .calendar {
+                        // The heading says the day.
+                        if let time = item.dueTime {
+                            Text(DueLabel.text(time)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    } else if showsDue {
                         DueChip(item: item, today: models.dateViews.currentDate)
                     }
                     PriorityMark(priority: item.priority)
                 }
             }
         }
+        .opacity(isGhost ? 0.5 : 1)
         .modifier(MenuBarRowBackground())
     }
 

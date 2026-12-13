@@ -220,6 +220,13 @@ Add `BYMONTHDAY=-1` (the last day of the month) to the supported subset, with a 
 
 *Refined in 1.6:* ghosts are the instances that completing each one on its due date would create, so a from-completion series shows the dates it would have if kept up on time.
 
+*Refined in 5.1 (calendar):*
+- Ghosts are future occurrences, so none is drawn before today. An overdue daily task shows on its own date, and its ghosts start at today.
+- An overdue task that repeats from completion can't be completed on its due date any more. Completing it today makes the next one, so its ghosts count from today.
+- Ghosts come only from each series' current instance: its latest open one, by due date and then id. A series whose completion was undone has two open instances, but it isn't drawn twice.
+- A day lists open tasks, then ghosts, then completed tasks (when shown), each in D10's order. Timed tasks are also sorted by time.
+- Dragging (or Option+Left/Right) keeps the task's time. Only a drop on the week's timeline sets a time, and only a drop on the all-day band clears it.
+
 ## Post-trial features (11 Dec 2026)
 
 The Mac trial brought feature requests that move part of the spec's v2 (tags and a status field) into v1. [dogfood.md](dogfood.md) items 8–15 list them. Kanban boards, smart lists and My Day stay in v2.

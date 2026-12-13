@@ -1,5 +1,7 @@
 package com.backlog.model
 
+import kotlinx.datetime.LocalDate
+
 /*
  * What the read Flows emit (1.5). Each value is an immutable snapshot; a Flow
  * emits a new one after any write or sync that changes it, and never emits
@@ -136,3 +138,37 @@ data class SearchHit(
     /** Null when nothing matched in the notes. */
     val notesSnippet: Snippet?,
 )
+
+/**
+ * A task on one day of the calendar (5.1): a real task on its due date, or a
+ * ghost, a future occurrence of a recurring task (D26). A ghost is
+ * display-only: it can't be dragged or completed, and it never rings. Its
+ * [summary] is the open instance it was computed from, and it sits at that
+ * instance's due time.
+ */
+data class CalendarEntry(
+    val summary: TaskSummary,
+    /** The day it's on: the task's due date, or the ghost's date. */
+    val date: LocalDate,
+    val isGhost: Boolean,
+) {
+    val task: TaskItem get() = summary.task
+
+    /** Unique within a range: the task's id, or for a ghost the id and the date. */
+    val id: String get() = if (isGhost) "${summary.task.id}@$date" else summary.task.id
+}
+
+/**
+ * One day of the calendar. [allDay] is the band at the top; [timed] are the
+ * tasks with a due time, by time. Within each, open tasks come first, then
+ * ghosts, then completed tasks, each in D10's order: the sidebar's list
+ * order, then each list's own order.
+ */
+data class CalendarDay(
+    val date: LocalDate,
+    val allDay: List<CalendarEntry>,
+    val timed: List<CalendarEntry>,
+) {
+    /** Both, all-day first: the order the keys step through a day. */
+    val entries: List<CalendarEntry> get() = allDay + timed
+}

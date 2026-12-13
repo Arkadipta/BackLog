@@ -326,10 +326,18 @@ final class TasksModel {
 
     /// Sets or clears the due date; a time needs a date. An offset reminder
     /// follows (D7).
-    func setDue(_ id: String, date: Kotlinx_datetimeLocalDate?, time: Kotlinx_datetimeLocalTime?) async {
-        await write("Set Due Date") {
+    func setDue(
+        _ id: String, date: Kotlinx_datetimeLocalDate?, time: Kotlinx_datetimeLocalTime?, undoName: String = "Set Due Date"
+    ) async {
+        await write(undoName) {
             try await self.repository.setDue(taskId: id, date: date, time: date == nil ? nil : time)
         }
+    }
+
+    /// Moves the task to another day (5.1): a drag in the calendar, or
+    /// Option+Left and Right. It keeps its time unless given one.
+    func reschedule(_ id: String, to date: Kotlinx_datetimeLocalDate, time: Kotlinx_datetimeLocalTime?) async {
+        await write("Reschedule") { try await self.repository.reschedule(taskId: id, date: date, time: time) }
     }
 
     /// How a reminder is set (D7), as a Swift value: `ReminderSpec` is a
