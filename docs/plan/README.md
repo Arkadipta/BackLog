@@ -113,10 +113,10 @@ Gate (spec): every scripted scenario converges, and a 7-day soak stays under 5% 
 | 4.3 | Task detail, add sheet and search | 4.2, 1.8 | done |
 | 4.4 | Android reminders | 4.2, 1.9 | done |
 | 4.5 | Android sync and pairing | 4.1, 3.5 | done |
-| 4.6 | Capture paths: quick-add widget, tile, shortcut, share | 4.3 | todo |
+| 4.6 | Capture paths: quick-add widget, tile, shortcut, share | 4.3 | done |
 | 4.7 | List widget | 4.2, 4.6 | todo |
 
-Gate (spec): an edit on either device shows on the other within one sync cycle, and the quick-add widget saves a task in under 3 s from the tap. **Sync (4.5, 13 Dec 2026): met** on your phone and Mac, against the deployed Worker. The widget is 4.6.
+Gate (spec): an edit on either device shows on the other within one sync cycle, and the quick-add widget saves a task in under 3 s from the tap. **Sync (4.5, 13 Dec 2026): met** on your phone and Mac, against the deployed Worker. **Widget (4.6, 13 Dec 2026): met on the API 36 emulator.** From the tap, the field was ready in under 0.95 s cold and 0.09 s warm, and Enter saved in about 20 ms, which leaves 2 s of the 3 for typing. Not yet timed on your phone.
 
 ### Phase 5: calendar and polish ([phase-5-calendar-polish.md](phase-5-calendar-polish.md))
 
