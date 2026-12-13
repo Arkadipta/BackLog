@@ -11,6 +11,8 @@ sealed interface Route
 
 @Serializable data object PlannedRoute : Route
 
+@Serializable data object CalendarRoute : Route
+
 @Serializable data class ListRoute(val listId: String) : Route
 
 @Serializable data class ContextRoute(val contextId: String) : Route

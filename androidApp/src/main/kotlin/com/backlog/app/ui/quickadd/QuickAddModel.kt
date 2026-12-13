@@ -29,6 +29,8 @@ data class QuickAddDefaults(
     val listId: String? = null,
     /** Today and Planned: due today unless a date is typed. */
     val dueToday: Boolean = false,
+    /** The calendar: due on its selected day unless a date is typed (5.2). Wins over [dueToday]. */
+    val dueDate: LocalDate? = null,
     /** A context's screen: the task gets this context too. */
     val contextId: String? = null,
 )
@@ -47,10 +49,13 @@ data class QuickAddDefaults(
  */
 class QuickAddModel(
     private val graph: AppGraph,
-    val defaults: QuickAddDefaults = QuickAddDefaults(),
+    defaults: QuickAddDefaults = QuickAddDefaults(),
     private val now: () -> Long = graph.data::nowMillis,
     private val writes: Writes = graph.writes,
 ) {
+    /** What the text doesn't say. A screen whose defaults change, such as the calendar's selected day, updates it. */
+    var defaults by mutableStateOf(defaults)
+
     var value by mutableStateOf(TextFieldValue())
         private set
 
@@ -268,7 +273,7 @@ class QuickAddModel(
                 return false
             }
             val list = destination(result, lists)
-            val dueDate = if (defaults.dueToday) graph.data.dates.currentDate.first() else null
+            val dueDate = defaults.dueDate ?: if (defaults.dueToday) graph.data.dates.currentDate.first() else null
             // An unknown `+name` files the task in the fallback list. Saying so
             // is the flag the spec asks of the widget, where no chip is left to see.
             val unknown = (result.list as? ListMatch.Unknown)?.let { ". No list starts with ${quoted(it.name)}" }.orEmpty()

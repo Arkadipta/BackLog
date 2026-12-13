@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.backlog.app.R
+import com.backlog.app.ui.CalendarRoute
 import com.backlog.app.ui.ContextRoute
 import com.backlog.app.ui.ListRoute
 import com.backlog.app.ui.PlannedRoute
@@ -85,6 +86,7 @@ fun HomeScreen(open: (Route) -> Unit) {
         button = { if (state != null) QuickAddButton() },
         actions = {
             SyncDotButton(onClick = { open(SyncSettingsRoute) })
+            IconButton(onClick = { open(CalendarRoute) }) { SymbolIcon(R.drawable.ic_calendar_month, "Calendar") }
             IconButton(onClick = { open(SearchRoute) }) { SymbolIcon(R.drawable.ic_search, "Search") }
             IconButton(onClick = { open(SettingsRoute) }) { SymbolIcon(R.drawable.ic_settings, "Settings") }
         },

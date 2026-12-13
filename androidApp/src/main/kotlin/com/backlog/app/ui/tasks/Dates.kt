@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.backlog.model.DueGroup
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.daysUntil
@@ -24,6 +25,9 @@ class DateFormats(
     private val dayOfYear: DateTimeFormatter,
     private val weekdayAndDay: DateTimeFormatter,
     private val time: DateTimeFormatter,
+    private val longDay: DateTimeFormatter,
+    private val monthAndYear: DateTimeFormatter,
+    private val narrowWeekday: DateTimeFormatter,
 ) {
     /** A due chip's text, as on the Mac: "Tomorrow 17:00", "Mon", "5 Dec", "5 Dec 2027". */
     fun due(date: LocalDate, time: LocalTime?, today: LocalDate): String {
@@ -46,6 +50,15 @@ class DateFormats(
     /** "Mon 14 Dec". */
     fun weekdayAndDay(date: LocalDate): String = weekdayAndDay.format(date.toJavaLocalDate())
 
+    /** "Monday 14 December": the calendar's agenda and TalkBack's name for a day. */
+    fun longDay(date: LocalDate): String = longDay.format(date.toJavaLocalDate())
+
+    /** "December 2026". */
+    fun monthAndYear(date: LocalDate): String = monthAndYear.format(date.toJavaLocalDate())
+
+    /** "M", over a calendar column. */
+    fun narrowWeekday(day: DayOfWeek): String = narrowWeekday.format(java.time.DayOfWeek.of(day.isoDayNumber))
+
     companion object {
         /** [pattern] turns a skeleton such as `dMMM` into the locale's pattern. */
         fun of(locale: Locale, is24Hour: Boolean, pattern: (String) -> String): DateFormats {
@@ -56,6 +69,9 @@ class DateFormats(
                 dayOfYear = formatter("dMMMyyyy"),
                 weekdayAndDay = formatter("EEEdMMM"),
                 time = formatter(if (is24Hour) "Hm" else "hm"),
+                longDay = formatter("EEEEdMMMM"),
+                monthAndYear = formatter("MMMMyyyy"),
+                narrowWeekday = DateTimeFormatter.ofPattern("EEEEE", locale),
             )
         }
     }

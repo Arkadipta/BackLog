@@ -42,6 +42,16 @@ class AppSettings(context: Context, name: String = "settings") {
     /** Material You colours from the wallpaper; off uses BackLog's own, from the list palette. */
     val wallpaperColors: StateFlow<Boolean> = _wallpaperColors.asStateFlow()
 
+    private val _calendarShowsCompleted = MutableStateFlow(prefs.getBoolean(CALENDAR_SHOWS_COMPLETED, false))
+
+    /** Whether the calendar shows completed tasks (5.2), as the Mac keeps `calendarShowsCompleted`. */
+    val calendarShowsCompleted: StateFlow<Boolean> = _calendarShowsCompleted.asStateFlow()
+
+    fun setCalendarShowsCompleted(on: Boolean) {
+        _calendarShowsCompleted.value = on
+        prefs.edit { putBoolean(CALENDAR_SHOWS_COMPLETED, on) }
+    }
+
     /** Whether this phone has asked to show notifications. It asks once; Settings has the way back. */
     var askedToNotify: Boolean
         get() = prefs.getBoolean(ASKED_TO_NOTIFY, false)
@@ -91,6 +101,7 @@ class AppSettings(context: Context, name: String = "settings") {
         private const val THEME = "theme"
         private const val WALLPAPER_COLORS = "wallpaperColors"
         private const val ASKED_TO_NOTIFY = "askedToNotify"
+        private const val CALENDAR_SHOWS_COMPLETED = "calendarShowsCompleted"
         private const val DAY_MONTH = "dayMonth"
         private const val MONTH_DAY = "monthDay"
 
