@@ -46,6 +46,11 @@ private struct MainCommands: Commands {
         CommandGroup(after: .sidebar) {
             // In place of InspectorCommands, whose shortcut is Ctrl+Cmd+I (spec: Cmd+I).
             item(.toggleInspector, key: "i")
+            Divider()
+            item(.calendarMode(.month), key: "m", modifiers: [.command, .control])
+            item(.calendarMode(.week), key: "w", modifiers: [.command, .control])
+            item(.calendarCompleted, key: "h", modifiers: [.command, .control])
+            Divider()
             Button("Command Palette…") { models?.navigation.showsPalette = true }
                 .keyboardShortcut("k")
                 .disabled(models == nil)

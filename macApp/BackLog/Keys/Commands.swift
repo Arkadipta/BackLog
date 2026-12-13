@@ -16,12 +16,17 @@ enum Command: Hashable {
     case undo, redo
     case toggleInspector, search
     case go(SidebarItem)
+    /// The calendar as a month grid or a week (5.1).
+    case calendarMode(CalendarModel.Mode)
+    /// Shows or hides completed tasks in the calendar.
+    case calendarCompleted
 
     /// In the palette's order. The lists come separately.
     static let all: [Command] = [
         .newTask, .complete, .rename, .addSubtask, .field(.due), .field(.reminder), .field(.repeats),
         .field(.priority), .field(.list), .field(.contexts), .status(forward: true), .status(forward: false), .indent, .outdent, .moveUp, .moveDown, .delete,
         .undo, .redo, .newList, .search, .toggleInspector, .go(.today), .go(.planned), .go(.calendar),
+        .calendarMode(.month), .calendarMode(.week), .calendarCompleted,
     ]
 
     /// The keys, as the palette shows them.
@@ -47,6 +52,9 @@ enum Command: Hashable {
         case .go(.planned): "⌘2"
         case .go(.calendar): "⌘3"
         case .go: nil
+        case .calendarMode(.month): "⌃⌘M"
+        case .calendarMode(.week): "⌃⌘W"
+        case .calendarCompleted: "⌃⌘H"
         }
     }
 
@@ -78,6 +86,9 @@ enum Command: Hashable {
         case .go(.calendar): "calendar"
         case .go(.context): "at"
         case .go: "list.bullet"
+        case .calendarMode(.month): "calendar"
+        case .calendarMode(.week): "calendar.day.timeline.left"
+        case .calendarCompleted: "checkmark.circle"
         }
     }
 }
@@ -115,7 +126,11 @@ extension ReadyModels {
         case .context(let id):
             guard let contents = contexts.contents, contents.context.id == id else { return [] }
             return TaskRow.rows(for: contents.tasks, in: tasks)
-        case .calendar, nil:
+        case .calendar:
+            // The selected day's tasks; its ghosts have no row (D26).
+            guard let day = calendar.selectedDay, let tasks = calendar.day(day) else { return [] }
+            return tasks.entries.filter { !$0.isGhost }.map { .task($0.summary) }
+        case nil:
             return []
         }
     }
@@ -164,6 +179,8 @@ extension ReadyModels {
             return !search.isActive && navigation.selection != .calendar && navigation.selection != nil
         case .newList, .toggleInspector, .search, .go:
             return true
+        case .calendarMode, .calendarCompleted:
+            return !search.isActive && navigation.selection == .calendar
         case .complete, .delete:
             return context.currentTask != nil
         case .rename, .field:
@@ -221,6 +238,8 @@ extension ReadyModels {
         case .go(.calendar): "Go to Calendar"
         case .go(.list(let id)): "Go to \(lists.list(id)?.name ?? "List")"
         case .go(.context(let id)): "Go to @\(contexts.context(id)?.name ?? "Context")"
+        case .calendarMode(let mode): "Show \(mode.title)"
+        case .calendarCompleted: calendar.showsCompleted ? "Hide Completed Tasks" : "Show Completed Tasks"
         }
     }
 
@@ -250,6 +269,11 @@ extension ReadyModels {
         case .go(let item):
             search.end()
             navigation.go(to: item)
+        case .calendarMode(let mode):
+            calendar.mode = mode
+            navigation.wantsListFocus = true
+        case .calendarCompleted:
+            calendar.showsCompleted.toggle()
         }
     }
 
@@ -334,6 +358,9 @@ extension ReadyModels {
         guard isShowingList else {
             if case .context = navigation.selection {
                 return navigation.show(notice: "A context shows its tasks in their lists’ order. Open the list to move one.")
+            }
+            if navigation.selection == .calendar {
+                return navigation.show(notice: "Option-Left and Option-Right move a task to another day.")
             }
             return navigation.show(notice: "Today and Planned are in due-date order.")
         }

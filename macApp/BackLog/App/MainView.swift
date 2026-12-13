@@ -56,7 +56,7 @@ struct MainView: View {
     }
 }
 
-/// The view the sidebar selected. The calendar is task 5.1.
+/// The view the sidebar selected.
 private struct MiddleColumn: View {
     let models: ReadyModels
 
@@ -128,7 +128,7 @@ private struct MiddleColumn: View {
         case .planned:
             DateTasksView(kind: .planned, models: models)
         case .calendar:
-            placeholder("Calendar", systemImage: "calendar", note: "The calendar comes in a later version.")
+            CalendarView(models: models)
         case .list(let id):
             if let list = models.lists.list(id) {
                 TaskListView(models: models, list: list)
@@ -171,7 +171,7 @@ private struct TitleIcon: View {
 /// The toolbar's band, shown in every view (dogfood.md item 7). Left to
 /// itself, macOS 26 and later leave it off over a list scrolled to the top in
 /// the key window, but draw it over Today's and Planned's pinned headers, over
-/// the calendar's placeholder and in every inactive window. The hard top edge
+/// the calendar and in every inactive window. The hard top edge
 /// effect draws it always.
 private struct ToolbarBackground: ViewModifier {
     func body(content: Content) -> some View {

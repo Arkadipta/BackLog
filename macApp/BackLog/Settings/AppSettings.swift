@@ -12,7 +12,8 @@ final class AppSettings {
         static let dockIcon = "dockIcon"
     }
 
-    @ObservationIgnored private let defaults: UserDefaults
+    /// Where these live; the calendar keeps its month or week there too (5.1).
+    @ObservationIgnored let defaults: UserDefaults
 
     /// How `5/12` is read.
     var dateOrder: DateOrder {

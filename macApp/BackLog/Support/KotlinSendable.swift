@@ -33,6 +33,9 @@ extension SubtaskProgress: @retroactive @unchecked Sendable {}
 extension Checklist: @retroactive @unchecked Sendable {}
 extension TaskDetail: @retroactive @unchecked Sendable {}
 extension DueSection: @retroactive @unchecked Sendable {}
+// The calendar (5.1).
+extension CalendarDay: @retroactive @unchecked Sendable {}
+extension CalendarEntry: @retroactive @unchecked Sendable {}
 extension SearchHit: @retroactive @unchecked Sendable {}
 extension Snippet: @retroactive @unchecked Sendable {}
 extension TextSpan: @retroactive @unchecked Sendable {}

@@ -129,6 +129,8 @@ final class ReadyModels {
     let contexts: ContextsModel
     let statuses: StatusesModel
     let dateViews: DateViewsModel
+    /// The calendar's month or week, and its selection (5.1).
+    let calendar: CalendarModel
     let tasks: TasksModel
     let taskList: TaskListModel
     let inspector: InspectorModel
@@ -156,6 +158,9 @@ final class ReadyModels {
         lists = ListsModel(repository: data.lists, navigation: navigation, undo: undo, statuses: statuses)
         contexts = ContextsModel(repository: data.contexts, navigation: navigation, undo: undo)
         dateViews = DateViewsModel(repository: data.dates)
+        calendar = CalendarModel(
+            repository: data.dates, dateViews: dateViews, navigation: navigation, defaults: settings.defaults
+        )
         tasks = TasksModel(repository: data.tasks, contexts: data.contexts, undo: undo)
         taskList = TaskListModel(repository: data.tasks, tasks: tasks)
         inspector = InspectorModel(repository: data.tasks, tasks: tasks)
@@ -164,8 +169,8 @@ final class ReadyModels {
         quickAdd = QuickAddModel(tasks: tasks, lists: lists, contexts: contexts, settings: settings)
         menuBarQuickAdd = QuickAddModel(tasks: tasks, lists: lists, contexts: contexts, settings: settings)
         menuBar = MenuBarModel(
-            tasks: data.tasks, contextTasks: data.contexts, lists: lists, contexts: contexts, dateViews: dateViews,
-            quickAdd: menuBarQuickAdd
+            tasks: data.tasks, contextTasks: data.contexts, dates: data.dates, lists: lists, contexts: contexts,
+            dateViews: dateViews, quickAdd: menuBarQuickAdd
         )
         let addField = QuickAddModel(tasks: tasks, lists: lists, contexts: contexts, settings: settings)
         self.addField = addField
