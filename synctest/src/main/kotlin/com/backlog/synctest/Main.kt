@@ -5,6 +5,8 @@ import com.backlog.sync.SyncSecret
 import com.backlog.sync.SyncStatus
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
 import java.io.File
 import java.nio.file.Files
 import kotlin.system.exitProcess
@@ -32,6 +34,13 @@ Usage:
         add TITLE     adds a task to the Inbox
         tasks         prints the live tasks
         dump          prints every row with values and stamps
+        calendar FROM TO
+                      prints each day's tasks as the calendars show them
+                      (5.2): dates as YYYY-MM-DD, ~ for a future repeat
+                      (D26), [x] for a completed task
+        reschedule ID DATE [TIME]
+                      moves a task as a calendar drag does: to DATE
+                      (YYYY-MM-DD), keeping its time unless TIME (HH:MM)
 
 SECRET is the master secret, base64url (default: the scenarios' test secret).
 """
@@ -153,6 +162,22 @@ private suspend fun runDevice(options: Options): Int {
                 println("${if (t.isCompleted) "[x]" else "[ ]"} ${if (t.isSubtask) "    " else ""}${t.title}  (${t.id})")
             }
             "dump" -> device.dump().forEach(::println)
+            "reschedule" -> {
+                val args = options.positional.drop(1)
+                if (args.size !in 2..3) throw UsageError("reschedule needs ID, DATE and maybe TIME")
+                device.tasks.reschedule(args[0], LocalDate.parse(args[1]), args.getOrNull(2)?.let(LocalTime::parse))
+            }
+            "calendar" -> {
+                val (from, to) = options.positional.drop(1).map(LocalDate::parse).takeIf { it.size == 2 }
+                    ?: throw UsageError("calendar needs FROM and TO, as YYYY-MM-DD")
+                for (day in device.dates.calendarRange(from, to, showCompleted = true).first()) {
+                    val entries = day.entries.joinToString(" | ") { e ->
+                        val mark = if (e.isGhost) "~" else if (e.task.isCompleted) "[x] " else ""
+                        mark + e.task.title + (e.task.dueTime?.let { " $it" } ?: "")
+                    }
+                    println("${day.date}  $entries".trimEnd())
+                }
+            }
             else -> throw UsageError("unknown device command '$action'")
         }
     } finally {

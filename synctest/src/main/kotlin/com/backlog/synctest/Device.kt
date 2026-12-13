@@ -39,6 +39,7 @@ class SimDevice private constructor(
     val id: String get() = data.deviceId
     val lists get() = data.lists
     val tasks get() = data.tasks
+    val dates get() = data.dates
 
     /** One sync cycle, forced by default so a backoff left by an earlier step can't skip it. */
     suspend fun sync(force: Boolean = true): SyncReport = engine.sync(force)
