@@ -100,7 +100,50 @@ This phase adds the calendar views, the spec's animated moments, and a dark-mode
 
 **Done when** the same data shows the same days, ghosts and reschedules as on the Mac.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are:** `androidApp/…/ui/calendar/`.
+
+  | Item | File |
+  | --- | --- |
+  | `CalendarScreen`: the month pager, the day cells and their dots, the agenda, ghost rows, the lifted copy | `CalendarScreen.kt` |
+  | `CalendarViewModel`: the selected day, the month read, Show completed, drops | `CalendarViewModel.kt` |
+  | `CalendarDrag`: the long-press drag, the day under the finger, turning the page from the arrows | `CalendarDrag.kt` |
+  | `CalendarMonths`: pages, six-week grids, the days read, month steps (unit-tested in `CalendarMonthsTest`) | `CalendarMonths.kt` |
+
+  Home's top bar has a Calendar button (`CalendarRoute`), between the sync dot and Search.
+- **Shared:** `DateViewRepository.firstDayOfWeek`, a Flow of the locale's first weekday from the same ticker as D10's weeks, so the grid's columns start where Planned's "This week" does. Everything else is 5.1's `calendarRange` and `reschedule`, unchanged, which is why the phone and the Mac show the same days, ghosts and reschedules.
+- **The grid.**
+  - A month is always six weeks from the week of its 1st, so the agenda under it never jumps. Swipe it, or use ‹ and ›, for other months. The view model reads the month on screen and the months either side, so a page half swiped in already has its dots.
+  - A day shows up to three dots, open tasks first, in their list's colour, then ghosts as rings, then completed tasks in grey. Today has a ring, the selected day is filled, and days outside the month are faint. TalkBack reads each day as "Monday, December 14, today, 2 tasks, 1 future repeat".
+  - On a wide screen (a phone on its side) the agenda sits beside the grid, and the rows share the height; the day's circle shrinks so the dots still fit.
+  - Turning the page takes the selection to the same day of that month, or its last day, as the Mac's Page Up and Down do. **Today** in the top bar goes back. A tap on a day outside the month turns to its month.
+- **The agenda** lists the selected day's tasks in 5.1's order: open, ghosts, completed. Rows are the list screens' `TaskRow`, with the list and only the time (the heading gives the day; `showsDate = false`). Tapping, ticking, swiping and the long-press menu work as on Today.
+- **Ghosts** (D26) are faint, with a dashed circle and no checkbox. A tap opens the task they repeat; a long press says, as the Mac does, "A future repeat can’t be moved. It follows the task it repeats."
+- **Dragging** (`TaskRow`'s new `drag` slot): a long press that moves lifts a copy of the task, which floats above the finger so the day under it stays in sight, and says "Move to Wed, Dec 16". The day glows (tinted and outlined) and the phone ticks as the finger crosses days. Letting go reschedules with the shared `reschedule`, keeping the time, as a drop on the Mac's month does, with a confirm haptic and a snackbar with Undo. A long press that doesn't move opens the row's menu, as elsewhere.
+  - Held over ‹ or › for 0.6 s, the grid turns a page, then another every 0.9 s.
+  - The agenda's day stays put during a drag, because its row is the one under the finger: a turned page doesn't move the selection until the finger lifts. A drop in another month then selects the day the task went to; one on the same month leaves the selection alone, so a day can be emptied task by task.
+  - If the row leaves the screen mid-drag (a sync removed it), the drag is cancelled.
+  - Completed tasks can be dragged too, as on the Mac. TalkBack users have the row's Reschedule action.
+- **Show completed** is in the ⋮ menu ("Show completed tasks" / "Hide completed tasks", as the Mac's View menu says), and is kept per phone in `AppSettings.calendarShowsCompleted`.
+- **New task** on the calendar is due on the selected day unless the text gives a date (`QuickAddDefaults.dueDate`; `QuickAddModel.defaults` can now change while the screen is up).
+- **synctest:** `synctest device` has two new commands for checking a client's calendar: `calendar FROM TO` prints each day as the calendars show it (`~` marks a ghost, `[x]` a completed task), and `reschedule ID DATE [TIME]` moves a task as a calendar drag does.
+- **Flaky on API 31:** `ListWidgetHostTest.aSecondTapTakesTheTickBack` failed once in the full run on a freshly booted API 31 emulator ("Timed out waiting for the task; the widget shows []") and passed in both reruns of its class. This task doesn't touch the widget.
+- **Evidence, 13 Dec 2026.**
+  - `:shared:allTests :shared:testAndroidHostTest`: 439 on jvm and the Android host, 441 on macosArm64, 0 failures. `DateViewsTest.theWeekEndsOnTheDayBeforeTheLocalesFirstWeekday` now checks `firstDayOfWeek` too.
+  - `:androidApp:testDebugUnitTest`: 60 pass (54 before); `CalendarMonthsTest` is the new 6. `lintDebug`: 0 errors, and 1 warning for the missing icon.
+  - `:androidApp:connectedDebugAndroidTest`: 110 pass on API 36 (102 before), and 110 on API 31 once the flaky widget test above passed on a rerun. `CalendarTest` is the new 8:
+    - `everyDayShowsWhatTheSharedCalendarGives`: each of the 42 cells says what the shared `calendarRange` gives for its day (open tasks, ghosts and completed), with a daily and a weekly repeat, a timed task, an overdue one and a completed one; tomorrow's agenda shows the timed task with its time and the daily task's ghost.
+    - `aDragMovesATaskToAnotherDayKeepingItsTimeAndUndoRestoresIt`: a long-press drag by touch moves a 17:00 task two days on, with its offset reminder following (D7); Undo restores every value.
+    - `aTaskHeldOverTheNextArrowTurnsThePageAndDropsInThatMonth`, `aGhostCantBeMoved`, `aLongPressThatDoesntMoveOpensTheMenu`, `showCompletedShowsTheDaysCompletedTasksAndIsKept`, `theArrowsAndTodayTurnTheMonth` and `quickAddOnTheCalendarIsDueOnTheSelectedDay`.
+  - The first run found that turning the page mid-drag moved the selection, which took away the row under the finger, so the drop was lost. The selection now waits for the drag to end.
+  - Mac: `xcodebuild … test`, 200 tests pass. No Swift changed.
+  - **The same days, ghosts and reschedules as on the Mac,** on the API 36 emulator against a throwaway local `wrangler dev` (never the deployed Worker), with `synctest device` standing in for the Mac. It runs the same shared calendar code, and the new `calendar` command prints it:
+    - after both synced, every one of December's 42 grid days had the same open tasks, ghosts and completed tasks on the phone (read from the cells with `uiautomator`) as on the other device: 0 differences;
+    - `synctest device reschedule` (what the Mac's drop calls) moved "Book flights" to 24 Dec 11:00, and the phone's 24th showed it after its sync;
+    - a long-press drag on the phone moved "Dentist" from the 18th to the 22nd, and the other device's calendar had it on the 22nd at 15:00 after its sync;
+    - ticking a daily task on the phone, with Show completed on, gave the same 42 days on both (completed on the 13th, the next instance on the 14th, ghosts from the 15th).
+  - Checked by screenshot on API 36: light, dark, landscape, 1.5× text, a drag partway (twice: the first had the copy covering the day under the finger, so it now floats above it) and the ghost rows. Landscape first clipped the dots; the day's circle now shrinks to fit.
+  - **Not yet tried on your phone,** and not side by side with the Mac app itself: the Mac couldn't be paired with the local Worker without Accessibility, so `synctest` stood in for it.
 
 ---
 

@@ -227,6 +227,10 @@ Add `BYMONTHDAY=-1` (the last day of the month) to the supported subset, with a 
 - A day lists open tasks, then ghosts, then completed tasks (when shown), each in D10's order. Timed tasks are also sorted by time.
 - Dragging (or Option+Left/Right) keeps the task's time. Only a drop on the week's timeline sets a time, and only a drop on the all-day band clears it.
 
+*Refined in 5.2 (Android calendar):*
+- A ghost still can't be moved or completed. A tap on one opens the task it repeats, and a long press says why it can't be moved.
+- A drop on a day of the month grid keeps the time, as on the Mac's month. The phone has no week view, so it never sets or clears a time.
+
 ## Post-trial features (11 Dec 2026)
 
 The Mac trial brought feature requests that move part of the spec's v2 (tags and a status field) into v1. [dogfood.md](dogfood.md) items 8–15 list them. Kanban boards, smart lists and My Day stay in v2.
