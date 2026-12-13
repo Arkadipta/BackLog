@@ -363,6 +363,12 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - **The window closes whenever it's left,** except for speech input. Its text waits a minute, as the sheet's does.
 - **The bar widget has a mic too,** which opens the window listening.
 
+**D40. The list widget (13 Dec 2026).**
+- It shows open top-level tasks only: a list's, or Today's overdue and today's (D10). Completed tasks never show.
+- **A tick waits 3 s before it's written,** and shows done meanwhile, so a second tap takes it back with nothing written. A widget has no room for an Undo. It's a plain completion (DONE, D33), and like the notification's Complete it leaves open sub-tasks open, because a widget can't ask.
+- Today's `+` makes the task due today unless the text gives a date, as Today's own button does.
+- Widgets roll over at midnight even when BackLog isn't running, by an alarm that doesn't wake the phone.
+
 ## Later phases
 
 **D27. Purging tombstones (task 6.1).** The data model says a tombstone is purged once it's more than 90 days old and every device has synced past it, but the roadmap never schedules this. Task 6.1 owns it:

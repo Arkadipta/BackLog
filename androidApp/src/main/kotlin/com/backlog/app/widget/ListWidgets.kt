@@ -1,0 +1,163 @@
+package com.backlog.app.widget
+
+import android.util.Log
+import com.backlog.LocalData
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/** What [ListWidgets] needs from Android. The tests use a fake. */
+interface WidgetSystem {
+    /** What the list widgets on the home screen show. One not set up yet isn't there. */
+    suspend fun targets(): Set<WidgetTarget>
+
+    /** Draws every list widget again, from the database. */
+    suspend fun redraw()
+
+    /**
+     * Wakes the app, but not the phone, just after local midnight, so a
+     * widget's dates roll over even when BackLog isn't running then. False
+     * cancels it.
+     */
+    fun refreshAtMidnight(on: Boolean)
+}
+
+/**
+ * Keeps the list widgets (spec, Android app › Widgets) showing what the
+ * database has: after an edit in the app, a sync, a reminder's button, or a
+ * new day. One per process, made when the database opens.
+ *
+ * It follows what each placed widget shows and redraws them all when any of
+ * it changes. A widget also follows the database itself while Glance keeps its
+ * session, but that ends soon after it was last drawn, so this is what keeps a
+ * widget current for as long as the process lives. Work that may be the
+ * process's last calls [refresh]. Glance draws in a WorkManager job, which
+ * Android runs even if the process stops first.
+ */
+class ListWidgets(
+    private val data: LocalData,
+    private val system: WidgetSystem,
+    private val scope: CoroutineScope,
+    /** How long a ticked task waits before it's completed, so a second tap can take it back. */
+    private val tickDelay: Duration = TICK_DELAY,
+    /** After a tick is written: what a background write must do before the process may stop, such as re-planning reminders. */
+    private val afterWrite: suspend () -> Unit = {},
+) {
+    /** Ticked task ids, each with the tick it came from, so an old tick can't complete a newer one. */
+    private val ticks = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private val tickCount = AtomicLong()
+
+    /** Tasks ticked in a widget and not yet written. */
+    val ticked: Flow<Set<String>> = ticks.map { it.keys }.distinctUntilChanged()
+
+    /** Null until read once. */
+    private val targets = MutableStateFlow<Set<WidgetTarget>?>(null)
+
+    private val drawing = Mutex()
+
+    /** What the widgets were last drawn from. */
+    private var drawn: List<WidgetData>? = null
+
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    fun start() {
+        scope.launch { targetsChanged() }
+        // One write can move several of the flows a snapshot is made of, one after another.
+        scope.launch { targets.filterNotNull().flatMapLatest(::snapshots).debounce(SETTLE).collect(::draw) }
+    }
+
+    /** A widget was set up, or set to show something else. */
+    suspend fun targetsChanged() {
+        targets.value = system.targets()
+    }
+
+    /** Asks for every widget to be drawn again if what it shows has changed. Main thread. */
+    suspend fun refresh() {
+        val now = system.targets()
+        targets.value = now
+        draw(snapshots(now).first())
+    }
+
+    /**
+     * The widget's checkbox. A tick shows the task done at once, but completes
+     * it only after [tickDelay], so a second tap (an unticking) takes it back
+     * with nothing written and nothing to undo. Like the notification's
+     * Complete, it leaves open sub-tasks open, since a widget can't ask.
+     *
+     * Returns once the tick shows. The wait runs in the app's scope, not the
+     * caller's: Android hands a receiver one broadcast at a time, so a tap's
+     * callback that waited would hold the second tap back until too late.
+     * Glance's session job keeps the process alive meanwhile; if it died
+     * anyway, nothing was written and the task shows open again.
+     *
+     * @return the wait and the write, for tests; null for an unticking.
+     */
+    suspend fun tick(taskId: String, checked: Boolean): Job? {
+        if (!checked) {
+            ticks.update { it - taskId }
+            refresh()
+            return null
+        }
+        val tick = tickCount.incrementAndGet()
+        ticks.update { it + (taskId to tick) }
+        refresh()
+        return scope.launch {
+            delay(tickDelay)
+            if (ticks.value[taskId] != tick) return@launch
+            try {
+                data.tasks.complete(taskId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Deleted on another device since, say. The widget shows it as it is.
+                Log.w(TAG, "Couldn’t complete $taskId from a widget", e)
+            } finally {
+                ticks.update { if (it[taskId] == tick) it - taskId else it }
+            }
+            refresh()
+            afterWrite()
+        }
+    }
+
+    private fun snapshots(targets: Set<WidgetTarget>): Flow<List<WidgetData>> =
+        if (targets.isEmpty()) {
+            flowOf(emptyList())
+        } else {
+            combine(targets.map { data.widgetData(it, ticked) }) { it.toList() }
+        }
+
+    private suspend fun draw(snapshot: List<WidgetData>) = drawing.withLock {
+        if (snapshot == drawn) return@withLock
+        drawn = snapshot
+        system.refreshAtMidnight(snapshot.isNotEmpty())
+        system.redraw()
+    }
+
+    companion object {
+        private const val TAG = "Widgets"
+        val TICK_DELAY = 3.seconds
+
+        /** How long the database must stay still before the widgets are drawn again. */
+        private val SETTLE = 100.milliseconds
+    }
+}

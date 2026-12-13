@@ -100,6 +100,33 @@
                 android:resource="@xml/quick_add_bar_widget" />
         </receiver>
 
+        <!--
+          The list widget (4.7) and the screen that picks what it shows. The
+          launcher opens that screen, so it's exported; it only acts on a widget
+          of ours. Its own task, out of Recents, like the quick-add window.
+        -->
+        <receiver
+            android:name=".widget.ListWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_list_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/list_widget" />
+        </receiver>
+        <activity
+            android:name=".widget.ListWidgetConfigureActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/widget_list_label"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".capture.NewTaskTileService"
             android:exported="true"

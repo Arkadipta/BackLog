@@ -49,7 +49,7 @@ fun BackLogApp(container: AppContainer) {
                 ) {
                     ShowMessages(s.graph)
                     AskToNotify(s.graph)
-                    BackLogNavHost(container.taskToOpen)
+                    BackLogNavHost(container.toOpen)
                 }
             }
         }

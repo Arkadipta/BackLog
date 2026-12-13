@@ -289,4 +289,39 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 - Ticking in the widget updates the app, and the Mac after the next sync.
 - Changes made in the app, or arriving by sync, show in the widget within seconds.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are:** `widget/`.
+  - `ListWidget.kt` has the Glance widget, its receiver, `TickAction` (the checkbox) and `AndroidWidgetSystem`.
+  - `ListWidgets` (`graph.widgets`) keeps the placed widgets current and holds the ticks not yet written. `WidgetSystem` is what it needs from Android; the tests use `FakeWidgetSystem`.
+  - `WidgetContent.kt` has `WidgetTarget` (a list or Today), `widgetData()` (what a widget shows, as a Flow) and `WidgetView` (its text, unit-tested in `WidgetViewTest`).
+  - `WidgetIntents` are the taps into the app, and `ListWidgetConfigureActivity` picks what a widget shows.
+- **What it shows:** the list's open top-level tasks in the list's order, or Today's overdue tasks then today's (D10), each with its list's name. Under each title: the due date (Today gives only a time, and a date only when it's past), `2/5` progress and, on Today, the list. Overdue dates are in the error colour. At most 50 rows, then "N more". The header has the icon, the name, the open count and `+`.
+- **Taps:** the title opens the list (or Today) in the app, a task opens its screen, and `+` opens the quick-add window filing into the list. Today's `+` passes the new `QuickAddActivity.EXTRA_DUE_TODAY`. `AppContainer.taskToOpen` became `toOpen`, a `Route`, so a widget can open any screen.
+- **Ticks** (D40) show at once and are written 3 s later. The wait runs in the app's scope, not in the callback: Android hands a receiver one broadcast at a time, so a callback that waited held the second tap back until after the write (seen in the hosted test: the untick arrived 3.2 s late). Glance's session job keeps the process alive meanwhile. If the process died anyway, nothing was written and the task shows open again.
+- **Keeping current**, three ways:
+  1. While Glance's session runs, the widget's composition follows the database's Flows itself. The session is a WorkManager job that ends soon after the last draw (12 s on the home screen, 45 s in the test host).
+  2. For as long as the process lives, `ListWidgets` follows what every placed widget shows and calls `updateAll` when any of it changes, 100 ms after the database settles. Changes that don't touch a placed widget draw nothing.
+  3. Work that may be the process's last calls `refresh()`: `syncInBackground()`, a reminder button (`AppContainer.handle`) and a tick's write. Glance draws in a WorkManager job, which runs even if the process stops first.
+  
+  At midnight, an RTC alarm (it doesn't wake the phone) reaches `ListWidgetReceiver`, so dates and Today roll over even when BackLog isn't running. A time-zone change comes through `handle(TimeChanged)`.
+- **Setting it up:** the provider names the configuration screen and is `reconfigurable`, so the launcher opens it on placing the widget, and again from the widget's pencil. The choice is kept in Glance state (`ListWidget.TARGET`). The screen is exported, as the launcher needs, and acts only on a widget id of ours. A widget not set up says "Tap to choose a list", and one whose list was deleted says so and opens the screen.
+- **Sizes:** 2x2 at the smallest (110 dp), 3x3 when placed, and no maximum. Cells differ between launchers, so a dp cap meant as 4x5 on one launcher stops short of it on another; a phone's grid caps the width at 4 anyway.
+- **Glance pitfalls:**
+  - A checkbox's colours can't come from the wallpaper theme: Glance throws, and the widget shows "Can't show content". A tick has the list's colour, and an empty box has fixed greys.
+  - A preview layout can't contain a plain `View`; the picker shows "Can't load widget".
+  - Colours otherwise come from the wallpaper (Glance's dynamic theme), as the quick-add widgets' do, whatever the app's Wallpaper colours setting says.
+- **Testing:** `ListWidgetHostTest` binds a real widget in an `AppWidgetHost` in the test process (after `appwidget grantbind`) and reads the views Glance draws. It uses the process's own container, and so the app's database on the emulator, with a list of its own that it deletes. `ListWidgetTest` checks `ListWidgets` against `FakeWidgetSystem`.
+- **Pairing the emulator's installed app** for a manual check makes `SyncTest.theBackgroundWorkWaitsForTheNetworkAndEndsWithThePairing` fail until the app is uninstalled, because it expects an unpaired install. A full test run uninstalls the app afterwards.
+- **Evidence, 13 Dec 2026.**
+  - `:androidApp:connectedDebugAndroidTest`: 102 pass on each of API 31 and API 36 (89 before). New: `ListWidgetTest` (8), `ListWidgetHostTest` (4) and `SyncTest.aBackgroundSyncRedrawsTheListWidgetsBeforeItReturns`. `:androidApp:testDebugUnitTest`: 54 pass (48 before); `WidgetViewTest` is the new 6. `lintDebug`: 0 errors, and 1 warning for the missing icon. No shared code changed.
+  - To check that the tests can fail, I broke the code four ways. Without the refreshes in `syncInBackground()` and `handle`, the two tests for them failed. Writing a tick at once failed four tests. Without the follower, six of `ListWidgetTest` failed but the hosted tests passed, because the session followed the database itself. `aChangeLongAfterTheLastDrawStillShows` now waits for the session to end, and fails then.
+  - **On the API 36 emulator,** with the Pixel launcher, a local `wrangler dev`, and `synctest device` as the Mac:
+    - placed from the picker (its preview shows), the configuration screen opened, and Inbox showed the three tasks the Mac had synced;
+    - **a tick** showed within 0.7 s and was written 3 s later. The background sync it caused ran 0.3 s after that, sent the completion and brought a task the Mac had added, which the widget showed. The Mac had the task done after its next sync;
+    - **a task the Mac added** reached the widget within 0.5 s of the background sync that brought it (screenshots every 0.6 s);
+    - **the app:** a task completed there was gone from the widget by the time Home showed. `+` opened the window with "Goes to Inbox", and the saved task was in the widget 2 s after Enter;
+    - the title opened the Inbox in the app, and a task opened its screen;
+    - the pencil reopened the screen with Inbox marked "Shown now", and switched the widget to Today. Today's `+` made tasks due today, and a timed one read "5:00 PM · Inbox";
+    - unticking a second after a tick left the task open;
+    - dark mode, and sizes 2x2, 3x3 and 4x3. Not 4x4 or 4x5: the launcher's first page keeps a date row and had app icons, and there was no empty page.
+  - **Not yet tried on your phone:** One UI's launcher and its sizes, and the round trip with the Mac through the deployed Worker.

@@ -121,8 +121,11 @@ class QuickAddActivity : ComponentActivity() {
         private const val TAG = "QuickAdd"
         private const val LISTENING = "listening"
 
-        /** Files the task in this list unless the text names another (for 4.7's widget). */
+        /** Files the task in this list unless the text names another: a list widget's `+`. */
         const val EXTRA_LIST_ID = "com.backlog.app.extra.LIST_ID"
+
+        /** Due today unless the text gives a date: the Today widget's `+`. */
+        const val EXTRA_DUE_TODAY = "com.backlog.app.extra.DUE_TODAY"
 
         /** Starts speech input as the window opens: the bar widget's mic. */
         const val EXTRA_VOICE = "com.backlog.app.extra.VOICE"
@@ -130,10 +133,11 @@ class QuickAddActivity : ComponentActivity() {
         /** The shortcut's and the tile's action. Any start without a share opens an empty window. */
         const val ACTION_NEW_TASK = "com.backlog.app.action.NEW_TASK"
 
-        fun intent(context: Context, listId: String? = null, voice: Boolean = false): Intent =
+        fun intent(context: Context, listId: String? = null, voice: Boolean = false, dueToday: Boolean = false): Intent =
             Intent(context, QuickAddActivity::class.java)
                 .setAction(ACTION_NEW_TASK)
                 .apply { if (listId != null) putExtra(EXTRA_LIST_ID, listId) }
+                .apply { if (dueToday) putExtra(EXTRA_DUE_TODAY, true) }
                 .apply { if (voice) putExtra(EXTRA_VOICE, true) }
     }
 }
@@ -156,7 +160,10 @@ internal data class CaptureRequest(
                 null
             }
             return CaptureRequest(
-                defaults = QuickAddDefaults(listId = intent.getStringExtra(QuickAddActivity.EXTRA_LIST_ID)),
+                defaults = QuickAddDefaults(
+                    listId = intent.getStringExtra(QuickAddActivity.EXTRA_LIST_ID),
+                    dueToday = intent.getBooleanExtra(QuickAddActivity.EXTRA_DUE_TODAY, false),
+                ),
                 voice = intent.getBooleanExtra(QuickAddActivity.EXTRA_VOICE, false),
                 shared = shared,
             )
