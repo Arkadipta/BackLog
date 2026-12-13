@@ -1,15 +1,10 @@
 package com.backlog.app.ui.detail
 
-import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,81 +12,89 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyItemScope
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.backlog.app.R
 import com.backlog.app.ui.Route
 import com.backlog.app.ui.TaskRoute
-import com.backlog.app.ui.common.AddField
+import com.backlog.app.ui.common.BUTTON_SPACE
 import com.backlog.app.ui.common.BackLogScaffold
 import com.backlog.app.ui.common.InlineField
 import com.backlog.app.ui.common.LocalGraph
-import com.backlog.app.ui.common.ReorderState
+import com.backlog.app.ui.common.LocalSnackbars
+import com.backlog.app.ui.common.PreviewSurface
+import com.backlog.app.ui.common.SegmentPosition
 import com.backlog.app.ui.common.SymbolIcon
-import com.backlog.app.ui.common.dragHandle
 import com.backlog.app.ui.common.graphViewModel
 import com.backlog.app.ui.common.inOrder
 import com.backlog.app.ui.common.rememberCanNotify
 import com.backlog.app.ui.common.rememberReorderState
-import com.backlog.app.ui.common.reorderable
-import com.backlog.app.ui.quickadd.title
 import com.backlog.app.ui.tasks.DateFormats
-import com.backlog.app.ui.tasks.TaskActionsViewModel
+import com.backlog.app.ui.tasks.PreviewTasks
 import com.backlog.app.ui.tasks.StatusCheckbox
-import com.backlog.app.ui.tasks.plainCategory
+import com.backlog.app.ui.tasks.TaskActionsViewModel
 import com.backlog.app.ui.tasks.TaskPrompts
+import com.backlog.app.ui.tasks.TaskRowActions
 import com.backlog.app.ui.tasks.rememberDateFormats
+import com.backlog.app.ui.theme.BackLogShapes
+import com.backlog.app.ui.theme.Tone
 import com.backlog.app.ui.theme.color
-import com.backlog.app.ui.theme.contextColor
 import com.backlog.app.ui.theme.drawable
 import com.backlog.app.ui.theme.listIcon
-import com.backlog.app.ui.theme.tabular
-import com.backlog.app.ui.theme.tint
+import com.backlog.model.Checklist
+import com.backlog.model.ContextItem
 import com.backlog.model.ListColor
+import com.backlog.model.Priority
+import com.backlog.model.Reminder
 import com.backlog.model.RepeatFrom
+import com.backlog.model.StatusCategory
 import com.backlog.model.TaskDetail
+import com.backlog.model.TaskField
 import com.backlog.model.TaskItem
+import com.backlog.model.TaskList
+import com.backlog.model.TaskStatus
+import com.backlog.recur.RepeatRule
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atTime
+import kotlinx.datetime.toInstant
 
 /**
- * A task's every field (spec, Android app › Screens › Task detail), or a
- * sub-task's title and its parent. It closes if the task is deleted, here or
- * on another device.
+ * A task's every field (spec, Android app › Screens › Task detail), in the
+ * redesign's layout (D41), or a sub-task's title and its parent. It closes if
+ * the task is deleted, here or on another device.
  */
 @Composable
 fun TaskDetailScreen(taskId: String, open: (Route) -> Unit, onBack: () -> Unit) {
@@ -103,39 +106,123 @@ fun TaskDetailScreen(taskId: String, open: (Route) -> Unit, onBack: () -> Unit) 
     LaunchedEffect(deleted) { if (deleted) onBack() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.saveNotes() }
     val formats = rememberDateFormats()
+    TaskDetailPage(
+        detail = detail,
+        today = state?.context?.today,
+        nowMillis = LocalGraph.current.data.nowMillis(),
+        canNotify = rememberCanNotify(),
+        formats = formats,
+        edits = model,
+        actions = actions,
+        openTask = { open(TaskRoute(it)) },
+        onBack = onBack,
+    )
+    TaskPrompts(actions, state?.context, formats)
+    if (detail != null) state?.let { DetailPrompts(detail, it.context.today, formats, model) }
+}
 
+/**
+ * The screen without its view models, so previews can show it: the top bar
+ * with the status split button and More, the content, and Mark done.
+ * Nothing shows under the bar until [detail] and [today] are read.
+ */
+@Composable
+internal fun TaskDetailPage(
+    detail: TaskDetail?,
+    today: LocalDate?,
+    nowMillis: Long,
+    canNotify: Boolean,
+    formats: DateFormats,
+    edits: TaskDetailEdits,
+    actions: TaskRowActions,
+    openTask: (String) -> Unit,
+    onBack: () -> Unit,
+) {
     BackLogScaffold(
         title = {},
         onBack = onBack,
         actions = {
             if (detail != null) {
-                IconButton(onClick = { actions.delete(detail.task) }) { SymbolIcon(R.drawable.ic_delete, "Delete task") }
+                // A list that uses only TODO and DONE shows no status UI, and a sub-task has none (D33).
+                if (detail.usesStatuses) {
+                    StatusSplitButton(detail.status, detail.statuses, onPick = { actions.setStatus(detail.summary, it) })
+                }
+                MoreMenu(detail, actions)
             }
         },
+        button = { if (detail != null) MarkDoneButton(detail, actions) },
     ) { padding ->
-        val context = state?.context
-        if (detail != null && context != null) {
-            DetailContent(detail, context.today, formats, model, actions, open, padding)
+        if (detail != null && today != null) {
+            DetailContent(detail, today, nowMillis, canNotify, formats, edits, actions, openTask, padding)
         }
     }
-    TaskPrompts(actions, state?.context, formats)
-    if (detail != null) state?.let { DetailPrompts(detail, it.context.today, formats, model) }
+}
+
+/** A list with statuses besides TODO and DONE, for a top-level task. A sub-task's [TaskDetail.statuses] is empty. */
+private val TaskDetail.usesStatuses: Boolean get() = statuses.any { !it.isBuiltIn }
+
+@Composable
+private fun MoreMenu(detail: TaskDetail, actions: TaskRowActions) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { SymbolIcon(R.drawable.ic_more_vert, "More") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (!detail.task.isSubtask) {
+                DropdownMenuItem(
+                    text = { Text("Move to list") },
+                    leadingIcon = { SymbolIcon(R.drawable.ic_drive_file_move, label = null) },
+                    onClick = {
+                        open = false
+                        actions.askList(detail.task)
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("Delete") },
+                leadingIcon = { SymbolIcon(R.drawable.ic_delete, label = null) },
+                onClick = {
+                    open = false
+                    actions.delete(detail.task)
+                },
+            )
+        }
+    }
+}
+
+/** Mark done, 64 dp on `primary` (D41). A closed task's reopens it instead, as unticking does. */
+@Composable
+private fun MarkDoneButton(detail: TaskDetail, actions: TaskRowActions) {
+    val closed = detail.task.isCompleted
+    val colors = MaterialTheme.colorScheme
+    val label = if (closed) "Reopen" else "Mark done"
+    ExtendedFloatingActionButton(
+        onClick = { actions.toggle(detail.summary) },
+        shape = BackLogShapes.ExtendedFab,
+        containerColor = if (closed) colors.secondaryContainer else colors.primary,
+        contentColor = if (closed) colors.onSecondaryContainer else colors.onPrimary,
+        icon = { SymbolIcon(if (closed) R.drawable.ic_undo else R.drawable.ic_check, label = null) },
+        text = { Text(label, style = MaterialTheme.typography.titleMedium, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
+        // Material's button hides its text from TalkBack, so it's named here.
+        modifier = Modifier.heightIn(min = 64.dp).semantics { contentDescription = label },
+    )
 }
 
 @Composable
 private fun DetailContent(
     detail: TaskDetail,
     today: LocalDate,
+    nowMillis: Long,
+    canNotify: Boolean,
     formats: DateFormats,
-    model: TaskDetailViewModel,
-    actions: TaskActionsViewModel,
-    open: (Route) -> Unit,
+    edits: TaskDetailEdits,
+    actions: TaskRowActions,
+    openTask: (String) -> Unit,
     padding: PaddingValues,
 ) {
     val task = detail.task
     val column = rememberLazyListState()
     val subtasks = detail.checklist.items
-    val reorder = rememberReorderState(column, remember(subtasks) { subtasks.map { it.id } }) { id, order -> model.moveSubtask(id, order) }
+    val reorder = rememberReorderState(column, remember(subtasks) { subtasks.map { it.id } }) { id, order -> edits.moveSubtask(id, order) }
     // Opens on the notes as they read, or on an empty field to write them in.
     var previews by rememberSaveable { mutableStateOf(!task.notesMd.isNullOrBlank()) }
     val direction = LocalLayoutDirection.current
@@ -145,302 +232,197 @@ private fun DetailContent(
             start = padding.calculateStartPadding(direction),
             end = padding.calculateEndPadding(direction),
             top = padding.calculateTopPadding(),
-            bottom = padding.calculateBottomPadding() + 24.dp,
+            // Room to scroll the notes above Mark done.
+            bottom = padding.calculateBottomPadding() + BUTTON_SPACE,
         ),
         // Above the keyboard, so the line being typed stays in view.
         modifier = Modifier.fillMaxSize().imePadding(),
     ) {
-        item("title") { TitleRow(detail, model, actions) }
-        val parent = detail.parent
-        if (parent != null) {
-            item("parent") {
-                DetailRow(R.drawable.ic_checklist, "Sub-task of", parent.title) { open(TaskRoute(parent.id)) }
-            }
-        }
+        item("title") { TitleBlock(detail, edits, actions, openTask) }
         if (task.isSubtask) return@LazyColumn
-        item("list") {
-            DetailRow(
-                detail.list?.listIcon?.drawable ?: R.drawable.ic_checklist,
-                "List",
-                detail.list?.name.orEmpty(),
-                iconTint = detail.list?.color?.color,
-            ) { actions.askList(task) }
+        item("tiles") {
+            PropertyTiles(
+                task, today, nowMillis, formats, edits,
+                warning = reminderWarning(task, nowMillis, formats, canNotify),
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 24.dp),
+            )
         }
-        // A list that uses only TODO and DONE shows no status UI (D33).
-        if (detail.statuses.any { !it.isBuiltIn }) {
-            item("status") {
-                DetailRow(detail.status.category.drawable, "Status", detail.status.name, iconTint = detail.status.category.tint) {
-                    actions.askStatus(detail.summary)
-                }
-            }
+        item("tags") { TagsCard(detail.contexts, detail.fields, edits, Modifier.padding(top = 8.dp)) }
+        item("subtasks") { SubtasksHeader(detail.checklist, Modifier.animateItem().padding(top = 8.dp).cardSlice(CardSlice.TOP)) }
+        val shown = subtasks.inOrder(reorder.order) { it.id }
+        // The add line ends the group.
+        val rows = shown.size + 1
+        itemsIndexed(shown, key = { _, item -> item.id }, contentType = { _, _ -> "subtask" }) { index, item ->
+            SubtaskRow(item, detail.list?.color, SegmentPosition.of(index, rows), reorder, edits)
         }
-        item("priority") {
-            DetailRow(R.drawable.ic_priority_high, "Priority", task.priority.title) { model.prompt = DetailPrompt.PickPriority }
-        }
-        schedule(task, today, formats, model)
-        item("contexts") { Contexts(detail, model) }
-        item("fields") { Section("Fields") }
-        items(detail.fields, key = { "field:${it.key.lowercase()}" }) { field ->
-            DetailRow(R.drawable.ic_sell, field.key, field.value, Modifier.animateItem()) { model.prompt = DetailPrompt.EditField(field) }
-        }
-        item("add-field") {
-            AddRow("Add a field", Modifier.animateItem()) { model.prompt = DetailPrompt.EditField(null) }
-        }
-        item("subtasks") {
-            Section("Sub-tasks") {
-                detail.checklist.progress?.let {
-                    Text(
-                        "${it.done}/${it.total}",
-                        style = MaterialTheme.typography.labelLarge.tabular(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.semantics { contentDescription = "${it.done} of ${it.total} sub-tasks done" },
-                    )
-                }
-            }
-        }
-        items(subtasks.inOrder(reorder.order) { it.id }, key = { it.id }, contentType = { "subtask" }) { item ->
-            SubtaskRow(item, detail.list?.color, reorder, model)
-        }
-        item("add-subtask") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.animateItem().fillMaxWidth().heightIn(min = 48.dp).padding(start = 4.dp, end = 16.dp),
-            ) {
-                SymbolIcon(R.drawable.ic_add, label = null, Modifier.padding(12.dp), MaterialTheme.colorScheme.onSurfaceVariant)
-                AddField(
-                    model.newSubtask,
-                    "Add a sub-task",
-                    MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                    Modifier.weight(1f).padding(start = 4.dp, top = 12.dp, bottom = 12.dp),
-                    onAdd = model::addSubtask,
-                )
-            }
-        }
-        item("notes-header") {
-            Section("Notes", Modifier.animateItem()) {
-                NotesModeToggle(previews) {
-                    if (it) model.saveNotes()
-                    previews = it
-                }
-            }
-        }
+        item("add-subtask") { AddSubtaskRow(SegmentPosition.of(rows - 1, rows), edits, Modifier.animateItem()) }
         item("notes") {
-            val place = Modifier.animateItem().padding(horizontal = 16.dp, vertical = 8.dp)
-            if (previews) NotesPreview(model.notes, place) else NotesField(model.notes, model::editNotes, model::saveNotes, place)
+            Column(Modifier.animateItem().padding(top = 8.dp).cardSlice(CardSlice.WHOLE)) {
+                CardHeader("Notes") {
+                    NotesModeToggle(previews) {
+                        if (it) edits.saveNotes()
+                        previews = it
+                    }
+                }
+                val place = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp)
+                if (previews) NotesPreview(edits.notes, place) else NotesField(edits.notes, edits::editNotes, edits::saveNotes, place)
+            }
         }
     }
 }
 
-/** Due date and time, reminder and repeat. */
-private fun LazyListScope.schedule(task: TaskItem, today: LocalDate, formats: DateFormats, model: TaskDetailViewModel) {
-    val date = task.dueDate
-    val time = task.dueTime
-    item("due") {
-        DetailRow(
-            R.drawable.ic_calendar_month,
-            "Due date",
-            date?.let { formats.due(it, null, today) } ?: "None",
-            clear = if (date == null) null else ({ model.setDue(null, null) }),
-            valueTint = if (date != null && date < today && !task.isCompleted) MaterialTheme.colorScheme.error else null,
-        ) { model.prompt = DetailPrompt.PickDueDate }
-    }
-    if (date != null) {
-        item("time") {
-            DetailRow(
-                R.drawable.ic_schedule,
-                "Time",
-                time?.let(formats::time) ?: "All day",
-                Modifier.animateItem(),
-                clear = if (time == null) null else ({ model.setDue(date, null) }),
-            ) { model.prompt = DetailPrompt.PickDueTime }
-        }
-    }
-    item("reminder") {
-        val zone = TimeZone.currentSystemDefault()
-        val graph = LocalGraph.current
-        DetailRow(
-            R.drawable.ic_notifications,
-            "Reminder",
-            task.reminder?.let { reminderValue(it, today, zone, formats) } ?: "None",
-            Modifier.animateItem(),
-            note = reminderNote(task, graph.data.nowMillis(), zone, formats, rememberCanNotify()),
-            clear = if (task.reminder == null) null else ({ model.pickReminder(ReminderChoice.None) }),
-        ) { model.prompt = DetailPrompt.PickReminder }
-    }
-    item("repeat") {
-        val rule = remember(task.rrule) { task.repeatRule }
-        DetailRow(
-            R.drawable.ic_repeat,
-            "Repeat",
-            rule?.describe() ?: "Never",
-            Modifier.animateItem(),
-            note = if (rule != null && task.repeatFrom == RepeatFrom.COMPLETION) "Counts from the day it’s done." else null,
-            clear = if (rule == null) null else ({ model.setRepeat(task, null, RepeatFrom.DUE, today) }),
-        ) { model.prompt = DetailPrompt.PickRepeat }
-    }
-}
-
+/** The 44 dp checkbox and the 32 sp title, edited in place, over the list's chip, or a sub-task's parent's. */
 @Composable
-private fun TitleRow(detail: TaskDetail, model: TaskDetailViewModel, actions: TaskActionsViewModel) {
+private fun TitleBlock(detail: TaskDetail, edits: TaskDetailEdits, actions: TaskRowActions, openTask: (String) -> Unit) {
     val task = detail.task
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, bottom = 8.dp)) {
-        StatusCheckbox(task, detail.status.category, detail.list?.color, onToggle = { actions.toggle(detail.summary) })
-        InlineField(
-            task.title,
-            "Title",
-            MaterialTheme.typography.titleLarge.copy(
-                color = if (task.isCompleted) colors.onSurfaceVariant else colors.onSurface,
-                textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
-            ),
-            Modifier.weight(1f).padding(start = 4.dp, top = 10.dp, bottom = 10.dp),
-        ) { model.rename(task.id, it) }
-    }
-}
-
-/** A field: its name, its value, and a button that clears it. A tap changes it. */
-@Composable
-private fun DetailRow(
-    @DrawableRes icon: Int,
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    iconTint: Color? = null,
-    valueTint: Color? = null,
-    note: String? = null,
-    clear: (() -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier
-                .weight(1f)
-                .clickable(onClickLabel = "Change", role = Role.Button, onClick = onClick)
-                .heightIn(min = 56.dp)
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-        ) {
-            SymbolIcon(icon, label = null, tint = iconTint ?: colors.onSurfaceVariant)
-            Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(value, style = MaterialTheme.typography.bodyLarge.tabular(), color = valueTint ?: colors.onSurface)
-                if (note != null) {
-                    Text(note, style = MaterialTheme.typography.bodySmall.tabular(), color = colors.onSurfaceVariant)
-                }
-            }
-        }
-        if (clear != null) {
-            IconButton(onClick = clear, modifier = Modifier.padding(end = 4.dp)) {
-                SymbolIcon(R.drawable.ic_close, "Clear ${label.lowercase()}", Modifier.size(20.dp), colors.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-@Composable
-private fun AddRow(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 16.dp),
-    ) {
-        SymbolIcon(R.drawable.ic_add, label = null, tint = color)
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = color)
-    }
-}
-
-@Composable
-private fun Section(title: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
-    ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.semantics { heading() },
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 20.dp, top = 12.dp)) {
+        StatusCheckbox(
+            task,
+            detail.status.category,
+            detail.list?.color,
+            onToggle = { actions.toggle(detail.summary) },
+            onLongPress = if (detail.usesStatuses) ({ actions.askStatus(detail.summary) }) else null,
+            size = 44.dp,
         )
-        Spacer(Modifier.weight(1f))
-        trailing()
-    }
-}
-
-/** A tap on a context takes it off; suggestions come from the existing ones (D31). */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Contexts(detail: TaskDetail, model: TaskDetailViewModel) {
-    Column {
-        Section("Contexts")
-        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (context in detail.contexts) {
-                InputChip(
-                    selected = false,
-                    onClick = { model.removeContext(context.id) },
-                    label = { Text("@${context.name}", color = contextColor, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    trailingIcon = { SymbolIcon(R.drawable.ic_close, "Remove", Modifier.size(18.dp)) },
-                )
-            }
-            AssistChip(
-                onClick = { model.prompt = DetailPrompt.AddContext },
-                label = { Text("Add a context") },
-                leadingIcon = { SymbolIcon(R.drawable.ic_add, label = null, Modifier.size(18.dp)) },
-            )
-        }
-    }
-}
-
-/** Ticked, renamed in place and dragged by its handle. The delete button shows while it's being edited. */
-@Composable
-private fun LazyItemScope.SubtaskRow(item: TaskItem, color: ListColor?, reorder: ReorderState, model: TaskDetailViewModel) {
-    var editing by remember { mutableStateOf(false) }
-    val colors = MaterialTheme.colorScheme
-    val lift by animateDpAsState(if (reorder.draggedKey == item.id) 6.dp else 0.dp, label = "lift")
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        shadowElevation = lift,
-        color = if (lift > 0.dp) colors.surfaceContainerHigh else Color.Transparent,
-        modifier = Modifier.reorderable(this, reorder, item.id).padding(horizontal = 4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusCheckbox(item, item.plainCategory, color, onToggle = { model.toggleSubtask(item) })
+        Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             InlineField(
-                item.title,
-                "Sub-task",
-                MaterialTheme.typography.bodyLarge.copy(
-                    color = if (item.isCompleted) colors.onSurfaceVariant else colors.onSurface,
-                    textDecoration = if (item.isCompleted) TextDecoration.LineThrough else null,
+                task.title,
+                "Title",
+                MaterialTheme.typography.headlineLarge.copy(
+                    color = if (task.isCompleted) colors.onSurfaceVariant else colors.onSurface,
+                    textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
                 ),
-                Modifier
-                    .weight(1f)
-                    .padding(start = 4.dp, top = 12.dp, bottom = 12.dp)
-                    .semantics {
-                        customActions = listOf(
-                            CustomAccessibilityAction("Move up") { model.moveSubtask(item.id, -1); true },
-                            CustomAccessibilityAction("Move down") { model.moveSubtask(item.id, 1); true },
-                            CustomAccessibilityAction("Delete") { model.deleteSubtask(item); true },
-                        )
-                    },
-                onFocus = { editing = it },
-            ) { model.rename(item.id, it) }
-            if (editing) {
-                IconButton(onClick = { model.deleteSubtask(item) }) {
-                    SymbolIcon(R.drawable.ic_close, "Delete “${item.title}”", Modifier.size(20.dp), colors.onSurfaceVariant)
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+            ) { edits.rename(task.id, it) }
+            val parent = detail.parent
+            val list = detail.list
+            when {
+                parent != null -> TitleChip(R.drawable.ic_checklist, parent.title, "Open", prefix = "Sub-task of") { openTask(parent.id) }
+                list != null -> TitleChip(list.listIcon.drawable, list.name, "Move to another list", iconTint = list.color.color) {
+                    actions.askList(task)
                 }
             }
-            SymbolIcon(
-                R.drawable.ic_drag_handle,
-                label = "Drag “${item.title}”",
-                Modifier.dragHandle(reorder, item.id).padding(12.dp),
-                colors.onSurfaceVariant,
-            )
         }
     }
 }
+
+// Previews -------------------------------------------------------------------------------------
+
+/** [TaskDetailEdits] in memory: the previews' notes and prompts, saving nothing. */
+private class PreviewEdits(override val notes: String = "") : TaskDetailEdits {
+    override var prompt: DetailPrompt? = null
+    override val newSubtask = TextFieldState()
+    override fun rename(id: String, title: String) = Unit
+    override fun setPriority(priority: Priority) = Unit
+    override fun setDue(date: LocalDate?, time: LocalTime?) = Unit
+    override fun pickReminder(choice: ReminderChoice) = Unit
+    override fun setRepeat(task: TaskItem, rule: RepeatRule?, from: RepeatFrom, today: LocalDate) = Unit
+    override fun removeContext(id: String) = Unit
+    override fun addSubtask() = Unit
+    override fun toggleSubtask(item: TaskItem) = Unit
+    override fun deleteSubtask(item: TaskItem) = Unit
+    override fun moveSubtask(id: String, order: List<String>) = Unit
+    override fun moveSubtask(id: String, by: Int) = Unit
+    override fun editNotes(text: String) = Unit
+    override fun saveNotes() = Unit
+}
+
+/** The previews' fake task details, on [PreviewTasks.today] at 10:00. */
+internal object PreviewDetails {
+    private val zone = TimeZone.currentSystemDefault()
+    private val today = PreviewTasks.today
+    val nowMillis: Long = today.atTime(10, 0).toInstant(zone).toEpochMilliseconds()
+    private val inbox = TaskList("inbox", "Inbox", ListColor.SKY, "tray", "a", isInbox = true)
+    private val todo = TaskStatus(TaskStatus.TODO_ID, "TODO", StatusCategory.OPEN, "a")
+    private val ongoing = TaskStatus("ongoing", "ONGOING", StatusCategory.ACTIVE, "c")
+    private val waiting = TaskStatus("waiting", "WAITING", StatusCategory.STALLED, "d")
+    private val done = TaskStatus(TaskStatus.DONE_ID, "DONE", StatusCategory.DONE, "y")
+    private val cancelled = TaskStatus("cancelled", "CANCELLED", StatusCategory.CANCELLED, "z")
+    private val statuses = listOf(todo, ongoing, waiting, done, cancelled)
+
+    private fun sub(title: String, completed: Boolean = false) =
+        PreviewTasks.task(title, completed = completed).copy(id = "sub:$title", parentId = "plan")
+
+    /** Every property set: due tomorrow at 15:00, a reminder an hour before, high priority, a weekly repeat, contexts, fields, sub-tasks and notes. */
+    val everything = TaskDetail(
+        task = PreviewTasks.task("Plan the Goa trip", due = LocalDate(2026, 12, 14), time = LocalTime(15, 0), rrule = "FREQ=WEEKLY", priority = Priority.HIGH)
+            .copy(
+                id = "plan",
+                notesMd = "Two weeks in **January**. See [the list](https://example.com).",
+                reminder = Reminder.BeforeDue(60, LocalDate(2026, 12, 14).atTime(14, 0).toInstant(zone).toEpochMilliseconds(), null),
+            ),
+        list = inbox,
+        parent = null,
+        checklist = Checklist(listOf(sub("Book flights", completed = true), sub("Hotel"), sub("Visa"))),
+        contexts = listOf(ContextItem("home", "home"), ContextItem("errands", "errands")),
+        fields = listOf(TaskField("ref", "GOA-42"), TaskField("budget", "900")),
+        status = ongoing,
+        statuses = statuses,
+    )
+
+    /** Nothing set, in a list with statuses. */
+    val nothing = TaskDetail(
+        task = PreviewTasks.task("Hello Test Task.").copy(id = "hello"),
+        list = inbox,
+        parent = null,
+        checklist = Checklist(emptyList()),
+        status = todo,
+        statuses = statuses,
+    )
+
+    /** A sub-task: its title and its parent, nothing else. */
+    val subtask = TaskDetail(
+        task = sub("Hotel"),
+        list = inbox,
+        parent = everything.task,
+        checklist = Checklist(emptyList()),
+        status = todo,
+        statuses = emptyList(),
+    )
+}
+
+@Composable
+private fun DetailPreview(detail: TaskDetail, tone: Tone = Tone.DARK, fontScale: Float = 1f) = PreviewSurface(tone) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalSnackbars provides remember { SnackbarHostState() },
+        LocalDensity provides Density(density.density, fontScale),
+    ) {
+        TaskDetailPage(
+            detail = detail,
+            today = PreviewTasks.today,
+            nowMillis = PreviewDetails.nowMillis,
+            canNotify = true,
+            formats = rememberDateFormats(),
+            edits = remember(detail) { PreviewEdits(detail.task.notesMd.orEmpty()) },
+            actions = PreviewTasks.actions,
+            openTask = {},
+            onBack = {},
+        )
+    }
+}
+
+@Preview(name = "Task details, every property set", widthDp = 390, heightDp = 1200)
+@Composable
+internal fun TaskDetailsEverything() = DetailPreview(PreviewDetails.everything)
+
+@Preview(name = "Task details, nothing set", widthDp = 390, heightDp = 1000)
+@Composable
+internal fun TaskDetailsNothing() = DetailPreview(PreviewDetails.nothing)
+
+@Preview(name = "Task details, nothing set, light", widthDp = 390, heightDp = 1000)
+@Composable
+internal fun TaskDetailsNothingLight() = DetailPreview(PreviewDetails.nothing, Tone.LIGHT)
+
+@Preview(name = "Task details, every property set, black", widthDp = 390, heightDp = 1200)
+@Composable
+internal fun TaskDetailsEverythingBlack() = DetailPreview(PreviewDetails.everything, Tone.BLACK)
+
+@Preview(name = "Task details, sub-task", widthDp = 390, heightDp = 400)
+@Composable
+internal fun TaskDetailsSubtask() = DetailPreview(PreviewDetails.subtask)
+
+@Preview(name = "Task details, every property set, 1.3× text", widthDp = 390, heightDp = 1500)
+@Composable
+internal fun TaskDetailsLargeText() = DetailPreview(PreviewDetails.everything, fontScale = 1.3f)

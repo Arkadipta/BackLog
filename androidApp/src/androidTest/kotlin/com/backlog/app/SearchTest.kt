@@ -59,7 +59,7 @@ class SearchTest : AppHarness() {
         openSearch()
         field.performTextInput("flights")
         shown("Book flights").performClick()
-        eventually { describes("Delete task") }
+        eventually { describes("More") }
         // A sub-task's parent is one tap away, and Back retraces the way.
         shown("Plan trip").performClick()
         shown("Priority").assertIsDisplayed()

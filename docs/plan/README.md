@@ -129,7 +129,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.3 | Motion and polish: Mac | 5.1 | todo |
 | 5.4 | Motion and polish: Android | 5.2, 5.6, 5.8, 5.9 | todo |
 | 5.5 | Android redesign A: theme and shared components | 5.2 | done |
-| 5.6 | Android redesign B: task details | 5.5 | todo |
+| 5.6 | Android redesign B: task details | 5.5 | done |
 | 5.7 | Android redesign C: task list | 5.5 | todo |
 | 5.8 | Android redesign D: filter sheet | 5.7 | todo |
 | 5.9 | Android redesign E: Home | 5.5 | todo |

@@ -46,7 +46,8 @@ sealed interface DetailPrompt {
 
     data object PickDueDate : DetailPrompt
 
-    data object PickDueTime : DetailPrompt
+    /** The due time on [date], which the date picker has just picked or the task has. */
+    data class PickDueTime(val date: LocalDate) : DetailPrompt
 
     data object PickReminder : DetailPrompt
 
@@ -64,6 +65,35 @@ sealed interface DetailPrompt {
     data class EditField(val field: TaskField?) : DetailPrompt
 }
 
+/**
+ * What the details screen changes and keeps, apart from what it shares with
+ * the task rows ([com.backlog.app.ui.tasks.TaskRowActions]).
+ * [TaskDetailViewModel] does it; previews keep it in memory and save nothing.
+ */
+interface TaskDetailEdits {
+    var prompt: DetailPrompt?
+
+    /** The notes as typed. */
+    val notes: String
+
+    /** The new sub-task's line. */
+    val newSubtask: TextFieldState
+
+    fun rename(id: String, title: String)
+    fun setPriority(priority: Priority)
+    fun setDue(date: LocalDate?, time: LocalTime?)
+    fun pickReminder(choice: ReminderChoice)
+    fun setRepeat(task: TaskItem, rule: RepeatRule?, from: RepeatFrom, today: LocalDate)
+    fun removeContext(id: String)
+    fun addSubtask()
+    fun toggleSubtask(item: TaskItem)
+    fun deleteSubtask(item: TaskItem)
+    fun moveSubtask(id: String, order: List<String>)
+    fun moveSubtask(id: String, by: Int)
+    fun editNotes(text: String)
+    fun saveNotes()
+}
+
 /** The detail as a row shows it, which is what the shared task actions take. */
 internal val TaskDetail.summary: TaskSummary
     get() = TaskSummary(task, checklist.progress, contexts, fields, status)
@@ -73,7 +103,7 @@ internal val TaskDetail.summary: TaskSummary
  * change is saved as it's made. Typed notes are saved when typing pauses, and
  * on leaving the field, the screen or the app.
  */
-class TaskDetailViewModel(private val graph: AppGraph, private val taskId: String) : ViewModel() {
+class TaskDetailViewModel(private val graph: AppGraph, private val taskId: String) : ViewModel(), TaskDetailEdits {
     private val tasks = graph.data.tasks
 
     /** A sub-task order shown before the database confirms it, or put back when saving it failed (as in a list). */
@@ -90,12 +120,12 @@ class TaskDetailViewModel(private val graph: AppGraph, private val taskId: Strin
     val contextNames: StateFlow<List<String>> =
         graph.data.contexts.names().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    var prompt by mutableStateOf<DetailPrompt?>(null)
+    override var prompt by mutableStateOf<DetailPrompt?>(null)
 
     /** The new sub-task's line. Text left in it is added on leaving the screen. */
-    val newSubtask = TextFieldState()
+    override val newSubtask = TextFieldState()
 
-    var notes by mutableStateOf("")
+    override var notes by mutableStateOf("")
         private set
 
     /** The stored notes as last read or written. [notes] differs from it while there's typing to save. */
@@ -127,22 +157,22 @@ class TaskDetailViewModel(private val graph: AppGraph, private val taskId: Strin
 
     // Single fields ---------------------------------------------------------------
 
-    fun rename(id: String, title: String) = write { tasks.setTitle(id, title) }
+    override fun rename(id: String, title: String) = write { tasks.setTitle(id, title) }
 
-    fun setPriority(priority: Priority) {
+    override fun setPriority(priority: Priority) {
         dismiss()
         write { tasks.setPriority(taskId, priority) }
     }
 
     /** A null [date] clears the time too, and an offset reminder, which has nothing left to count from (D7). */
-    fun setDue(date: LocalDate?, time: LocalTime?) {
+    override fun setDue(date: LocalDate?, time: LocalTime?) {
         dismiss()
         write { tasks.setDue(taskId, date, time) }
     }
 
     // Reminder --------------------------------------------------------------------
 
-    fun pickReminder(choice: ReminderChoice) {
+    override fun pickReminder(choice: ReminderChoice) {
         prompt = if (choice == ReminderChoice.At) DetailPrompt.PickReminderDate else null
         when (choice) {
             ReminderChoice.None -> write { tasks.setReminder(taskId, null) }
@@ -172,7 +202,7 @@ class TaskDetailViewModel(private val graph: AppGraph, private val taskId: Strin
     }
 
     /** A task with no due date first gets the rule's first date from [today], as quick-add gives it. */
-    fun setRepeat(task: TaskItem, rule: RepeatRule?, from: RepeatFrom, today: LocalDate) {
+    override fun setRepeat(task: TaskItem, rule: RepeatRule?, from: RepeatFrom, today: LocalDate) {
         dismiss()
         write {
             val dated = if (rule != null && task.dueDate == null) {
@@ -192,7 +222,7 @@ class TaskDetailViewModel(private val graph: AppGraph, private val taskId: Strin
         write { graph.data.contexts.attachNamed(taskId, name).undo }
     }
 
-    fun removeContext(id: String) = write { graph.data.contexts.detach(taskId, id) }
+    override fun removeContext(id: String) = write { graph.data.contexts.detach(taskId, id) }
 
     /** [replacing] is the field being edited. A blank value removes it, and a new key replaces it (D32). */
     fun setField(key: String, value: String, replacing: TaskField?) {
@@ -210,19 +240,19 @@ class TaskDetailViewModel(private val graph: AppGraph, private val taskId: Strin
 
     // Sub-tasks ---------------------------------------------------------------------
 
-    fun addSubtask() {
+    override fun addSubtask() {
         val title = newSubtask.text.trim().toString()
         newSubtask.clearText()
         if (title.isNotEmpty()) write { tasks.createSubtask(taskId, title).undo }
     }
 
-    fun toggleSubtask(item: TaskItem) =
+    override fun toggleSubtask(item: TaskItem) =
         write { if (item.isCompleted) tasks.uncomplete(item.id) else tasks.complete(item.id).undo }
 
-    fun deleteSubtask(item: TaskItem) = write(done = "Deleted ${quoted(item.title)}") { tasks.delete(item.id) }
+    override fun deleteSubtask(item: TaskItem) = write(done = "Deleted ${quoted(item.title)}") { tasks.delete(item.id) }
 
     /** A sub-task was dropped at its place in [order]. */
-    fun moveSubtask(id: String, order: List<String>) {
+    override fun moveSubtask(id: String, order: List<String>) {
         val before = state.value?.detail ?: return
         val moved = before.checklist.items.inOrder(order) { it.id }
         if (moved == before.checklist.items) return
@@ -233,7 +263,7 @@ class TaskDetailViewModel(private val graph: AppGraph, private val taskId: Strin
     }
 
     /** One place up or down: TalkBack's actions. */
-    fun moveSubtask(id: String, by: Int) {
+    override fun moveSubtask(id: String, by: Int) {
         val order = state.value?.detail?.checklist?.items?.map { it.id } ?: return
         val index = order.indexOf(id)
         val target = index + by
@@ -251,7 +281,7 @@ class TaskDetailViewModel(private val graph: AppGraph, private val taskId: Strin
         storedNotes = stored
     }
 
-    fun editNotes(text: String) {
+    override fun editNotes(text: String) {
         notes = text
         notesPause?.cancel()
         notesPause = viewModelScope.launch {
@@ -260,7 +290,7 @@ class TaskDetailViewModel(private val graph: AppGraph, private val taskId: Strin
         }
     }
 
-    fun saveNotes() {
+    override fun saveNotes() {
         val text = notes
         if (text == storedNotes || !isLive) return
         val before = storedNotes

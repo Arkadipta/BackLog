@@ -86,6 +86,7 @@ interface TaskRowActions {
     fun toggle(summary: TaskSummary)
     fun askReschedule(task: TaskItem)
     fun askStatus(summary: TaskSummary)
+    fun setStatus(summary: TaskSummary, status: TaskStatus)
     fun askList(task: TaskItem)
     fun delete(task: TaskItem)
 }
@@ -458,6 +459,7 @@ internal object PreviewTasks {
         override fun toggle(summary: TaskSummary) = Unit
         override fun askReschedule(task: TaskItem) = Unit
         override fun askStatus(summary: TaskSummary) = Unit
+        override fun setStatus(summary: TaskSummary, status: TaskStatus) = Unit
         override fun askList(task: TaskItem) = Unit
         override fun delete(task: TaskItem) = Unit
     }

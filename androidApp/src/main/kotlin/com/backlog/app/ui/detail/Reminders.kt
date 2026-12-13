@@ -5,7 +5,6 @@ import com.backlog.app.ui.tasks.offsetLabel
 import com.backlog.model.Reminder
 import com.backlog.model.TaskItem
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
@@ -59,33 +58,32 @@ internal fun reminderStart(task: TaskItem, nowMillis: Long, zone: TimeZone): Loc
     return now.date.atTime(now.hour, 0).toInstant(zone).plus(1, DateTimeUnit.HOUR).toLocalDateTime(zone)
 }
 
-/** "30 minutes before", or a fixed reminder's date and time. */
-internal fun reminderValue(reminder: Reminder, today: LocalDate, zone: TimeZone, formats: DateFormats): String = when (reminder) {
-    is Reminder.BeforeDue -> offsetLabel(reminder.minutes)
-    is Reminder.Absolute -> localTime(reminder.atMillis, zone).let { formats.due(it.date, it.time, today) }
+/** The reminder tile's words: [value] is the time it rings, and [detail] says how far before the due time, or on which day. */
+internal data class ReminderWords(val value: String, val detail: String)
+
+/** "09:00" and "1 hour before", or "09:00" and "Rings Wed 9 Dec" (or "Rang …" once it's past). */
+internal fun reminderWords(reminder: Reminder, nowMillis: Long, zone: TimeZone, formats: DateFormats): ReminderWords {
+    val at = localTime(reminder.atMillis, zone)
+    val detail = when (reminder) {
+        is Reminder.BeforeDue -> offsetLabel(reminder.minutes)
+        is Reminder.Absolute -> "${if (reminder.atMillis > nowMillis) "Rings" else "Rang"} ${formats.weekdayAndDay(at.date)}"
+    }
+    return ReminderWords(formats.time(at.time), detail)
 }
 
 /**
- * "Rings Sat 12 Dec 16:30.", or "Rang" once it's past. With notifications off
- * ([canNotify]), one still to come says it won't show.
+ * What the reminder tile has no room for: an offset on an all-day task counts
+ * back from 09:00, and with notifications off ([canNotify]) one still to come
+ * won't show. Null when neither holds.
  */
-internal fun reminderNote(
-    task: TaskItem,
-    nowMillis: Long,
-    zone: TimeZone,
-    formats: DateFormats,
-    canNotify: Boolean = true,
-): String? {
+internal fun reminderWarning(task: TaskItem, nowMillis: Long, formats: DateFormats, canNotify: Boolean = true): String? {
     val reminder = task.reminder ?: return null
-    val at = localTime(reminder.atMillis, zone)
     val ahead = reminder.atMillis > nowMillis
-    val verb = if (ahead) "Rings" else "Rang"
     val allDay = reminder is Reminder.BeforeDue && task.dueTime == null
     return listOfNotNull(
-        "$verb ${formats.weekdayAndDay(at.date)} ${formats.time(at.time)}.",
-        if (allDay) "The task is all-day, so this counts back from ${formats.time(NINE)}." else null,
-        if (ahead && !canNotify) "BackLog’s notifications are off, so it won’t show: see Settings." else null,
-    ).joinToString(" ")
+        if (allDay) "The task is all-day, so the reminder counts back from ${formats.time(NINE)}." else null,
+        if (ahead && !canNotify) "BackLog’s notifications are off, so the reminder won’t show: see Settings." else null,
+    ).joinToString(" ").ifEmpty { null }
 }
 
 internal fun localTime(millis: Long, zone: TimeZone): LocalDateTime = Instant.fromEpochMilliseconds(millis).toLocalDateTime(zone)

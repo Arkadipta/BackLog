@@ -58,7 +58,7 @@ class TaskActionsViewModel(private val graph: AppGraph) : ViewModel(), TaskRowAc
     }
 
     /** A status in a closed category completes the task, as ticking it does, and one in an open category reopens it (D33). */
-    fun setStatus(summary: TaskSummary, status: TaskStatus) {
+    override fun setStatus(summary: TaskSummary, status: TaskStatus) {
         prompt = null
         if (status.category.isClosed && !summary.task.isCompleted) {
             close(summary, status)

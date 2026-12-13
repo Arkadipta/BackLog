@@ -1,15 +1,21 @@
 package com.backlog.app
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -43,7 +49,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The task detail screen (4.3), on Tue 8 Dec 2026 at 10:20. Every edit is read back from the database. */
+/** The task detail screen (4.3, redesigned in 5.6), on Tue 8 Dec 2026 at 10:20. Every edit is read back from the database. */
 @RunWith(AndroidJUnit4::class)
 class TaskDetailTest : AppHarness() {
     private val today = LocalDate(2026, 12, 8)
@@ -66,7 +72,7 @@ class TaskDetailTest : AppHarness() {
         shown("Inbox").performClick()
         eventually { !isShown("New list") }
         shown(title).performClick()
-        eventually { describes("Delete task") }
+        eventually { describes("More") }
     }
 
     private fun describes(label: String) = compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty()
@@ -79,6 +85,20 @@ class TaskDetailTest : AppHarness() {
 
     private fun pick(option: String) {
         val matcher = hasText(option) and hasAnyAncestor(isDialog())
+        eventually { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(matcher).performClick()
+    }
+
+    /** A property tile, by what it changes: "due date", "reminder", "priority" or "repeat". */
+    private fun tile(name: String): SemanticsNodeInteraction {
+        val matcher = SemanticsMatcher("changes $name") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Change $name" }
+        scrollTo(matcher)
+        return compose.onNode(matcher)
+    }
+
+    /** An item of the open dropdown menu. */
+    private fun menuItem(text: String) {
+        val matcher = hasText(text) and hasAnyAncestor(isPopup())
         eventually { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(matcher).performClick()
     }
@@ -104,20 +124,34 @@ class TaskDetailTest : AppHarness() {
         shown("Call the bank")
         assertEquals("Call the bank", task(id).title)
 
-        row("Priority").performClick()
+        tile("priority").performClick()
         pick("Medium")
         eventually { task(id).priority == Priority.MEDIUM }
+        button("Clear priority").performClick()
+        eventually { task(id).priority == Priority.NONE }
+        assertFalse(describes("Clear priority"))
 
-        row("List").performClick()
+        // The chip under the title.
+        compose.onNode(hasText("Inbox") and hasClickAction()).performClick()
+        pick("Work")
+        eventually { task(id).listId == work }
+        shown("Work")
+        // And More's Move to list.
+        compose.onNodeWithContentDescription("More").performClick()
+        menuItem("Move to list")
+        pick("Inbox")
+        eventually { task(id).listId != work }
+        compose.onNode(hasText("Inbox") and hasClickAction()).performClick()
         pick("Work")
         eventually { task(id).listId == work }
 
-        row("Status").performClick()
-        pick("ONGOING")
+        // The split button's menu.
+        compose.onNodeWithContentDescription("Choose status").performClick()
+        menuItem("ONGOING")
         eventually { detail(id)!!.status.name == "ONGOING" }
         assertFalse(task(id).isCompleted)
-        row("Status").performClick()
-        pick("DONE")
+        compose.onNodeWithContentDescription("Choose status").performClick()
+        menuItem("DONE")
         eventually { task(id).isCompleted }
         compose.onNodeWithContentDescription("Mark “Call the bank” as not done").assertIsOn().performClick()
         eventually { !task(id).isCompleted }
@@ -133,37 +167,47 @@ class TaskDetailTest : AppHarness() {
         }
         create("Call bank")
         open("Call bank")
-        row("Priority").assertIsDisplayed()
-        assertFalse(isShown("Status"))
+        tile("priority").assertIsDisplayed()
+        assertFalse(describes("Choose status"))
+        shown("Inbox")
+        assertFalse(isShown("TODO"))
     }
 
     @Test fun dueDateTimeAndReminder() {
         val id = create("Call bank")
         open("Call bank")
-        assertFalse("no time without a date", isShown("Time"))
-        row("Due date").performClick()
+        assertFalse("nothing to clear", describes("Clear due date"))
+        tile("due date").performClick()
         // It opens on today.
         pick("OK")
         eventually { task(id).dueDate == today }
-        shown("All day")
-        row("Time").performClick()
-        // It opens on 09:00.
+        shown("Due · All day")
+        // The date picker goes on to the time, which opens on 09:00.
+        tile("due date").performClick()
+        pick("Time")
+        shown("Due time")
         pick("OK")
         eventually { task(id).dueTime == LocalTime(9, 0) }
+        assertEquals(today, task(id).dueDate)
+        assertFalse(isShown("Due · All day"))
 
-        row("Reminder").performClick()
+        tile("reminder").performClick()
         pick("30 minutes before")
         eventually { task(id).reminder?.atMillis == millis("2026-12-08T08:30") }
         assertEquals(30, (task(id).reminder as Reminder.BeforeDue).minutes)
+        shown("30 minutes before")
 
         // Without the time it counts back from 09:00, and without the date it goes (D7).
-        button("Clear time").performClick()
+        tile("due date").performClick()
+        pick("Time")
+        pick("All day")
         eventually { task(id).dueTime == null }
+        assertEquals(today, task(id).dueDate)
         compose.onNode(hasText("counts back from", substring = true)).assertIsDisplayed()
         button("Clear due date").performClick()
         eventually { task(id).dueDate == null && task(id).reminder == null }
 
-        row("Reminder").performClick()
+        tile("reminder").performClick()
         assertFalse("an offset needs a due date", isShown("30 minutes before"))
         pick("Pick a date and time")
         pick("OK")
@@ -171,6 +215,7 @@ class TaskDetailTest : AppHarness() {
         pick("OK")
         // The next whole hour.
         eventually { (task(id).reminder as? Reminder.Absolute)?.atMillis == millis("2026-12-08T11:00") }
+        compose.onNode(hasText("Rings ", substring = true)).assertIsDisplayed()
         button("Clear reminder").performClick()
         eventually { task(id).reminder == null }
     }
@@ -178,12 +223,12 @@ class TaskDetailTest : AppHarness() {
     @Test fun repeatPresetsAndTheBuilder() {
         val id = create("Water plants", today)
         open("Water plants")
-        row("Repeat").performClick()
+        tile("repeat").performClick()
         pick("Monthly on the 2nd Tue")
         eventually { task(id).rrule == "FREQ=MONTHLY;BYDAY=2TU" }
         assertEquals(RepeatFrom.DUE, task(id).repeatFrom)
 
-        row("Repeat").performClick()
+        tile("repeat").performClick()
         pick("Custom…")
         shown("Every")
         // It opens on the rule as it is.
@@ -199,6 +244,7 @@ class TaskDetailTest : AppHarness() {
         compose.onNodeWithText("Done").performClick()
         eventually { task(id).rrule == "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH;COUNT=6" }
         assertEquals(RepeatFrom.COMPLETION, task(id).repeatFrom)
+        shown("Repeat · from when done")
 
         button("Clear repeat").performClick()
         eventually { task(id).rrule == null }
@@ -207,7 +253,7 @@ class TaskDetailTest : AppHarness() {
     @Test fun repeatingATaskWithNoDateDatesIt() {
         val id = create("Water plants")
         open("Water plants")
-        row("Repeat").performClick()
+        tile("repeat").performClick()
         pick("Daily")
         eventually { task(id).rrule == "FREQ=DAILY" }
         assertEquals(today, task(id).dueDate)
@@ -217,11 +263,11 @@ class TaskDetailTest : AppHarness() {
         runBlocking { data.contexts.create("errands") }
         val id = create("Buy stamps")
         open("Buy stamps")
-        row("Add a context").performClick()
+        button("Add a context").performClick()
         inDialog("Name").performTextInput("err")
         pick("@errands")
         eventually { detail(id)!!.contexts.map { it.name } == listOf("errands") }
-        row("Add a context").performClick()
+        button("Add a context").performClick()
         inDialog("Name").performTextInput("post office")
         shown("Creates the context @post office.")
         pick("Add")
@@ -229,18 +275,18 @@ class TaskDetailTest : AppHarness() {
         row("@errands").performClick()
         eventually { detail(id)!!.contexts.map { it.name } == listOf("post office") }
 
-        row("Add a field").performClick()
+        button("Add a field").performClick()
         inDialog("Key").performTextInput("ref")
         inDialog("Value").performTextInput("42")
         pick("Add")
         eventually { detail(id)!!.fields == listOf(TaskField("ref", "42")) }
         // A new key replaces the old one.
-        row("ref").performClick()
+        row("ref:42").performClick()
         inDialog("Key").performTextReplacement("order")
         inDialog("Value").performTextReplacement("43")
         pick("Save")
         eventually { detail(id)!!.fields == listOf(TaskField("order", "43")) }
-        row("order").performClick()
+        row("order:43").performClick()
         inDialog("Value").performTextReplacement("")
         pick("Save")
         eventually { detail(id)!!.fields.isEmpty() }
@@ -260,7 +306,7 @@ class TaskDetailTest : AppHarness() {
 
         button("Complete “Hotel”").performClick()
         eventually { detail(id)!!.checklist.done == 1 }
-        shown("1/3")
+        shown("1 of 3")
 
         // Visa to the top, by its handle.
         scrollTo(hasContentDescription("Notes"))
@@ -328,7 +374,8 @@ class TaskDetailTest : AppHarness() {
         val id = create("Plan trip")
         runBlocking { data.tasks.createSubtask(id, "Flights") }
         open("Plan trip")
-        compose.onNodeWithContentDescription("Delete task").performClick()
+        compose.onNodeWithContentDescription("More").performClick()
+        menuItem("Delete")
         shown("Deleted “Plan trip”").assertIsDisplayed()
         shown("No open tasks")
         assertNull(detail(id))
@@ -350,9 +397,71 @@ class TaskDetailTest : AppHarness() {
         val id = create("Call bank", today, LocalTime(17, 0))
         runBlocking { data.tasks.setReminder(id, ReminderSpec.BeforeDue(45)) }
         open("Call bank")
-        row("Reminder").performClick()
+        shown("45 minutes before")
+        tile("reminder").performClick()
         pick("45 minutes before")
         compose.waitForIdle()
         assertEquals(45, (task(id).reminder as Reminder.BeforeDue).minutes)
+    }
+
+    /** The split button's leading part: the status it shows, which a tap steps on. */
+    private fun statusButton(name: String) = compose.onNode(hasText(name) and hasClickAction() and !hasAnyAncestor(isPopup()))
+
+    @Test fun theSplitButtonStepsThroughTheListsStatusesBackToTheFirst() {
+        val id = create("Call bank")
+        runBlocking { data.tasks.createSubtask(id, "Find the number") }
+        val inbox = lists().first { it.isInbox }.id
+        val order = runBlocking { data.statuses.listStatuses(inbox).first() }
+        assertTrue("the Inbox uses statuses besides TODO and DONE", order.size > 2)
+        open("Call bank")
+        // The list's order, wrapping at the end, as the Mac's S does. Each closed one asks about the open sub-task once.
+        var asked = false
+        for (next in order.drop(1) + order.first()) {
+            val now = detail(id)!!.status
+            statusButton(now.name).performClick()
+            if (next.category.isClosed && !task(id).isCompleted) {
+                pick("Leave open")
+                asked = true
+            }
+            eventually { detail(id)!!.status.id == next.id }
+            assertEquals(next.category.isClosed, task(id).isCompleted)
+            shown(next.name)
+        }
+        assertTrue(asked)
+        assertEquals(order.first().id, detail(id)!!.status.id)
+        assertFalse(task(id).isCompleted)
+        assertEquals("the sub-task was left open", 0, detail(id)!!.checklist.done)
+    }
+
+    @Test fun markDoneClosesTheTaskAndReopensIt() {
+        val id = create("Call bank")
+        open("Call bank")
+        compose.onNodeWithContentDescription("Mark done").performClick()
+        eventually { task(id).isCompleted }
+        shown("Completed “Call bank”")
+        compose.onNodeWithContentDescription("Reopen").performClick()
+        eventually { !task(id).isCompleted }
+        eventually { describes("Mark done") }
+        assertEquals("TODO", detail(id)!!.status.name)
+    }
+
+    @Test fun aSubtaskShowsItsParentAndNoStatus() {
+        val id = create("Plan trip")
+        val sub = runBlocking { data.tasks.createSubtask(id, "Book flights").id }
+        runBlocking { data.tasks.setStatus(id, statuses().first { it.name == "ONGOING" }.id) }
+        launch()
+        // Search is the way to a sub-task's own screen.
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("flights")
+        shown("Book flights").performClick()
+        eventually { describes("More") }
+        shown("Sub-task of").assertIsDisplayed()
+        assertFalse("a sub-task has only its checkbox (D33)", describes("Choose status"))
+        assertFalse("nor tiles, contexts or notes", isShown("Priority") || describes("Add a context") || isShown("Notes"))
+        compose.onNodeWithContentDescription("Mark done").performClick()
+        eventually { task(sub).isCompleted }
+        shown("Plan trip").performClick()
+        shown("ONGOING").assertIsDisplayed()
+        shown("Priority").assertIsDisplayed()
     }
 }
