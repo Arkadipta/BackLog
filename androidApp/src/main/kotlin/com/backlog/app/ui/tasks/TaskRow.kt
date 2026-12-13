@@ -416,7 +416,7 @@ private fun PriorityMark(priority: Priority) {
 /** Fake tasks for previews. */
 internal object PreviewTasks {
     val today: LocalDate = LocalDate(2026, 12, 13)
-    private val inbox = TaskList("inbox", "Inbox", ListColor.SKY, "tray", "a", isInbox = true)
+    val inbox = TaskList("inbox", "Inbox", ListColor.SKY, "tray", "a", isInbox = true)
     private val work = TaskList("work", "Work", ListColor.ROSE, "briefcase", "b", isInbox = false)
     private val todo = TaskStatus(TaskStatus.TODO_ID, "TODO", StatusCategory.OPEN, "a")
     private val done = TaskStatus(TaskStatus.DONE_ID, "DONE", StatusCategory.DONE, "z")

@@ -67,6 +67,9 @@ fun BackLogScaffold(
 /** A floating button's height and margins, and a little air. */
 val BUTTON_SPACE = 96.dp
 
+/** The same for the task screens' 80 dp button. */
+val MEDIUM_BUTTON_SPACE = 112.dp
+
 /** A Material Symbol from `res/drawable`. [label] null is decoration, which TalkBack skips. */
 @Composable
 fun SymbolIcon(

@@ -11,6 +11,7 @@ import com.backlog.app.R
 import com.backlog.app.data.AppGraph
 import com.backlog.app.ui.Route
 import com.backlog.app.ui.TaskRoute
+import com.backlog.app.ui.common.ContextIconBadge
 import com.backlog.app.ui.common.graphViewModel
 import com.backlog.app.ui.common.segmentedItems
 import com.backlog.app.ui.quickadd.QuickAddButton
@@ -52,9 +53,12 @@ fun ContextScreen(contextId: String, open: (Route) -> Unit, onBack: () -> Unit) 
     val formats = rememberDateFormats()
     val name = contents?.context?.name.orEmpty()
     val tint = contextColor
+    val header = contents?.let {
+        TitleBlock(name, "${countsLine(it.tasks.size)} · across all lists") { size -> ContextIconBadge(size = size) }
+    }
     TaskScreen(
-        R.drawable.ic_alternate_email, tint, name, onBack,
-        button = { if (contents != null) QuickAddButton(QuickAddDefaults(contextId = contextId)) },
+        header, onBack,
+        button = { if (contents != null) QuickAddButton(QuickAddDefaults(contextId = contextId), medium = true) },
     ) {
         val context = state?.context
         if (contents == null || context == null) return@TaskScreen

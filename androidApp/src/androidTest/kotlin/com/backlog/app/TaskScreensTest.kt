@@ -4,12 +4,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -228,6 +231,21 @@ class TaskScreensTest : AppHarness() {
 
         compose.onNodeWithText("Completed").performClick()
         gone("Five")
+    }
+
+    @Test fun theTitleCountsTasksAndTheBarTakesItOverOnceScrolled() {
+        for (n in 1..30) add("Task $n")
+        launchInbox()
+        shown("30 open · 0 done")
+        swipe("Task 1", 200)
+        shown("29 open · 1 done")
+        // Below 29 rows, so it's composed only once scrolled to.
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Completed"))
+        gone("29 open · 1 done")
+        // The title block has scrolled away; the bar shows the list's name instead.
+        shown("Inbox").assertIsDisplayed()
+        compose.onNode(hasScrollAction()).performScrollToIndex(0)
+        shown("29 open · 1 done")
     }
 
     @Test fun aCompletedTaskSwipesBackToOpen() {

@@ -1,8 +1,12 @@
 package com.backlog.app.ui.quickadd
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumFloatingActionButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
@@ -23,6 +27,7 @@ import com.backlog.app.R
 import com.backlog.app.data.AppGraph
 import com.backlog.app.ui.common.SymbolIcon
 import com.backlog.app.ui.common.graphViewModel
+import com.backlog.app.ui.theme.BackLogShapes
 import kotlinx.coroutines.launch
 
 /** Keeps the field's text while the screen turns, and for a minute after the sheet closes. */
@@ -30,19 +35,39 @@ class QuickAddViewModel(graph: AppGraph, defaults: QuickAddDefaults) : ViewModel
     val model = QuickAddModel(graph, defaults)
 }
 
-/** The "New task" button, and the sheet it opens (spec, Android app › Screens › Add). For a scaffold's button slot. */
+/**
+ * The "New task" button, and the sheet it opens (spec, Android app › Screens ›
+ * Add). For a scaffold's button slot. [medium] is the task screens' 80 dp
+ * button on `primary` (D41); leave [com.backlog.app.ui.common.MEDIUM_BUTTON_SPACE]
+ * under the rows for it.
+ */
 @Composable
-fun QuickAddButton(defaults: QuickAddDefaults = QuickAddDefaults()) {
+fun QuickAddButton(defaults: QuickAddDefaults = QuickAddDefaults(), medium: Boolean = false) {
     val model = graphViewModel { QuickAddViewModel(it, defaults) }.model
     SideEffect { model.defaults = defaults }
     var open by rememberSaveable { mutableStateOf(false) }
-    FloatingActionButton(
-        onClick = {
-            if (!open) model.willShow()
-            open = true
-        },
-    ) { SymbolIcon(R.drawable.ic_add, "New task") }
+    NewTaskButton(medium) {
+        if (!open) model.willShow()
+        open = true
+    }
     if (open) QuickAddSheet(model) { open = false }
+}
+
+/** [QuickAddButton]'s look without its sheet, for previews. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun NewTaskButton(medium: Boolean, onClick: () -> Unit) {
+    if (medium) {
+        val colors = MaterialTheme.colorScheme
+        MediumFloatingActionButton(
+            onClick = onClick,
+            shape = BackLogShapes.MediumFab,
+            containerColor = colors.primary,
+            contentColor = colors.onPrimary,
+        ) { SymbolIcon(R.drawable.ic_add, "New task", Modifier.size(32.dp)) }
+    } else {
+        FloatingActionButton(onClick = onClick) { SymbolIcon(R.drawable.ic_add, "New task") }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

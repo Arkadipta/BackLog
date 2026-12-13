@@ -21,7 +21,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -52,7 +51,6 @@ import com.backlog.app.ui.common.BUTTON_SPACE
 import com.backlog.app.ui.common.BackLogScaffold
 import com.backlog.app.ui.common.InlineField
 import com.backlog.app.ui.common.LocalGraph
-import com.backlog.app.ui.common.LocalSnackbars
 import com.backlog.app.ui.common.PreviewSurface
 import com.backlog.app.ui.common.SegmentPosition
 import com.backlog.app.ui.common.SymbolIcon
@@ -385,10 +383,7 @@ internal object PreviewDetails {
 @Composable
 private fun DetailPreview(detail: TaskDetail, tone: Tone = Tone.DARK, fontScale: Float = 1f) = PreviewSurface(tone) {
     val density = LocalDensity.current
-    CompositionLocalProvider(
-        LocalSnackbars provides remember { SnackbarHostState() },
-        LocalDensity provides Density(density.density, fontScale),
-    ) {
+    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
         TaskDetailPage(
             detail = detail,
             today = PreviewTasks.today,
