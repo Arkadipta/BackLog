@@ -27,8 +27,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
@@ -55,6 +57,7 @@ class SwipeAction(
  * removes it, the list animates that. (Material's `SwipeToDismissBox` leaves
  * the row off-screen, so an undone row would come back still swiped away.)
  *
+ * [shape] clips what shows behind the row to the row's own corners.
  * [content] must be opaque while it's swiped. Swipes aren't reachable with
  * TalkBack, so offer the same actions there.
  */
@@ -63,6 +66,7 @@ fun SwipeActions(
     right: SwipeAction?,
     left: SwipeAction?,
     modifier: Modifier = Modifier,
+    shape: Shape = RectangleShape,
     content: @Composable (swiping: Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -84,7 +88,7 @@ fun SwipeActions(
     }
     Box(
         modifier
-            .clipToBounds()
+            .clip(shape)
             .draggable(
                 state = drag,
                 orientation = Orientation.Horizontal,

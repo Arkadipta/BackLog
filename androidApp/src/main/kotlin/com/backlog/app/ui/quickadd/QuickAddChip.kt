@@ -1,7 +1,6 @@
 package com.backlog.app.ui.quickadd
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -12,6 +11,7 @@ import com.backlog.app.ui.tasks.offsetLabel
 import com.backlog.app.ui.theme.ListIcon
 import com.backlog.app.ui.theme.color
 import com.backlog.app.ui.theme.contextColor
+import com.backlog.app.ui.theme.fieldColor
 import com.backlog.app.ui.theme.listIcon
 import com.backlog.model.ListColor
 import com.backlog.model.Priority
@@ -98,5 +98,5 @@ internal val QuickAddChip.color: Color
         TokenKind.SUBTASK -> ListColor.TEAL.color
         TokenKind.WARNING -> ListColor.AMBER.color
         TokenKind.CONTEXT -> contextColor
-        TokenKind.FIELD -> if (isSystemInDarkTheme()) Color(0xFFD7B08C) else Color(0xFF8A5A2B)
+        TokenKind.FIELD -> fieldColor
     }

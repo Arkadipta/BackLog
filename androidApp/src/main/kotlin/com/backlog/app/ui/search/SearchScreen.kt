@@ -15,9 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -61,8 +58,13 @@ import com.backlog.app.ui.common.SymbolIcon
 import com.backlog.app.ui.common.graphViewModel
 import com.backlog.app.ui.lists.NoTasks
 import com.backlog.app.ui.tasks.DateFormats
-import com.backlog.app.ui.tasks.Detail
 import com.backlog.app.ui.tasks.DueChip
+import com.backlog.app.ui.tasks.MetaChip
+import com.backlog.app.ui.tasks.StatusCheckbox
+import com.backlog.app.ui.tasks.plainCategory
+import com.backlog.app.ui.common.SegmentPosition
+import com.backlog.app.ui.common.SegmentedRow
+import com.backlog.app.ui.common.segmentedItems
 import com.backlog.app.ui.tasks.RowContext
 import com.backlog.app.ui.tasks.rememberDateFormats
 import com.backlog.app.ui.tasks.rowContext
@@ -150,8 +152,8 @@ fun SearchScreen(open: (Route) -> Unit, onBack: () -> Unit) {
                     )
                 }
             }
-            items(hits, key = { it.task.id }) { hit ->
-                HitRow(hit, context, formats, Modifier.animateItem()) { open(TaskRoute(hit.task.id)) }
+            segmentedItems(hits, key = { it.task.id }) { hit, position ->
+                HitRow(hit, context, formats, position, Modifier.animateItem()) { open(TaskRoute(hit.task.id)) }
             }
         }
     }
@@ -186,50 +188,61 @@ private fun SearchField(model: SearchViewModel, focus: FocusRequester) {
     )
 }
 
+/** A result, as a row of one segmented group. Its checkbox only shows the state: search opens tasks, it doesn't tick them. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HitRow(hit: SearchHit, context: RowContext, formats: DateFormats, modifier: Modifier, onOpen: () -> Unit) {
+private fun HitRow(
+    hit: SearchHit,
+    context: RowContext,
+    formats: DateFormats,
+    position: SegmentPosition,
+    modifier: Modifier,
+    onOpen: () -> Unit,
+) {
     val task = hit.task
     val list = context.lists[task.listId]
     val colors = MaterialTheme.colorScheme
     val mark = SpanStyle(color = colors.primary, fontWeight = FontWeight.Bold)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onOpen)
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        SymbolIcon(
-            if (task.isCompleted) R.drawable.ic_check_circle_fill else R.drawable.ic_circle,
-            if (task.isCompleted) "Done" else null,
-            tint = list?.color?.color ?: colors.onSurfaceVariant,
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                highlighted(task.title, hit.titleHighlights, mark),
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (task.isCompleted) colors.onSurfaceVariant else colors.onSurface,
-                textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+    SegmentedRow(position, modifier) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .clickable(onClick = onOpen)
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+        ) {
+            StatusCheckbox(
+                task.plainCategory,
+                list?.color?.color ?: colors.onSurfaceVariant,
+                onToggle = null,
+                modifier = Modifier
+                    .padding(top = 1.dp)
+                    .then(if (task.isCompleted) Modifier.semantics { contentDescription = "Done" } else Modifier),
             )
-            hit.notesSnippet?.let { snippet ->
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    highlighted(snippet.text, snippet.highlights, mark),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
+                    highlighted(task.title, hit.titleHighlights, mark),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (task.isCompleted) colors.onSurfaceVariant else colors.onSurface,
+                    textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                task.dueDate?.let { DueChip(task, it, context.today, formats) }
-                if (list != null) Detail(list.name, list.listIcon.drawable)
-                if (task.isSubtask) Detail("Sub-task", R.drawable.ic_checklist)
+                hit.notesSnippet?.let { snippet ->
+                    Text(
+                        highlighted(snippet.text, snippet.highlights, mark),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    task.dueDate?.let { DueChip(task, it, context.today, formats) }
+                    if (list != null) MetaChip(list.name, icon = list.listIcon.drawable, iconTint = list.color.color, maxWidth = 140.dp)
+                    if (task.isSubtask) MetaChip("Sub-task", icon = R.drawable.ic_checklist)
+                }
             }
         }
     }

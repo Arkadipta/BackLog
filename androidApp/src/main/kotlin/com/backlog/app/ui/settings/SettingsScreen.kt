@@ -127,6 +127,7 @@ fun SettingsScreen(open: (Route) -> Unit, onBack: () -> Unit) {
 private fun Appearance(settings: AppSettings) {
     val theme by settings.theme.collectAsStateWithLifecycle()
     val wallpaperColors by settings.wallpaperColors.collectAsStateWithLifecycle()
+    val blackBackground by settings.blackBackground.collectAsStateWithLifecycle()
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         ThemeMode.entries.forEachIndexed { index, mode ->
             SegmentedButton(
@@ -143,6 +144,14 @@ private fun Appearance(settings: AppSettings) {
         colors = rowColors(),
         modifier = Modifier.toggleable(wallpaperColors, role = Role.Switch, onValueChange = settings::setWallpaperColors),
     ) { Text("Wallpaper colours") }
+    // A light theme has no dark background to make black.
+    val canBeBlack = theme != ThemeMode.LIGHT
+    ListItem(
+        supportingContent = { Text("Pure black in dark mode, for OLED screens") },
+        trailingContent = { Switch(blackBackground, onCheckedChange = null, enabled = canBeBlack) },
+        colors = rowColors(),
+        modifier = Modifier.toggleable(blackBackground, enabled = canBeBlack, role = Role.Switch, onValueChange = settings::setBlackBackground),
+    ) { Text("Black background") }
 }
 
 /** Export and import (D20). */

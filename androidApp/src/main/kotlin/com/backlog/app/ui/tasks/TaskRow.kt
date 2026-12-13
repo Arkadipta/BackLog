@@ -1,9 +1,11 @@
 package com.backlog.app.ui.tasks
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,59 +15,64 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.backlog.app.R
+import com.backlog.app.ui.common.PreviewSurface
 import com.backlog.app.ui.common.ReorderState
+import com.backlog.app.ui.common.SegmentPosition
 import com.backlog.app.ui.common.SwipeAction
 import com.backlog.app.ui.common.SwipeActions
 import com.backlog.app.ui.common.SymbolIcon
 import com.backlog.app.ui.common.dragAfterLongPress
+import com.backlog.app.ui.common.segmentGap
+import com.backlog.app.ui.common.segmentedItems
+import com.backlog.app.ui.detail.localTime
+import com.backlog.app.ui.theme.Tone
 import com.backlog.app.ui.theme.color
-import com.backlog.app.ui.theme.contextColor
 import com.backlog.app.ui.theme.listIcon
-import com.backlog.app.ui.theme.tabular
-import com.backlog.app.ui.theme.tint
 import com.backlog.model.ContextItem
 import com.backlog.model.ListColor
 import com.backlog.model.Priority
+import com.backlog.model.Reminder
+import com.backlog.model.RepeatFrom
 import com.backlog.model.StatusCategory
+import com.backlog.model.SubtaskProgress
 import com.backlog.model.TaskItem
 import com.backlog.model.TaskList
 import com.backlog.model.TaskStatus
 import com.backlog.model.TaskSummary
 import kotlinx.datetime.LocalDate
-
-private val RowShape = RoundedCornerShape(16.dp)
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atTime
+import kotlinx.datetime.toInstant
 
 /** How a row moves by hand, in a screen whose order is the user's own. */
 class RowReorder(
@@ -74,12 +81,27 @@ class RowReorder(
     val moveBy: (Int) -> Unit,
 )
 
+/** What a task row can do. [TaskActionsViewModel] does it; previews do nothing. */
+interface TaskRowActions {
+    fun toggle(summary: TaskSummary)
+    fun askReschedule(task: TaskItem)
+    fun askStatus(summary: TaskSummary)
+    fun askList(task: TaskItem)
+    fun delete(task: TaskItem)
+}
+
 /**
- * A task: at least 56 dp high (spec, Visual design), with its details on a
- * second line. A tap opens it. Swipe right to complete, left to reschedule. A
- * long press lifts it to reorder, or without moving opens its menu. TalkBack
- * gets the same as actions.
+ * A task, as one row of a segmented group (D41): its [StatusCheckbox], the
+ * title at 17 sp, then chips for the due date, reminder time, sub-task
+ * progress and contexts, and the status pill on the right. At least 56 dp
+ * high (spec, Visual design).
  *
+ * A tap opens it. Swipe right to complete, left to reschedule. A long press
+ * lifts it to reorder, or without moving opens its menu; on the checkbox it
+ * picks a status, in a list that has more than TODO and DONE. TalkBack gets
+ * the same as actions.
+ *
+ * @param position where it sits in its group, which sets its corners.
  * @param showsList Today, Planned and a context say which list each task is in.
  * @param showsDate false shows only the due time: the calendar's agenda,
  *   whose heading gives the day (5.2).
@@ -87,14 +109,16 @@ class RowReorder(
  *   calendar's does: the gesture it adds calls `menu` for a long press that
  *   never moved. Not with [reorder].
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TaskRow(
     summary: TaskSummary,
     context: RowContext,
     formats: DateFormats,
-    actions: TaskActionsViewModel,
+    actions: TaskRowActions,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    position: SegmentPosition = SegmentPosition.SINGLE,
     showsList: Boolean = false,
     reorder: RowReorder? = null,
     showsDate: Boolean = true,
@@ -105,9 +129,18 @@ fun TaskRow(
     val statuses = context.statusesFor(summary)
     val colors = MaterialTheme.colorScheme
     var menuOpen by remember { mutableStateOf(false) }
-    val lift by animateDpAsState(if (reorder?.state?.draggedKey == task.id) 6.dp else 0.dp, label = "lift")
+    val lifted = reorder?.state?.draggedKey == task.id
+    val lift by animateDpAsState(if (lifted) 6.dp else 0.dp, label = "lift")
+    val shape = position.shape
+    // The content takes the presses, and the whole row shows them.
+    val presses = remember { MutableInteractionSource() }
+    val details = remember(summary, context.today, list, showsList, showsDate, formats) {
+        RowDetails.of(summary, context.today, list.takeIf { showsList }, showsDate, formats, TimeZone.currentSystemDefault())
+    }
+    // A row with chips has more air above its title, as in the handoff.
+    val top = if (details == null) 4.dp else 8.dp
 
-    Surface(shape = RowShape, shadowElevation = lift, color = Color.Transparent, modifier = modifier) {
+    Surface(shape = shape, shadowElevation = lift, color = Color.Transparent, modifier = modifier.segmentGap(position)) {
         SwipeActions(
             right = SwipeAction(
                 if (task.isCompleted) R.drawable.ic_undo else R.drawable.ic_check_circle,
@@ -122,53 +155,72 @@ fun TaskRow(
                     actions.askReschedule(task)
                 }
             },
-        ) { swiping ->
-            Surface(
-                shape = RowShape,
-                color = when {
-                    lift > 0.dp -> colors.surfaceContainerHigh
-                    swiping -> colors.surface
-                    else -> Color.Transparent
-                },
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .semantics { customActions = accessibilityActions(summary, statuses, actions, reorder) }
-                        .then(
-                            when {
-                                reorder != null -> Modifier
-                                    .clickable(onClick = onOpen)
-                                    .dragAfterLongPress(reorder.state, task.id) { menuOpen = true }
-                                drag != null -> Modifier.clickable(onClick = onOpen).drag { menuOpen = true }
-                                else -> Modifier.combinedClickable(
-                                    onLongClickLabel = "Show actions",
-                                    onLongClick = { menuOpen = true },
-                                    onClick = onOpen,
-                                )
-                            },
-                        )
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .padding(end = 12.dp),
-                ) {
-                    TaskCheckbox(task, summary.status.category == StatusCategory.CANCELLED, list?.color) { actions.toggle(summary) }
-                    Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            task.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
-                            color = if (task.isCompleted) colors.onSurfaceVariant else colors.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Details(summary, context.today, formats, list.takeIf { showsList }, showsDate)
+            shape = shape,
+        ) {
+            Surface(shape = shape, color = if (lifted) colors.surfaceContainerHigh else colors.surfaceContainer) {
+                Row(Modifier.indication(presses, ripple()).fillMaxWidth().padding(start = 4.dp)) {
+                    StatusCheckbox(
+                        task,
+                        summary.status.category,
+                        list?.color,
+                        onToggle = { actions.toggle(summary) },
+                        modifier = Modifier.padding(top = top),
+                        // Without statuses, a long press here still opens the menu, as anywhere else on the row.
+                        onLongPress = if (statuses.isNotEmpty()) ({ actions.askStatus(summary) }) else ({ menuOpen = true }),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { customActions = accessibilityActions(summary, statuses, actions, reorder) }
+                            .then(
+                                when {
+                                    reorder != null -> Modifier
+                                        .clickable(presses, indication = null, onClick = onOpen)
+                                        .dragAfterLongPress(reorder.state, task.id) { menuOpen = true }
+                                    drag != null -> Modifier.clickable(presses, indication = null, onClick = onOpen).drag { menuOpen = true }
+                                    else -> Modifier.combinedClickable(
+                                        interactionSource = presses,
+                                        indication = null,
+                                        onLongClickLabel = "Show actions",
+                                        onLongClick = { menuOpen = true },
+                                        onClick = onOpen,
+                                    )
+                                },
+                            )
+                            .heightIn(min = 56.dp)
+                            .padding(top = top, end = 12.dp),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 6.dp, top = 13.dp, bottom = if (details == null) 13.dp else 12.dp),
+                        ) {
+                            Text(
+                                task.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
+                                color = if (task.isCompleted) colors.onSurfaceVariant else colors.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (details != null) Details(details, task, summary, formats)
+                        }
+                        // Only for a status the checkbox doesn't already say, as on the Mac (D33).
+                        if (!summary.status.isBuiltIn) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clickable(onClickLabel = "Set status", role = Role.Button) { actions.askStatus(summary) }
+                                    .padding(start = 8.dp)
+                                    .semantics { contentDescription = "Status: ${summary.status.name}" },
+                            ) {
+                                StatusPill(summary.status, task.isCompleted)
+                            }
+                        }
+                        PriorityMark(task.priority)
                     }
-                    // Only for a status the checkbox doesn't already say, as on the Mac (D33).
-                    if (!summary.status.isBuiltIn) {
-                        StatusChip(summary.status, task.isCompleted) { actions.askStatus(summary) }
-                    }
-                    PriorityMark(task.priority)
                 }
                 TaskMenu(menuOpen, summary, hasStatuses = statuses.isNotEmpty(), actions) { menuOpen = false }
             }
@@ -179,7 +231,7 @@ fun TaskRow(
 private fun accessibilityActions(
     summary: TaskSummary,
     statuses: List<TaskStatus>,
-    actions: TaskActionsViewModel,
+    actions: TaskRowActions,
     reorder: RowReorder?,
 ): List<CustomAccessibilityAction> = buildList {
     val task = summary.task
@@ -199,7 +251,7 @@ private fun TaskMenu(
     open: Boolean,
     summary: TaskSummary,
     hasStatuses: Boolean,
-    actions: TaskActionsViewModel,
+    actions: TaskRowActions,
     close: () -> Unit,
 ) {
     val task = summary.task
@@ -220,97 +272,106 @@ private fun TaskMenu(
     }
 }
 
-/** A circle in the list's colour, filled when done, with a cross if a Cancelled status closed it. */
-@Composable
-internal fun TaskCheckbox(task: TaskItem, cancelled: Boolean, color: ListColor?, onToggle: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .toggleable(task.isCompleted, role = Role.Checkbox) {
-                if (it) haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                onToggle()
+/** What a row's chips show; null for a task with only a title. */
+private data class RowDetails(
+    val today: LocalDate,
+    val due: LocalDate?,
+    val showsDate: Boolean,
+    val repeats: Boolean,
+    /** When an open task's reminder rings, unless that's its due time, which the due chip's bell says. */
+    val reminder: String?,
+    val ringsAtDue: Boolean,
+    val list: TaskList?,
+) {
+    companion object {
+        /** The reminder is the time alone on the day the task is due (or today, with no date), else the day too, in this phone's zone. */
+        fun of(summary: TaskSummary, today: LocalDate, list: TaskList?, showsDate: Boolean, formats: DateFormats, zone: TimeZone): RowDetails? {
+            val task = summary.task
+            val due = task.dueDate.takeIf { showsDate || task.dueTime != null }
+            val repeats = task.repeatRule != null
+            val rings = task.reminder?.takeIf { !task.isCompleted }?.let { localTime(it.atMillis, zone) }
+            val dueAt = task.dueTime?.let { time -> task.dueDate?.atTime(time) }
+            val ringsAtDue = rings != null && due != null && rings == dueAt
+            val reminder = rings?.takeIf { !ringsAtDue }?.let { at ->
+                if (at.date == (task.dueDate ?: today)) formats.time(at.time) else formats.due(at.date, at.time, today)
             }
-            .semantics {
-                contentDescription = if (task.isCompleted) "Mark “${task.title}” as not done" else "Complete “${task.title}”"
-                stateDescription = if (!task.isCompleted) "Not done" else if (cancelled) "Cancelled" else "Done"
-            },
-    ) {
-        SymbolIcon(
-            when {
-                !task.isCompleted -> R.drawable.ic_circle
-                cancelled -> R.drawable.ic_cancel_fill
-                else -> R.drawable.ic_check_circle_fill
-            },
-            label = null,
-            tint = color?.color ?: MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+            if (list == null && due == null && !repeats && reminder == null && !ringsAtDue && summary.progress == null && summary.contexts.isEmpty()) {
+                return null
+            }
+            return RowDetails(today, due, showsDate, repeats, reminder, ringsAtDue, list)
+        }
     }
 }
 
-/** The second line; nothing at all for a task with only a title. */
+/** The chips under the title: due (with the repeat and reminder marks), reminder, sub-task progress, list and contexts. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Details(summary: TaskSummary, today: LocalDate, formats: DateFormats, list: TaskList?, showsDate: Boolean) {
-    val task = summary.task
-    val repeats = remember(task.rrule) { task.repeatRule != null }
-    val due = task.dueDate.takeIf { showsDate || task.dueTime != null }
-    if (list == null && due == null && summary.progress == null && !repeats && summary.contexts.isEmpty()) return
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (due != null) DueChip(task, due, today, formats, showsDate)
-        if (repeats) {
-            SymbolIcon(R.drawable.ic_repeat, "Repeats", Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Details(details: RowDetails, task: TaskItem, summary: TaskSummary, formats: DateFormats) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val due = details.due
+        if (due != null) {
+            DueChip(task, due, details.today, formats, details.showsDate, repeats = details.repeats, ringsAtDue = details.ringsAtDue)
+        } else if (details.repeats) {
+            MetaChip("Repeats", icon = R.drawable.ic_repeat)
+        }
+        details.reminder?.let { text ->
+            MetaChip(
+                text,
+                icon = R.drawable.ic_notifications,
+                modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "Reminder $text" },
+            )
         }
         summary.progress?.let { progress ->
-            Detail(
+            MetaChip(
                 "${progress.done}/${progress.total}",
-                R.drawable.ic_checklist,
-                Modifier.semantics(mergeDescendants = true) {
+                icon = R.drawable.ic_checklist,
+                modifier = Modifier.semantics(mergeDescendants = true) {
                     contentDescription = "${progress.done} of ${progress.total} sub-tasks done"
                 },
             )
         }
-        if (list != null) Detail(list.name, list.listIcon.drawable)
+        details.list?.let { list -> MetaChip(list.name, icon = list.listIcon.drawable, iconTint = list.color.color, maxWidth = 140.dp) }
         RowContexts(summary.contexts)
     }
 }
 
+/**
+ * The due date: "Today" stands out, and an open task's past date is in the
+ * error colours. [repeats] adds the repeat mark, and [ringsAtDue] a bell for
+ * a reminder at the due time.
+ */
 @Composable
-internal fun Detail(text: String, icon: Int, modifier: Modifier = Modifier) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = modifier) {
-        val color = MaterialTheme.colorScheme.onSurfaceVariant
-        SymbolIcon(icon, label = null, Modifier.size(16.dp), color)
-        Text(
-            text,
-            style = MaterialTheme.typography.labelMedium.tabular(),
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 140.dp),
-        )
-    }
-}
-
-@Composable
-internal fun DueChip(task: TaskItem, date: LocalDate, today: LocalDate, formats: DateFormats, showsDate: Boolean = true) {
-    val colors = MaterialTheme.colorScheme
+internal fun DueChip(
+    task: TaskItem,
+    date: LocalDate,
+    today: LocalDate,
+    formats: DateFormats,
+    showsDate: Boolean = true,
+    repeats: Boolean = false,
+    ringsAtDue: Boolean = false,
+) {
     val overdue = date < today && !task.isCompleted
+    val isToday = date == today && !task.isCompleted
     val time = task.dueTime
     val text = if (showsDate || time == null) formats.due(date, time, today) else formats.time(time)
-    Chip(
+    MetaChip(
         text,
-        when {
-            overdue -> colors.error
-            date == today && !task.isCompleted -> colors.primary
-            else -> colors.onSurfaceVariant
+        icon = when {
+            !showsDate -> R.drawable.ic_schedule
+            isToday -> R.drawable.ic_sunny
+            else -> R.drawable.ic_calendar_month
         },
-        Modifier.semantics { contentDescription = if (overdue) "Overdue, $text" else "Due $text" },
+        emphasis = when {
+            overdue -> ChipEmphasis.OVERDUE
+            isToday && showsDate -> ChipEmphasis.TODAY
+            else -> ChipEmphasis.PLAIN
+        },
+        trailingIcons = listOfNotNull(R.drawable.ic_notifications.takeIf { ringsAtDue }, R.drawable.ic_repeat.takeIf { repeats }),
+        modifier = Modifier.semantics(mergeDescendants = true) {
+            contentDescription = (if (overdue) "Overdue, $text" else "Due $text") +
+                (if (ringsAtDue) ", reminder at the due time" else "") +
+                (if (repeats) ", repeats" else "")
+        },
     )
 }
 
@@ -318,52 +379,18 @@ internal fun DueChip(task: TaskItem, date: LocalDate, today: LocalDate, formats:
 @Composable
 private fun RowContexts(contexts: List<ContextItem>) {
     for (context in contexts.take(SHOWN_CONTEXTS)) {
-        Chip("@${context.name}", contextColor, Modifier.widthIn(max = 120.dp))
+        MetaChip("@${context.name}", emphasis = ChipEmphasis.CONTEXT, maxWidth = 120.dp)
     }
     if (contexts.size > SHOWN_CONTEXTS) {
         val rest = contexts.drop(SHOWN_CONTEXTS)
-        Text(
+        MetaChip(
             "+${rest.size}",
-            style = MaterialTheme.typography.labelMedium.tabular(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.semantics { contentDescription = rest.joinToString { "@${it.name}" } },
+            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = rest.joinToString { "@${it.name}" } },
         )
     }
 }
 
 private const val SHOWN_CONTEXTS = 2
-
-@Composable
-internal fun Chip(text: String, tint: Color, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium.tabular(),
-        color = tint,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier.background(tint.copy(alpha = 0.12f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
-    )
-}
-
-/** Tinted by category. A tap picks another; the touch target is 48 dp high. */
-@Composable
-private fun StatusChip(status: TaskStatus, closed: Boolean, onClick: () -> Unit) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .clip(RowShape)
-            .clickable(onClickLabel = "Set status", role = Role.Button, onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 8.dp)
-            .semantics { contentDescription = "Status: ${status.name}" },
-    ) {
-        Chip(
-            status.name,
-            if (closed) MaterialTheme.colorScheme.onSurfaceVariant else status.category.tint,
-            Modifier.widthIn(max = 112.dp),
-        )
-    }
-}
 
 /** `!`, `!!` or `!!!`, as quick-add writes them. */
 @Composable
@@ -374,11 +401,93 @@ private fun PriorityMark(priority: Priority) {
         Priority.MEDIUM -> ListColor.AMBER.color to "Medium priority"
         Priority.HIGH -> MaterialTheme.colorScheme.error to "High priority"
     }
-    Text(
-        "!".repeat(priority.level),
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        color = color,
-        modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = label },
-    )
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.heightIn(min = 48.dp).padding(start = 8.dp)) {
+        Text(
+            "!".repeat(priority.level),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            modifier = Modifier.semantics { contentDescription = label },
+        )
+    }
 }
+
+/** Fake tasks for previews. */
+internal object PreviewTasks {
+    val today: LocalDate = LocalDate(2026, 12, 13)
+    private val inbox = TaskList("inbox", "Inbox", ListColor.SKY, "tray", "a", isInbox = true)
+    private val work = TaskList("work", "Work", ListColor.ROSE, "briefcase", "b", isInbox = false)
+    private val todo = TaskStatus(TaskStatus.TODO_ID, "TODO", StatusCategory.OPEN, "a")
+    private val done = TaskStatus(TaskStatus.DONE_ID, "DONE", StatusCategory.DONE, "z")
+    private val ongoing = TaskStatus("ongoing", "ONGOING", StatusCategory.ACTIVE, "c")
+    private val waiting = TaskStatus("waiting", "WAITING", StatusCategory.STALLED, "d")
+
+    val context = RowContext(
+        today,
+        mapOf(inbox.id to inbox, work.id to work),
+        mapOf(inbox.id to listOf(todo, ongoing, waiting, done), work.id to listOf(todo, done)),
+    )
+
+    fun task(
+        title: String,
+        list: TaskList = inbox,
+        due: LocalDate? = null,
+        time: LocalTime? = null,
+        remindAt: LocalTime? = null,
+        rrule: String? = null,
+        priority: Priority = Priority.NONE,
+        completed: Boolean = false,
+    ) = TaskItem(
+        id = title, listId = list.id, parentId = null, title = title, notesMd = null, priority = priority,
+        dueDate = due, dueTime = time,
+        reminder = remindAt?.let { Reminder.Absolute((due ?: today).atTime(it).toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds(), null) },
+        rrule = rrule, repeatFrom = RepeatFrom.DUE, seriesId = null, completedAt = if (completed) 1L else null, sortKey = title,
+    )
+
+    val rows: List<TaskSummary> = listOf(
+        TaskSummary(task("Help"), SubtaskProgress(0, 1), status = todo),
+        TaskSummary(task("Hello Test Task.", due = LocalDate(2026, 12, 14), remindAt = LocalTime(15, 0)), null, status = ongoing),
+        TaskSummary(task("Do laundry", due = today), SubtaskProgress(0, 1), listOf(ContextItem("home", "home")), status = todo),
+        TaskSummary(task("Waiting on the landlord about the boiler, who said he'd call back", due = LocalDate(2026, 12, 11), priority = Priority.HIGH), null, status = waiting),
+        TaskSummary(task("Water the plants", due = today, time = LocalTime(18, 30), rrule = "FREQ=WEEKLY", list = work), null, status = todo),
+        TaskSummary(task("Sync from android"), null, status = todo),
+        TaskSummary(task("Sync from Mac", completed = true), null, status = done),
+    )
+
+    val actions = object : TaskRowActions {
+        override fun toggle(summary: TaskSummary) = Unit
+        override fun askReschedule(task: TaskItem) = Unit
+        override fun askStatus(summary: TaskSummary) = Unit
+        override fun askList(task: TaskItem) = Unit
+        override fun delete(task: TaskItem) = Unit
+    }
+}
+
+@Composable
+private fun TaskRowsPreview(tone: Tone, showsList: Boolean = false, fontScale: Float = 1f) = PreviewSurface(tone) {
+    val formats = rememberDateFormats()
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+        LazyColumn(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            segmentedItems(PreviewTasks.rows, key = { it.task.id }) { summary, position ->
+                TaskRow(summary, PreviewTasks.context, formats, PreviewTasks.actions, onOpen = {}, position = position, showsList = showsList)
+            }
+        }
+    }
+}
+
+@Preview(name = "Task rows, dark", widthDp = 390, heightDp = 700)
+@Composable
+internal fun TaskRowsDark() = TaskRowsPreview(Tone.DARK)
+
+@Preview(name = "Task rows, light, with lists", widthDp = 390, heightDp = 780)
+@Composable
+internal fun TaskRowsLight() = TaskRowsPreview(Tone.LIGHT, showsList = true)
+
+@Preview(name = "Task rows, black", widthDp = 390, heightDp = 700)
+@Composable
+internal fun TaskRowsBlack() = TaskRowsPreview(Tone.BLACK)
+
+@Preview(name = "Task rows, 1.3× text", widthDp = 390, heightDp = 900)
+@Composable
+internal fun TaskRowsLargeText() = TaskRowsPreview(Tone.DARK, fontScale = 1.3f)

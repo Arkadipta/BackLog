@@ -88,8 +88,9 @@ class ListWidgetConfigureActivity : ComponentActivity() {
         }
         setContent {
             val wallpaperColors by container.settings.wallpaperColors.collectAsStateWithLifecycle()
+            val blackBackground by container.settings.blackBackground.collectAsStateWithLifecycle()
             val state by container.state.collectAsStateWithLifecycle()
-            BackLogTheme(wallpaperColors) {
+            BackLogTheme(wallpaperColors, blackBackground) {
                 val graph = (state as? DataState.Ready)?.graph
                 val lists: Flow<List<ListSummary>?> = remember(graph) { graph?.data?.lists?.lists() ?: flowOf(null) }
                 val todayCount: Flow<Int> = remember(graph) { graph?.data?.dates?.todayCount() ?: flowOf(0) }

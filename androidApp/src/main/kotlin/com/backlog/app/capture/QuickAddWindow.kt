@@ -69,10 +69,11 @@ internal fun QuickAddWindow(
     onClose: () -> Unit,
 ) {
     val wallpaperColors by container.settings.wallpaperColors.collectAsStateWithLifecycle()
+    val blackBackground by container.settings.blackBackground.collectAsStateWithLifecycle()
     val state by container.state.collectAsStateWithLifecycle()
     // The activity has asked already, as early as it can; this covers a retry's window too.
     LaunchedEffect(container) { container.open() }
-    BackLogTheme(wallpaperColors) {
+    BackLogTheme(wallpaperColors, blackBackground) {
         Box(
             contentAlignment = Alignment.BottomCenter,
             modifier = Modifier

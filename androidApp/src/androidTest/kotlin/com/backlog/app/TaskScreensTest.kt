@@ -265,6 +265,28 @@ class TaskScreensTest : AppHarness() {
         gone("ONGOING")
     }
 
+    @Test fun aLongPressOnTheCheckboxPicksAStatus() {
+        add("Write report")
+        launchInbox()
+        compose.onNodeWithContentDescription("Complete “Write report”").performTouchInput { longClick() }
+        shown("ONGOING")
+        assertFalse("the row's menu stays shut", isShown("Move to list"))
+        compose.onNodeWithText("ONGOING").performClick()
+        eventually { contents().open.single().status.name == "ONGOING" }
+        // Anywhere else on the row, a long press still opens its menu.
+        menu("Write report", "Move to list")
+        shown("Inbox")
+    }
+
+    @Test fun withoutStatusesALongPressOnTheCheckboxOpensTheMenu() {
+        runBlocking { for (status in TaskStatus.NEW_LIST_IDS) data.statuses.removeFromList(inbox, status) }
+        add("Write report")
+        launchInbox()
+        compose.onNodeWithContentDescription("Complete “Write report”").performTouchInput { longClick() }
+        shown("Move to list").assertIsDisplayed()
+        assertFalse(isShown("Set status"))
+    }
+
     @Test fun aListWithOnlyTodoAndDoneHasNoStatusUi() {
         runBlocking { for (status in TaskStatus.NEW_LIST_IDS) data.statuses.removeFromList(inbox, status) }
         add("Write report")

@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
@@ -68,6 +67,7 @@ import com.backlog.app.capture.QuickAddActivity
 import com.backlog.app.data.AppGraph
 import com.backlog.app.ui.tasks.DateFormats
 import com.backlog.app.ui.theme.ListIcon
+import com.backlog.app.ui.theme.WidgetUnticked
 import com.backlog.app.ui.theme.dark
 import com.backlog.app.ui.theme.light
 import com.backlog.app.ui.theme.listIcon
@@ -370,7 +370,7 @@ private val ListColor.provider: ColorProvider get() = ColorProvider(day = light,
  * Material's on-surface-variant greys. A checkbox's colours can't come from
  * the wallpaper's theme (Glance refuses resource-backed ones), so these are fixed.
  */
-private val UNTICKED = ColorProvider(day = Color(0xFF49454F), night = Color(0xFFCAC4D0))
+private val UNTICKED = ColorProvider(day = WidgetUnticked.light, night = WidgetUnticked.dark)
 
 /** Stable across redraws. UUIDs give 63 random-enough bits; any other id falls back to its hash. */
 private val WidgetRow.itemId: Long

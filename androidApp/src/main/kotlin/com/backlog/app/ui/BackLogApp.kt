@@ -35,9 +35,10 @@ import kotlinx.coroutines.flow.collectLatest
 @Composable
 fun BackLogApp(container: AppContainer) {
     val wallpaperColors by container.settings.wallpaperColors.collectAsStateWithLifecycle()
+    val blackBackground by container.settings.blackBackground.collectAsStateWithLifecycle()
     val state by container.state.collectAsStateWithLifecycle()
     LaunchedEffect(container) { container.open() }
-    BackLogTheme(wallpaperColors) {
+    BackLogTheme(wallpaperColors, blackBackground) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when (val s = state) {
                 // Opening takes a moment, so nothing is better than a flash of a spinner.

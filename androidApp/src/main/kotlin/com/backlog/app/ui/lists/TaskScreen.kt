@@ -58,8 +58,8 @@ internal fun TaskScreen(
         LazyColumn(
             state = column,
             contentPadding = PaddingValues(
-                start = padding.calculateStartPadding(direction) + 8.dp,
-                end = padding.calculateEndPadding(direction) + 8.dp,
+                start = padding.calculateStartPadding(direction) + 12.dp,
+                end = padding.calculateEndPadding(direction) + 12.dp,
                 top = padding.calculateTopPadding() + 8.dp,
                 bottom = padding.calculateBottomPadding() + BUTTON_SPACE,
             ),
@@ -69,14 +69,14 @@ internal fun TaskScreen(
     }
 }
 
-/** Above a group of rows. */
+/** Above a group of rows: 14 sp semibold, in `primary` unless it warns (D41). */
 @Composable
 internal fun GroupHeader(title: String, color: Color, modifier: Modifier = Modifier) {
     Text(
         title,
         style = MaterialTheme.typography.titleSmall,
         color = color,
-        modifier = modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+        modifier = modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp).semantics { heading() },
     )
 }
 
