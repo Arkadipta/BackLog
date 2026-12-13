@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon (4.6). The launcher starts the intent itself, so the activity is exported. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_task"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_new_task"
+        android:shortcutShortLabel="@string/new_task"
+        android:shortcutLongLabel="@string/shortcut_new_task_long">
+        <intent
+            android:action="com.backlog.app.action.NEW_TASK"
+            android:targetPackage="com.backlog.app"
+            android:targetClass="com.backlog.app.capture.QuickAddActivity" />
+    </shortcut>
+</shortcuts>

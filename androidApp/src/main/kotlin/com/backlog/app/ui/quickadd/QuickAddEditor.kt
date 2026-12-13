@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.backlog.app.R
 import com.backlog.app.ui.common.SymbolIcon
 import com.backlog.app.ui.common.onEnter
 import com.backlog.app.ui.tasks.rememberDateFormats
@@ -60,10 +62,17 @@ import com.backlog.app.ui.theme.tabular
  * Enter saves. Sub-tasks and notes on later lines come from a paste (spec,
  * Quick-add syntax), or from Shift+Enter on a hardware keyboard.
  *
+ * @param actions buttons that go before Add, such as the window's mic (4.6).
  * @param onSubmit Enter, or the Add button.
  */
 @Composable
-fun QuickAddEditor(model: QuickAddModel, focus: FocusRequester, modifier: Modifier = Modifier, onSubmit: () -> Unit) {
+fun QuickAddEditor(
+    model: QuickAddModel,
+    focus: FocusRequester,
+    modifier: Modifier = Modifier,
+    actions: @Composable () -> Unit = {},
+    onSubmit: () -> Unit,
+) {
     LaunchedEffect(model) { model.follow() }
     val formats = rememberDateFormats()
     val chips = model.today?.let { quickAddChips(model.result, model.lists, it, formats) }.orEmpty()
@@ -74,6 +83,7 @@ fun QuickAddEditor(model: QuickAddModel, focus: FocusRequester, modifier: Modifi
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Field(model, chips, focus, onSubmit)
+            AttachedNotes(model)
             Chips(chips)
             Suggestions(model)
             CreateListOffer(model)
@@ -88,6 +98,7 @@ fun QuickAddEditor(model: QuickAddModel, focus: FocusRequester, modifier: Modifi
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Destination(model, Modifier.weight(1f))
+            actions()
             Button(onClick = onSubmit, enabled = model.value.text.isNotBlank() && !model.isSaving) { Text("Add") }
         }
     }
@@ -169,6 +180,31 @@ private fun Chips(chips: List<QuickAddChip>) {
                 )
             }
         }
+    }
+}
+
+/** A shared link, which goes in the notes. The cross leaves it out. */
+@Composable
+private fun AttachedNotes(model: QuickAddModel) {
+    val notes = model.attachedNotes ?: return
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.small)
+            .padding(start = 12.dp),
+    ) {
+        SymbolIcon(R.drawable.ic_notes, label = null, Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            notes,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).semantics { contentDescription = "Notes: $notes" },
+        )
+        IconButton(onClick = model::removeAttachedNotes) { SymbolIcon(R.drawable.ic_close, "Leave out the notes") }
     }
 }
 

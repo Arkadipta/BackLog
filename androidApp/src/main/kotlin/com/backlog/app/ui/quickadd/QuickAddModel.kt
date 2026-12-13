@@ -8,6 +8,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.backlog.app.data.AppGraph
 import com.backlog.app.data.AppSettings
+import com.backlog.app.data.Writes
 import com.backlog.app.ui.lists.nextListColor
 import com.backlog.app.ui.tasks.quoted
 import com.backlog.model.TaskList
@@ -41,13 +42,23 @@ data class QuickAddDefaults(
  * [follow] keeps the lists and contexts current while the field shows.
  *
  * @param now the time, for how long text left without saving is kept.
+ * @param writes how saving writes, and where it says so: the app's snackbar,
+ *   unless the window (4.6) gives its own.
  */
 class QuickAddModel(
     private val graph: AppGraph,
     val defaults: QuickAddDefaults = QuickAddDefaults(),
     private val now: () -> Long = graph.data::nowMillis,
+    private val writes: Writes = graph.writes,
 ) {
     var value by mutableStateOf(TextFieldValue())
+        private set
+
+    /**
+     * Notes that come with the text but aren't in it: a shared link (4.6).
+     * Saving puts them after any notes typed after `//`.
+     */
+    var attachedNotes by mutableStateOf<String?>(null)
         private set
 
     /** Parts of the text that are plain title text, whatever they look like. */
@@ -162,6 +173,44 @@ class QuickAddModel(
         return true
     }
 
+    /**
+     * Puts [text] where the caret is, in place of any selection, with a space
+     * on either side where it would touch a word: what speech input heard.
+     * Unlike shared text, it's read as quick-add, so "tomorrow" sets the date.
+     */
+    fun insert(text: String) {
+        val words = text.trim()
+        if (words.isEmpty()) return
+        val old = value.text
+        val start = value.selection.min
+        val end = value.selection.max
+        val before = if (start > 0 && !old[start - 1].isWhitespace()) " " else ""
+        val after = if (end < old.length && !old[end].isWhitespace()) " " else ""
+        val inserted = before + words + after
+        replace(
+            TextFieldValue(old.replaceRange(start, end, inserted), TextRange(start + inserted.length)),
+            TextChange(start, end, inserted.length),
+        )
+    }
+
+    /**
+     * Starts afresh with [title] and [notes], from what another app shared
+     * (4.6). The title is plain text, so a headline's "today" or "+1" stays in
+     * it; what's typed after it is read as quick-add.
+     */
+    fun prefill(title: String, notes: String?) {
+        value = TextFieldValue(title, TextRange(title.length))
+        literalRanges = if (title.isEmpty()) emptyList() else listOf(TextSpan(0, title.length))
+        attachedNotes = notes
+        problem = null
+        keptUntil = null
+    }
+
+    /** Takes the shared notes off the task. */
+    fun removeAttachedNotes() {
+        attachedNotes = null
+    }
+
     /** Finishes the `@word` at the caret as the context [name]. */
     fun accept(name: String) {
         val word = contextWord ?: return
@@ -194,6 +243,7 @@ class QuickAddModel(
     private fun clear() {
         value = TextFieldValue()
         literalRanges = emptyList()
+        attachedNotes = null
     }
 
     // Saving ---------------------------------------------------------------------
@@ -209,7 +259,9 @@ class QuickAddModel(
         try {
             // Read afresh: a list made a moment ago, or a field saved as soon as it opened, must count.
             val lists = graph.data.lists.lists().first().map { it.list }
-            val result = parse(typed, literalRanges, lists, graph.data.contexts.names().first())
+            val parsed = parse(typed, literalRanges, lists, graph.data.contexts.names().first())
+            val attached = attachedNotes
+            val result = if (attached == null) parsed else parsed.copy(notes = listOfNotNull(parsed.notes, attached).joinToString("\n\n"))
             val title = result.title.trim()
             if (title.isEmpty()) {
                 problem = "Type a title too. Everything here reads as dates, lists or other details."
@@ -217,8 +269,11 @@ class QuickAddModel(
             }
             val list = destination(result, lists)
             val dueDate = if (defaults.dueToday) graph.data.dates.currentDate.first() else null
-            val saved = graph.writes.launch(
-                done = "Added ${quoted(title)}" + if (list == null) "" else " to ${list.name}",
+            // An unknown `+name` files the task in the fallback list. Saying so
+            // is the flag the spec asks of the widget, where no chip is left to see.
+            val unknown = (result.list as? ListMatch.Unknown)?.let { ". No list starts with ${quoted(it.name)}" }.orEmpty()
+            val saved = writes.launch(
+                done = "Added ${quoted(title)}" + (if (list == null) "" else " to ${list.name}") + unknown,
                 onFailure = { problem = it },
             ) {
                 val created = graph.data.tasks.createFromQuickAdd(result, list?.id, dueDate)
@@ -250,7 +305,7 @@ class QuickAddModel(
     /** Takes the "Create list" offer: the list gets a colour no other uses. */
     fun createList() {
         val name = proposedListName ?: return
-        graph.writes.launch(onFailure = { problem = it }) { graph.data.lists.create(name, nextListColor(lists)).undo }
+        writes.launch(onFailure = { problem = it }) { graph.data.lists.create(name, nextListColor(lists)).undo }
     }
 
     private companion object {

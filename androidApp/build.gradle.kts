@@ -50,6 +50,10 @@ dependencies {
     implementation(libs.markdown.renderer.m3)
     implementation(libs.androidx.work.runtime)
     implementation(libs.play.services.code.scanner)
+    implementation(libs.glance.appwidget)
+    constraints {
+        implementation(libs.androidx.fragment) { because("play-services-base asks for 1.0.0; registerForActivityResult needs 1.3.0 or later") }
+    }
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit4)

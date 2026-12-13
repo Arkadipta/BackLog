@@ -19,6 +19,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- The quick-add window's mic asks whether there's speech input (4.6). -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
+
     <!--
       No cloud or device-to-device backup. A copied database would carry this
       device's id to a second phone, and two devices must never stamp edits
@@ -43,7 +50,66 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- The launcher's "New task" when the app icon is long-pressed (4.6). -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!--
+          The quick-add window (4.6), for the widgets, the shortcut, the tile and
+          the share sheet. Its own task (no affinity) and out of Recents, so the
+          app's screens never come forward behind it. Exported for the launcher's
+          shortcut and the share sheet.
+        -->
+        <activity
+            android:name=".capture.QuickAddActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/new_task"
+            android:taskAffinity=""
+            android:theme="@style/Theme.BackLog.QuickAdd"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize">
+            <intent-filter android:label="@string/share_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".capture.QuickAddIconWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_icon_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_add_icon_widget" />
+        </receiver>
+        <receiver
+            android:name=".capture.QuickAddBarWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_bar_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_add_bar_widget" />
+        </receiver>
+
+        <service
+            android:name=".capture.NewTaskTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_add"
+            android:label="@string/new_task"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <!-- Alarms and notification buttons name this class, and the system sends the rest. Not exported, so no other app can. -->
         <receiver
             android:name=".remind.ReminderReceiver"
