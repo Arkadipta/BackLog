@@ -244,7 +244,35 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 - Phase 4's second gate check passes: from tapping the widget, a typed task is saved in under 3 s. Measure cold and warm starts and record both under Notes.
 - Sharing a page from Chrome creates a task with the link in its notes.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are:** `capture/`.
+  - `QuickAddActivity` is the window: its own task (`taskAffinity=""`), out of Recents, see-through, with no splash (Android gives translucent windows none). `QuickAddWindow` draws it: a dim that closes it on a tap, and a card at the bottom over the keyboard with `QuickAddEditor` in it, plus a mic in the editor's new `actions` slot.
+  - `QuickAddWidgets.kt` has the two Glance widgets and their receivers, `NewTaskTileService` the tile, and `SharedText` the rule for what the share sheet hands over. The shortcut is `res/xml/shortcuts.xml`, on `MainActivity`.
+  - **Glance 1.2.0**, the newest stable release. The widgets show nothing from the database, so nothing refreshes them; 4.7's list widget is the first that needs to. Their colours are the wallpaper's (Glance's dynamic theme), whatever the app's Wallpaper colours setting says.
+- **Opening it:** `QuickAddActivity.intent(context, listId, voice)`. `listId` files the task in that list unless the text names another, as a list screen's sheet does; 4.7's `+` passes it. `voice` starts speech input as the window opens; the bar widget's mic uses it. The shortcut and the tile send `ACTION_NEW_TASK`, and the share sheet `ACTION_SEND` with `text/plain`.
+- **Lean start:** `BackLogApplication` makes only the container, as before. The activity calls `container.open()` first thing, so the database opens while the window draws; the card shows at once and the field joins it when the database is open. Opening it also starts what the app's opening does (sync, the reminders' first plan), because the window counts as the app being on screen (D38).
+- **Closing:** Enter saves and closes. Enter in an empty field, Back, a tap on the dim, Home and anything else that stops the activity close it without saving, except speech input on top. Unsaved text waits a minute, as the sheet's does; `WindowModels` keeps one model per `QuickAddDefaults` for the process, because each window is a new activity.
+- **Saying where it went:** the window has no snackbar and closes as it saves, so a toast says "Added “X” to Inbox", with no Undo. `Writes` now takes where its messages go, and `QuickAddModel` takes a `Writes`. An unknown `+list` gets the sheet's warning chip and Create list offer; Enter without it files the task in the default list, and the toast adds "No list starts with “x”" (D39).
+- **Shared text** (D39): a link goes in the notes, and the title is the subject (Chrome sends the page's title), else the text around the link, else the link's host. The title is plain text, so a headline's "today" or "@home" stays in it; what's typed after it is quick-add. The link shows under the field with a cross to leave it out. `QuickAddModel.prefill` and `attachedNotes` do this, and saving puts the link after any notes typed after `//`.
+- **Speech:** `RecognizerIntent` through the activity-result API, so it needs `<queries>` for the intent, and the mic shows only when something handles it. What it hears goes in at the caret (`QuickAddModel.insert`) and is read as quick-add. On the emulator, Google's speech dialog opened over the window and Back returned to it; with `-no-audio` it heard nothing, so dictation itself wasn't tried.
+- **Tile:** Android 14 and later need `startActivityAndCollapse(PendingIntent)`; 12 and 13 only have the `Intent` form. On the lock screen it unlocks first.
+- **Dependencies:** `play-services-base` (4.5's scanner) brings Fragment 1.0.0, which lint rejects for the activity-result API, so a constraint lifts it to 1.9.1. Nothing uses fragments.
+- **Force stop cancels the widgets' taps.** After `am force-stop`, the first tap on a widget did nothing: Android cancels a force-stopped app's PendingIntents. The broadcast it caused restarted the process, Glance redrew the widget, and the next tap worked. An app the system kills, or one swiped from Recents, keeps them. To kill the process for a cold start, use `adb shell run-as com.backlog.app kill -9 <pid>`; `am kill` left it running.
+- **Measuring:** the window logs `ready N ms after onCreate` when the field shows, `submit` on Enter and `saved N ms after onCreate` (tag `QuickAdd`). Times below run from the system's `START` of the activity, which comes a moment after the tap.
+- **Evidence, 13 Dec 2026.**
+  - **The gate, on the API 36 emulator,** tapping the 1x1 widget on the home screen. Typing was `adb shell input text`, about 0.6 s.
+
+    | Start | Tap to first frame | Tap to field ready | Enter to saved | Tap to saved, with typing |
+    | --- | --- | --- | --- | --- |
+    | Cold (no process), 3 runs | 679, 709, 722 ms | 846, 893, 941 ms | 20, 22, 20 ms | 1.48, 1.55, 1.55 s |
+    | Warm (process alive), 3 runs | 88, 86, 85 ms | 88, 83, 82 ms | 15, 14, 50 ms | 0.41, 0.42, 0.61 s |
+
+    A cold start leaves about 2 s of the 3 for typing. Every task was in the database with its parsed date and priority.
+  - **Sharing from Chrome:** Wikipedia's "Mercury (planet)" page, shared to BackLog from Chrome's menu, opened the window over Chrome with the title "Mercury (planet) - Wikipedia" and the link in the notes row, its `(planet)` kept. Typing ` fri` and Enter saved it with that title, due Friday, and the notes `https://en.wikipedia.org/wiki/Mercury_(planet)`, and Chrome was back in front with the toast.
+  - **Also on the API 36 emulator:** both widgets placed from the picker (their previews and the widgets themselves, light and dark), the bar's main tap and its mic, the shortcut from a long press in the app drawer, the tile from the Quick Settings panel, an unknown list in dark mode and its toast, and Home closing the window.
+  - `:androidApp:connectedDebugAndroidTest`: 89 pass on each of API 31 and API 36 (79 before); `QuickAddWindowTest` is the new 10. `:androidApp:testDebugUnitTest`: 48 pass (36 before); `SharedTextTest` is the new 12. `lintDebug`: 0 errors, and 1 warning for the missing icon. No shared code changed.
+  - To check that the tests can fail, I broke the code two ways. Making a shared title quick-add again passed at first, because a typed date beat the title's; the test now prefills a date, a priority and a context, and catches it. Forgetting the text between windows fails `aTapOutsideTheCardClosesAndTheTextWaitsAMinute`.
+  - **Not yet tried on your phone:** the timings, the widgets in One UI's launcher, the tile, the shortcut, sharing, and dictation.
 
 ---
 

@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">BackLog</string>
+
+    <!-- Capture paths (4.6) -->
+    <string name="new_task">New task</string>
+    <string name="share_label">New task</string>
+    <string name="shortcut_new_task_long">New task</string>
+    <string name="widget_icon_label">Quick add</string>
+    <string name="widget_icon_description">Add a task with one tap</string>
+    <string name="widget_bar_label">Quick add bar</string>
+    <string name="widget_bar_description">Type or speak a new task</string>
 </resources>

@@ -25,8 +25,11 @@ class Messages {
 /**
  * Runs the repositories' writes in the app's scope, so leaving a screen never
  * cancels one halfway, and turns a failure into a snackbar.
+ *
+ * @param show where messages go: the snackbars' [Messages] in the app, a
+ *   toast in the quick-add window (4.6), which has no snackbar and closes at once.
  */
-class Writes(private val scope: CoroutineScope, private val messages: Messages) {
+class Writes(private val scope: CoroutineScope, private val show: (Message) -> Unit) {
     /**
      * Runs [block], which returns the write's inverse. With [done], a snackbar
      * then says so and offers Undo, unless nothing changed. The result is
@@ -40,13 +43,13 @@ class Writes(private val scope: CoroutineScope, private val messages: Messages) 
     ): Deferred<Boolean> = scope.async {
         try {
             val inverse = block()
-            if (done != null && !inverse.isEmpty) messages.show(Message(done, inverse))
+            if (done != null && !inverse.isEmpty) show(Message(done, inverse))
             true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val text = "That didn’t work: ${e.message ?: e}"
-            if (onFailure != null) onFailure(text) else messages.show(Message(text))
+            if (onFailure != null) onFailure(text) else show(Message(text))
             false
         }
     }

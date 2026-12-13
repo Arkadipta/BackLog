@@ -28,6 +28,10 @@ markdownRenderer = "0.46.0"
 # Background sync and the pairing code's scanner (4.5).
 androidxWork = "2.12.0"
 playServicesCodeScanner = "16.1.0"
+# The quick-add widgets (4.6) and the list widget (4.7).
+glance = "1.2.0"
+# Play services brings Fragment 1.0.0, too old for the activity-result API the quick-add window's mic uses (4.6).
+androidxFragment = "1.9.1"
 
 # Android app tests (4.1). Espresso before 3.7 fails on API 36.
 junit4 = "4.13.2"
@@ -71,6 +75,8 @@ androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
 androidx-work-runtime = { module = "androidx.work:work-runtime", version.ref = "androidxWork" }
+androidx-fragment = { module = "androidx.fragment:fragment", version.ref = "androidxFragment" }
+glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
 play-services-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version.ref = "playServicesCodeScanner" }
 markdown-renderer-m3 = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version.ref = "markdownRenderer" }
 androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }

@@ -356,6 +356,13 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - A failure is told in a notification once it has lasted an hour, or a day for the kinds that tend to pass (no connection, a Worker error, the daily limit). It's told once until a sync works again.
 - BackLog doesn't register `backlog://` links with Android. Any web page could then offer a link that pairs the phone with someone else's Worker.
 
+**D39. Android capture paths (13 Dec 2026).**
+- **An unknown `+list` in the widget's window.** The spec has the widget "file the task in the Inbox and flag it", written for a widget with no room to ask. The window is the sheet's editor, so it shows the same warning chip and Create list offer before saving. Enter without the offer files the task in the default list, as the Mac panel does (2.5), and the toast that confirms the save adds "No list starts with “x”". That message is the flag; no field or marker is stored on the task.
+- **Confirming a save.** The window closes as it saves, so a toast says where the task went, with no Undo. The task is a tap away in the app.
+- **Shared text.** A link goes in the notes. The title is the share's subject (Chrome sends the page's title), else the text around the link, else the link's host. Plain text without a link is the title, cut at a word after 120 characters, with all of it in the notes when it's longer or has several lines. The shared title is plain text and never read as quick-add, so a headline's "today" can't set a date; what's typed after it is read as usual.
+- **The window closes whenever it's left,** except for speech input. Its text waits a minute, as the sheet's does.
+- **The bar widget has a mic too,** which opens the window listening.
+
 ## Later phases
 
 **D27. Purging tombstones (task 6.1).** The data model says a tombstone is purged once it's more than 90 days old and every device has synced past it, but the roadmap never schedules this. Task 6.1 owns it:

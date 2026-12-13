@@ -150,7 +150,7 @@ class AppGraph(
     val sync: SyncController? = null,
 ) {
     val messages = Messages()
-    val writes = Writes(scope, messages)
+    val writes = Writes(scope, messages::show)
 
     /** The snackbar's Undo (D15). */
     fun undo(message: Message) {
