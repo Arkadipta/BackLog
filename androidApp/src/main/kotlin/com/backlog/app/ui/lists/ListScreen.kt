@@ -16,6 +16,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -71,7 +72,11 @@ import com.backlog.model.ListContents
 import com.backlog.model.TaskList
 import com.backlog.model.TaskSummary
 
-/** A list: its open tasks, then the Completed group, folded until it's opened. It closes if the list is deleted, here or on another device. */
+/**
+ * A list: its open tasks, then the Completed group, folded until it's opened.
+ * The Filter button and the quick status chips narrow both (5.8). It closes
+ * if the list is deleted, here or on another device.
+ */
 @Composable
 fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
     val model = graphViewModel { ListViewModel(it, listId) }
@@ -84,24 +89,40 @@ fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
 
     val formats = rememberDateFormats()
     val list = contents?.list
+    val filter = state?.filter ?: TaskFilter.NONE
+    var filtering by rememberSaveable { mutableStateOf(false) }
     ListPage(
-        contents, state?.context, formats, actions,
+        state?.shown, state?.context, formats, actions,
         moveTask = { id, order -> model.moveTask(id, order) },
         moveTaskBy = { id, by -> model.moveTask(id, by) },
         openTask = { open(TaskRoute(it)) },
         onBack = onBack,
-        menu = { if (list != null) ListMenu(list, listActions) },
+        menu = {
+            if (list != null) {
+                FilterButton(filter) { filtering = true }
+                ListMenu(list, listActions)
+            }
+        },
         button = { if (list != null) QuickAddButton(QuickAddDefaults(listId = listId), medium = true) },
+        filter = filter,
+        unfiltered = contents,
+        setFilter = model::setFilter,
     )
+    val current = state
+    if (filtering && current?.contents != null) {
+        FilterSheet(current.contents, current.filter, current.days, current.contexts, onApply = model::setFilter, onDismiss = { filtering = false })
+    }
     TaskPrompts(actions, state?.context, formats)
     ListActionsHost(listActions)
 }
 
 /**
  * The list screen without its view models, so previews can show it (D41):
- * the title block, the open tasks in a segmented group, and the Completed
- * pill with its own group under it. Nothing shows under the bar until
- * [contents] and [context] are read.
+ * the title block, the quick status chips, the open tasks in a segmented
+ * group, and the Completed pill with its own group under it. Nothing shows
+ * under the bar until [contents] and [context] are read.
+ *
+ * [contents] is what [filter] shows of [unfiltered], the list as read.
  */
 @Composable
 internal fun ListPage(
@@ -116,10 +137,16 @@ internal fun ListPage(
     menu: @Composable () -> Unit = {},
     button: @Composable () -> Unit = {},
     completedOpenAtFirst: Boolean = false,
+    filter: TaskFilter = TaskFilter.NONE,
+    unfiltered: ListContents? = contents,
+    setFilter: (TaskFilter) -> Unit = {},
 ) {
     var showsCompleted by rememberSaveable { mutableStateOf(completedOpenAtFirst) }
     val openTasks = contents?.open.orEmpty()
     val completed = contents?.completed.orEmpty()
+    // A filter for a closed status is for completed tasks, so it opens their group (which can still be folded).
+    val asksForClosed = contents != null && filter.asksForClosed(contents.statuses)
+    LaunchedEffect(asksForClosed) { if (asksForClosed) showsCompleted = true }
     val openIds = remember(openTasks) { openTasks.map { it.task.id } }
     val movable = remember(openTasks, completed, showsCompleted) {
         if (showsCompleted) openIds + completed.map { it.task.id } else openIds
@@ -131,7 +158,12 @@ internal fun ListPage(
     val header = if (list == null || context == null) {
         null
     } else {
-        TitleBlock(list.name, countsLine(openTasks.size, completed.size)) { size -> ListIconBadge(list.color, list.listIcon, size = size) }
+        val counts = if (filter.isOn && unfiltered != null) {
+            filteredCountsLine(openTasks.size, unfiltered.open.size, completed.size, unfiltered.completed.size)
+        } else {
+            countsLine(openTasks.size, completed.size)
+        }
+        TitleBlock(list.name, counts) { size -> ListIconBadge(list.color, list.listIcon, size = size) }
     }
     TaskScreen(header, onBack, menu, button, column) {
         if (list == null || context == null) return@TaskScreen
@@ -148,7 +180,24 @@ internal fun ListPage(
                 reorder = RowReorder(reorder) { by -> moveTaskBy(id, by) },
             )
         }
-        if (openTasks.isEmpty()) {
+        if (contents.statuses.any { !it.isBuiltIn }) {
+            item("quick", contentType = "quick") {
+                QuickStatusChips(contents.statuses, filter, Modifier.padding(bottom = 16.dp), onChange = setFilter)
+            }
+        }
+        if (openTasks.isEmpty() && filter.isOn) {
+            // Asked for closed statuses, completed tasks are the answer, so there's nothing to say about open ones.
+            if (!(asksForClosed && completed.isNotEmpty())) {
+                item("none") {
+                    NoTasks(
+                        R.drawable.ic_filter_alt_off, MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (completed.isEmpty()) "No tasks match the filter" else "No open tasks match the filter",
+                        Modifier.animateItem(),
+                        action = { TextButton(onClick = { setFilter(TaskFilter.NONE) }) { Text("Clear filter") } },
+                    )
+                }
+            }
+        } else if (openTasks.isEmpty()) {
             item("none") {
                 NoTasks(
                     list.listIcon.drawable, list.color.palette.accent, "No open tasks", Modifier.animateItem(),
@@ -238,16 +287,27 @@ private fun previewContents(count: Int? = null, empty: Boolean = false): ListCon
 }
 
 @Composable
-private fun ListPreview(contents: ListContents, tone: Tone = Tone.DARK, fontScale: Float = 1f, completedOpen: Boolean = false) =
+private fun ListPreview(
+    contents: ListContents,
+    tone: Tone = Tone.DARK,
+    fontScale: Float = 1f,
+    completedOpen: Boolean = false,
+    filter: TaskFilter = TaskFilter.NONE,
+) =
     PreviewSurface(tone) {
         val density = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
             ListPage(
-                contents, PreviewTasks.context, rememberDateFormats(), PreviewTasks.actions,
+                contents.filtered(filter, PreviewFilters.days), PreviewTasks.context, rememberDateFormats(), PreviewTasks.actions,
                 moveTask = { _, _ -> }, moveTaskBy = { _, _ -> }, openTask = {}, onBack = {},
-                menu = { IconButton(onClick = {}) { SymbolIcon(R.drawable.ic_more_vert, "More") } },
+                menu = {
+                    FilterButton(filter) {}
+                    IconButton(onClick = {}) { SymbolIcon(R.drawable.ic_more_vert, "More") }
+                },
                 button = { NewTaskButton(medium = true) {} },
                 completedOpenAtFirst = completedOpen,
+                filter = filter,
+                unfiltered = contents,
             )
         }
     }
@@ -275,3 +335,11 @@ internal fun ListEmpty() = ListPreview(previewContents(empty = true))
 @Preview(name = "List, 300 tasks", widthDp = 390, heightDp = 800)
 @Composable
 internal fun ListThreeHundred() = ListPreview(previewContents(count = 300))
+
+@Preview(name = "List, ONGOING chosen", widthDp = 390, heightDp = 700)
+@Composable
+internal fun ListFiltered() = ListPreview(previewContents(), filter = PreviewFilters.ongoing)
+
+@Preview(name = "List, a filter that matches nothing", widthDp = 390, heightDp = 700)
+@Composable
+internal fun ListFilteredToNothing() = ListPreview(previewContents(), filter = TaskFilter(due = DueFilter.OVERDUE, contextIds = setOf("home")))

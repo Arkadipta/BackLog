@@ -144,9 +144,16 @@ internal fun GroupHeader(title: String, color: Color, modifier: Modifier = Modif
     )
 }
 
-/** Where the rows would be. */
+/** Where the rows would be. [action] goes under the text, such as a filter's Clear filter. */
 @Composable
-internal fun NoTasks(@DrawableRes icon: Int, tint: Color, title: String, modifier: Modifier = Modifier, detail: String? = null) {
+internal fun NoTasks(
+    @DrawableRes icon: Int,
+    tint: Color,
+    title: String,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    action: (@Composable () -> Unit)? = null,
+) {
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -157,6 +164,7 @@ internal fun NoTasks(@DrawableRes icon: Int, tint: Color, title: String, modifie
         if (detail != null) {
             Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
+        action?.invoke()
     }
 }
 

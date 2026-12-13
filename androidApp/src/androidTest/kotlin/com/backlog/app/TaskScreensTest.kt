@@ -4,10 +4,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -75,6 +76,15 @@ class TaskScreensTest : AppHarness() {
         repeat(20) { moveBy(Offset(0f, byDp.dp.toPx() / 20), delayMillis = 16) }
         up()
     }
+
+    /** A status in the status dialog, not the quick chip of the same name under the title (5.8). */
+    private fun inDialog(text: String): SemanticsNodeInteraction {
+        val matcher = hasText(text) and hasAnyAncestor(isDialog())
+        eventually { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        return compose.onNode(matcher)
+    }
+
+    private fun describes(label: String) = compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty()
 
     private fun menu(title: String, item: String) {
         shown(title).performTouchInput { longClick() }
@@ -240,11 +250,11 @@ class TaskScreensTest : AppHarness() {
         swipe("Task 1", 200)
         shown("29 open · 1 done")
         // Below 29 rows, so it's composed only once scrolled to.
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Completed"))
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Completed"))
         gone("29 open · 1 done")
         // The title block has scrolled away; the bar shows the list's name instead.
         shown("Inbox").assertIsDisplayed()
-        compose.onNode(hasScrollAction()).performScrollToIndex(0)
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         shown("29 open · 1 done")
     }
 
@@ -267,29 +277,30 @@ class TaskScreensTest : AppHarness() {
         launchInbox()
         assertFalse("TODO has no chip", isShown("TODO"))
         menu("Write report", "Set status")
-        shown("ONGOING").performClick()
+        inDialog("ONGOING").performClick()
         eventually { contents().open.single().status.name == "ONGOING" }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Status: ONGOING").performClick()
-        shown("CANCELLED").performClick()
+        inDialog("CANCELLED").performClick()
         shown("Cancelled “Write report”").assertIsDisplayed()
         assertTrue(task(id)!!.isCompleted)
         compose.onNodeWithText("Undo").performClick()
         eventually { contents().open.singleOrNull()?.status?.name == "ONGOING" }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Status: ONGOING").performClick()
-        shown("TODO").performClick()
+        inDialog("TODO").performClick()
         eventually { contents().open.single().status.id == TaskStatus.TODO_ID }
-        gone("ONGOING")
+        // The row's pill goes; the quick chip "ONGOING" under the title stays.
+        eventually { !describes("Status: ONGOING") }
     }
 
     @Test fun aLongPressOnTheCheckboxPicksAStatus() {
         add("Write report")
         launchInbox()
         compose.onNodeWithContentDescription("Complete “Write report”").performTouchInput { longClick() }
-        shown("ONGOING")
+        inDialog("ONGOING")
         assertFalse("the row's menu stays shut", isShown("Move to list"))
-        compose.onNodeWithText("ONGOING").performClick()
+        inDialog("ONGOING").performClick()
         eventually { contents().open.single().status.name == "ONGOING" }
         // Anywhere else on the row, a long press still opens its menu.
         menu("Write report", "Move to list")

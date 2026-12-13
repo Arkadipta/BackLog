@@ -57,6 +57,21 @@ class AppSettings(context: Context, name: String = "settings") {
         prefs.edit { putBoolean(CALENDAR_SHOWS_COMPLETED, on) }
     }
 
+    private val _listFilters = MutableStateFlow(
+        prefs.all.mapNotNull { (key, value) ->
+            if (key.startsWith(LIST_FILTER) && value is String) key.removePrefix(LIST_FILTER) to value else null
+        }.toMap(),
+    )
+
+    /** Each list's filter (5.8, D41), by list id, as `TaskFilter.encode` wrote it. A list without one isn't here. */
+    val listFilters: StateFlow<Map<String, String>> = _listFilters.asStateFlow()
+
+    /** [encoded] null takes the list's filter off. */
+    fun setListFilter(listId: String, encoded: String?) {
+        _listFilters.value = if (encoded == null) _listFilters.value - listId else _listFilters.value + (listId to encoded)
+        prefs.edit { if (encoded == null) remove(LIST_FILTER + listId) else putString(LIST_FILTER + listId, encoded) }
+    }
+
     /** Whether this phone has asked to show notifications. It asks once; Settings has the way back. */
     var askedToNotify: Boolean
         get() = prefs.getBoolean(ASKED_TO_NOTIFY, false)
@@ -113,6 +128,7 @@ class AppSettings(context: Context, name: String = "settings") {
         private const val BLACK_BACKGROUND = "blackBackground"
         private const val ASKED_TO_NOTIFY = "askedToNotify"
         private const val CALENDAR_SHOWS_COMPLETED = "calendarShowsCompleted"
+        private const val LIST_FILTER = "listFilter."
         private const val DAY_MONTH = "dayMonth"
         private const val MONTH_DAY = "monthDay"
 

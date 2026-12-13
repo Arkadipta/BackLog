@@ -27,9 +27,15 @@ import com.backlog.app.ui.detail.TaskDetailsLargeText
 import com.backlog.app.ui.detail.TaskDetailsNothing
 import com.backlog.app.ui.detail.TaskDetailsNothingLight
 import com.backlog.app.ui.detail.TaskDetailsSubtask
+import com.backlog.app.ui.lists.FilterSheetBlack
+import com.backlog.app.ui.lists.FilterSheetDark
+import com.backlog.app.ui.lists.FilterSheetLargeText
+import com.backlog.app.ui.lists.FilterSheetLight
 import com.backlog.app.ui.lists.ListBlack
 import com.backlog.app.ui.lists.ListDark
 import com.backlog.app.ui.lists.ListEmpty
+import com.backlog.app.ui.lists.ListFiltered
+import com.backlog.app.ui.lists.ListFilteredToNothing
 import com.backlog.app.ui.lists.ListLargeText
 import com.backlog.app.ui.lists.ListLight
 import com.backlog.app.ui.lists.ListThreeHundred
@@ -83,6 +89,12 @@ class PreviewsTest {
         Shown("list-large-text", 1300.dp) { ListLargeText() },
         Shown("list-empty", 600.dp) { ListEmpty() },
         Shown("list-300", 800.dp) { ListThreeHundred() },
+        Shown("list-filtered", 700.dp) { ListFiltered() },
+        Shown("list-filtered-to-nothing", 700.dp) { ListFilteredToNothing() },
+        Shown("filter-sheet-dark", null) { FilterSheetDark() },
+        Shown("filter-sheet-light", null) { FilterSheetLight() },
+        Shown("filter-sheet-black", null) { FilterSheetBlack() },
+        Shown("filter-sheet-large-text", null) { FilterSheetLargeText() },
     )
 
     @Test fun theStatusCheckboxPreviewShowsAllFiveCategories() {
@@ -138,6 +150,23 @@ class PreviewsTest {
                     assertTrue(isShown("300 open · 1 done"))
                     assertTrue(isShown("Task 1: Hello Test Task."))
                     assertTrue("lazy: only what fits is composed", !isShown("Task 300: Help"))
+                }
+                "list-filtered" -> {
+                    for (text in listOf("1 of 6 open · 0 of 1 done", "All", "ONGOING", "WAITING", "Hello Test Task.")) assertTrue(text, isShown(text))
+                    assertTrue("filtered out", !isShown("Do laundry"))
+                }
+                "list-filtered-to-nothing" -> for (text in listOf("No tasks match the filter", "Clear filter")) assertTrue(text, isShown(text))
+                "filter-sheet-dark", "filter-sheet-large-text" -> {
+                    for (text in listOf("Filter Inbox", "Reset", "TODO", "ONGOING", "WAITING", "DONE", "Overdue", "This week", "No date", "@home", "Show 1 task")) {
+                        assertTrue(text, isShown(text))
+                    }
+                    assertTrue("only the list's own contexts before a search", !isShown("@work"))
+                }
+                "filter-sheet-light" -> assertTrue(isShown("Show 0 tasks"))
+                "filter-sheet-black" -> {
+                    // "e" matches 10 of the 15: the chosen garden, then 8 of the other 9.
+                    assertTrue(isShown("@garden"))
+                    assertTrue(isShown("1 more. Keep typing to narrow them down."))
                 }
                 "task-details-subtask" -> {
                     assertTrue(isShown("Sub-task of"))
