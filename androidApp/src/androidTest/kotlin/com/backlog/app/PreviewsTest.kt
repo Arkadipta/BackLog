@@ -21,6 +21,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.backlog.app.ui.common.BadgesPreview
 import com.backlog.app.ui.common.LazySegmentedPreview
 import com.backlog.app.ui.common.SegmentedGroupPreview
+import com.backlog.app.ui.detail.TaskDetailsEverything
+import com.backlog.app.ui.detail.TaskDetailsEverythingBlack
+import com.backlog.app.ui.detail.TaskDetailsLargeText
+import com.backlog.app.ui.detail.TaskDetailsNothing
+import com.backlog.app.ui.detail.TaskDetailsNothingLight
+import com.backlog.app.ui.detail.TaskDetailsSubtask
 import com.backlog.app.ui.tasks.MetaChipPreview
 import com.backlog.app.ui.tasks.StatusCheckboxPreview
 import com.backlog.app.ui.tasks.TaskRowsBlack
@@ -57,6 +63,12 @@ class PreviewsTest {
         Shown("task-rows-light", 780.dp) { TaskRowsLight() },
         Shown("task-rows-black", 700.dp) { TaskRowsBlack() },
         Shown("task-rows-large-text", 900.dp) { TaskRowsLargeText() },
+        Shown("task-details-everything", 1200.dp) { TaskDetailsEverything() },
+        Shown("task-details-everything-black", 1200.dp) { TaskDetailsEverythingBlack() },
+        Shown("task-details-large-text", 1500.dp) { TaskDetailsLargeText() },
+        Shown("task-details-nothing", 1000.dp) { TaskDetailsNothing() },
+        Shown("task-details-nothing-light", 1000.dp) { TaskDetailsNothingLight() },
+        Shown("task-details-subtask", 400.dp) { TaskDetailsSubtask() },
     )
 
     @Test fun theStatusCheckboxPreviewShowsAllFiveCategories() {
@@ -78,6 +90,9 @@ class PreviewsTest {
         for ((index, preview) in previews.withIndex()) {
             shown = index
             compose.waitForIdle()
+            // Saved first, so a preview that fails its check can be looked at.
+            val image = compose.onRoot().captureToImage().asAndroidBitmap()
+            File(folder, "${preview.name}.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
             when (preview.name) {
                 "segmented-group" -> assertTrue(isShown("Wishlist"))
                 "segmented-group-300" -> assertTrue(isShown("Row 1"))
@@ -86,9 +101,20 @@ class PreviewsTest {
                     assertTrue(isShown("Hello Test Task."))
                     assertTrue(isShown("ONGOING"))
                 }
+                "task-details-everything", "task-details-everything-black", "task-details-large-text" -> {
+                    for (text in listOf("Plan the Goa trip", "ONGOING", "Tomorrow", "1 hour before", "High", "Weekly", "@home", "1 of 3", "Book flights")) {
+                        assertTrue(text, isShown(text))
+                    }
+                    assertTrue(compose.onAllNodesWithContentDescription("Mark done").fetchSemanticsNodes().isNotEmpty())
+                }
+                "task-details-nothing", "task-details-nothing-light" -> {
+                    for (text in listOf("Hello Test Task.", "TODO", "None", "Never", "none yet", "Notes in markdown")) assertTrue(text, isShown(text))
+                }
+                "task-details-subtask" -> {
+                    assertTrue(isShown("Sub-task of"))
+                    assertTrue(isShown("Plan the Goa trip"))
+                }
             }
-            val image = compose.onRoot().captureToImage().asAndroidBitmap()
-            File(folder, "${preview.name}.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
 

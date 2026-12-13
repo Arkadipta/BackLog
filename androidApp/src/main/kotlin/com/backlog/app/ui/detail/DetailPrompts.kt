@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.backlog.app.ui.common.ChoiceDialog
 import com.backlog.app.ui.common.DateDialog
+import com.backlog.app.ui.common.ExtraButton
 import com.backlog.app.ui.common.TimeDialog
 import com.backlog.app.ui.quickadd.title
 import com.backlog.app.ui.tasks.DateFormats
@@ -53,8 +54,20 @@ internal fun DetailPrompts(detail: TaskDetail, today: LocalDate, formats: DateFo
         null -> Unit
         DetailPrompt.PickPriority ->
             ChoiceDialog("Priority", Priority.entries, task.priority, { it.title }, model::setPriority, model::dismiss)
-        DetailPrompt.PickDueDate -> DateDialog(task.dueDate ?: today, { model.setDue(it, task.dueTime) }, model::dismiss)
-        DetailPrompt.PickDueTime -> TimeDialog("Due time", task.dueTime ?: NINE, { model.setDue(task.dueDate, it) }, model::dismiss)
+        // The due tile holds the date and the time: Time goes on to the time, keeping the date picked.
+        DetailPrompt.PickDueDate -> DateDialog(
+            initial = task.dueDate ?: today,
+            onPick = { model.setDue(it, task.dueTime) },
+            onDismiss = model::dismiss,
+            extra = ExtraButton("Time") { model.prompt = DetailPrompt.PickDueTime(it) },
+        )
+        is DetailPrompt.PickDueTime -> TimeDialog(
+            title = "Due time",
+            initial = task.dueTime ?: NINE,
+            onPick = { model.setDue(prompt.date, it) },
+            onDismiss = model::dismiss,
+            extra = ExtraButton("All day") { model.setDue(prompt.date, null) },
+        )
         DetailPrompt.PickReminder -> ChoiceDialog(
             title = "Reminder",
             options = ReminderChoice.all(task),

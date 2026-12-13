@@ -5,15 +5,19 @@ import androidx.compose.ui.text.font.FontWeight
 import com.backlog.app.ui.detail.NotesLinks
 import com.backlog.app.ui.detail.ReminderChoice
 import com.backlog.app.ui.detail.RepeatDraft
-import com.backlog.app.ui.detail.reminderNote
+import com.backlog.app.ui.detail.ReminderWords
+import com.backlog.app.ui.detail.reminderWarning
 import com.backlog.app.ui.detail.reminderStart
-import com.backlog.app.ui.detail.reminderValue
+import com.backlog.app.ui.detail.reminderWords
 import com.backlog.app.ui.detail.ruleOrProblem
+import com.backlog.app.ui.detail.statusAfter
 import com.backlog.app.ui.search.highlighted
 import com.backlog.app.ui.tasks.DateFormats
 import com.backlog.app.ui.tasks.offsetLabel
 import com.backlog.model.Priority
 import com.backlog.model.Reminder
+import com.backlog.model.StatusCategory
+import com.backlog.model.TaskStatus
 import com.backlog.model.RepeatFrom
 import com.backlog.model.TaskItem
 import com.backlog.model.TextSpan
@@ -118,21 +122,37 @@ class TaskDetailTextTest {
         val formats = DateFormats.of(Locale.UK, is24Hour = true) { mapOf("dMMM" to "d MMM", "dMMMyyyy" to "d MMM yyyy", "EEEdMMM" to "EEE d MMM", "Hm" to "HH:mm").getOrDefault(it, it) }
         val now = millis("2026-12-08T10:20")
         val fixed = Reminder.Absolute(millis("2026-12-09T09:00"), null)
-        assertEquals("Tomorrow 09:00", reminderValue(fixed, date, zone, formats))
-        assertEquals("Rings Wed 9 Dec 09:00.", reminderNote(task(reminder = fixed), now, zone, formats))
+        assertEquals(ReminderWords("09:00", "Rings Wed 9 Dec"), reminderWords(fixed, now, zone, formats))
+        assertNull(reminderWarning(task(reminder = fixed), now, formats))
         val offset = Reminder.BeforeDue(60, millis("2026-12-08T08:00"), null)
-        assertEquals("1 hour before", reminderValue(offset, date, zone, formats))
+        assertEquals(ReminderWords("08:00", "1 hour before"), reminderWords(offset, now, zone, formats))
+        assertEquals(ReminderWords("09:00", "Rang Wed 9 Dec"), reminderWords(fixed, millis("2026-12-09T09:30"), zone, formats))
         assertEquals(
-            "Rang Tue 8 Dec 08:00. The task is all-day, so this counts back from 09:00.",
-            reminderNote(task(date, reminder = offset), now, zone, formats),
+            "The task is all-day, so the reminder counts back from 09:00.",
+            reminderWarning(task(date, reminder = offset), now, formats),
         )
-        assertEquals("Rang Tue 8 Dec 08:00.", reminderNote(task(date, LocalTime(9, 0), offset), now, zone, formats))
-        assertNull(reminderNote(task(), now, zone, formats))
+        assertNull(reminderWarning(task(date, LocalTime(9, 0), offset), now, formats))
+        assertNull(reminderWarning(task(), now, formats))
         assertEquals(
-            "Rings Wed 9 Dec 09:00. BackLog’s notifications are off, so it won’t show: see Settings.",
-            reminderNote(task(reminder = fixed), now, zone, formats, canNotify = false),
+            "BackLog’s notifications are off, so the reminder won’t show: see Settings.",
+            reminderWarning(task(reminder = fixed), now, formats, canNotify = false),
         )
-        assertEquals("once it's past, it doesn't matter", "Rang Tue 8 Dec 08:00.", reminderNote(task(date, LocalTime(9, 0), offset), now, zone, formats, canNotify = false))
+        assertNull("once it's past, it doesn't matter", reminderWarning(task(date, LocalTime(9, 0), offset), now, formats, canNotify = false))
+    }
+
+    @Test fun theSplitButtonStepsToTheNextStatusAndWraps() {
+        fun status(id: String, category: StatusCategory) = TaskStatus(id, id.uppercase(), category, id)
+        val todo = status("todo", StatusCategory.OPEN)
+        val ongoing = status("ongoing", StatusCategory.ACTIVE)
+        val done = status("done", StatusCategory.DONE)
+        val cancelled = status("cancelled", StatusCategory.CANCELLED)
+        val set = listOf(todo, ongoing, done, cancelled)
+        assertEquals(ongoing, statusAfter(todo, set))
+        assertEquals(done, statusAfter(ongoing, set))
+        assertEquals(cancelled, statusAfter(done, set))
+        assertEquals("wraps to the first", todo, statusAfter(cancelled, set))
+        assertEquals("one the list doesn't use steps to the first", todo, statusAfter(status("waiting", StatusCategory.STALLED), set))
+        assertNull("nothing to step to", statusAfter(todo, listOf(todo)))
     }
 
     @Test fun notesOpenOnlyWebAndMailLinks() {

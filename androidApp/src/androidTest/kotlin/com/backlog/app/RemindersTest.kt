@@ -326,13 +326,13 @@ class RemindersTest : AppHarness() {
         val second = add("Pay rent", now() + HOUR)
         val app = launch(system).also { containers += it }
         app.toOpen.value = TaskRoute(first)
-        eventually { isShown("Due date") && isShown("Call bank") }
+        eventually { isShown("Priority") && isShown("Call bank") }
         app.toOpen.value = TaskRoute(second)
-        eventually { isShown("Due date") && isShown("Pay rent") }
+        eventually { isShown("Priority") && isShown("Pay rent") }
         compose.waitForIdle()
         assertNull(app.toOpen.value)
         compose.onNodeWithContentDescription("Back").performClick()
-        eventually { isShown("Due date") && isShown("Call bank") }
+        eventually { isShown("Priority") && isShown("Call bank") }
     }
 
     @Test fun theAppSaysWhenNotificationsAreOff() {
@@ -341,7 +341,7 @@ class RemindersTest : AppHarness() {
         val id = add("Call bank", now() + HOUR)
         val app = launch(system).also { containers += it }
         app.toOpen.value = TaskRoute(id)
-        eventually { compose.onAllNodes(hasText("so it won’t show", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        eventually { compose.onAllNodes(hasText("so the reminder won’t show", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Back").performClick()
         eventually { isShown("New list") }
         compose.onNodeWithContentDescription("Settings").performClick()
