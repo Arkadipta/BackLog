@@ -31,7 +31,7 @@ struct BackLogApp: App {
 }
 
 /// The menu bar's commands (spec, Main window keys). Keys without Cmd (N,
-/// Space, Tab, D, R, E, P, M, C, S, J, K) are handled by the task list, since a
+/// which is also ⌘N here, Space, Tab, D, R, E, P, M, C, S, J, K) are handled by the task list, since a
 /// menu key equivalent would take them from text fields too; their items
 /// are here without a key, and the palette shows every key.
 private struct MainCommands: Commands {
@@ -59,8 +59,9 @@ private struct MainCommands: Commands {
             item(.search, key: "f")
         }
         CommandGroup(replacing: .newItem) {
-            item(.newTask)
+            item(.newTask, key: "n")
             item(.newList, key: "n", modifiers: [.command, .shift])
+            item(.newContext)
         }
         CommandMenu("Task") {
             item(.complete)

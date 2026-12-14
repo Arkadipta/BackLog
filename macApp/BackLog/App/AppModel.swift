@@ -106,9 +106,17 @@ final class AppModel {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             }
             let data = try await openLocalData(directory: directory?.path(percentEncoded: false))
+            #if DEBUG
+            if environment.seedsPreviewData { try await PreviewModels.seedIfEmpty(data) }
+            #endif
             let notifications: NotificationScheduling? = usesSystemServices ? SystemNotifications() : nil
             let secrets: SecretStore? = usesSystemServices ? KeychainSecretStore(service: environment.keychainService) : nil
             phase = .ready(ReadyModels(data: data, settings: settings, notifications: notifications, secrets: secrets))
+            #if DEBUG
+            if let screen = environment.previewScreen.flatMap(MainWindowPreviewKind.init(rawValue:)), let ready {
+                Task { await PreviewModels.show(screen, in: ready) }
+            }
+            #endif
         } catch {
             phase = .failed(error.localizedDescription)
         }
@@ -122,6 +130,9 @@ final class AppModel {
 /// repositories; shared code has no ViewModels (spec, Rules for the shared core).
 @MainActor @Observable
 final class ReadyModels {
+    /// The database the models wrap. Screens go through the models; previews
+    /// use it to add data (5.11).
+    let data: LocalData
     let settings: AppSettings
     let navigation: NavigationModel
     let undo: UndoModel
@@ -151,6 +162,7 @@ final class ReadyModels {
     /// a saved pairing is picked up and syncs on its triggers; without, sync
     /// keeps its secret in memory and runs only when asked.
     init(data: LocalData, settings: AppSettings, notifications: NotificationScheduling? = nil, secrets: SecretStore? = nil) {
+        self.data = data
         self.settings = settings
         navigation = NavigationModel()
         undo = UndoModel(repository: data.undo)

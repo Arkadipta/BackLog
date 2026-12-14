@@ -37,10 +37,13 @@ struct MetaChip: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(selected ? .white : iconTint ?? foreground)
                 }
-                Text(text)
-                    .font(.system(size: 11, weight: strong ? .semibold : .regular).monospacedDigit())
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                // Empty for an icon alone, such as the repeat mark.
+                if !text.isEmpty {
+                    Text(text)
+                        .font(.system(size: 11, weight: strong ? .semibold : .regular).monospacedDigit())
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
             .foregroundStyle(foreground)
             .padding(.horizontal, 7)
@@ -76,9 +79,10 @@ extension MetaChip {
 
     /// Today in the accent colour and overdue in red; other days, and any
     /// day on a done task, plain.
-    static func due(_ label: DueLabel, completed: Bool) -> MetaChip {
+    /// `bell` when the reminder rings at the due time (5.11).
+    static func due(_ label: DueLabel, completed: Bool, bell: Bool = false) -> MetaChip {
         let tint: Color? = completed ? nil : label.isOverdue ? .red : label.isToday ? .accentColor : nil
-        return MetaChip(text: label.text, tint: tint, strong: tint != nil)
+        return MetaChip(text: label.text, icon: bell ? "bell" : nil, tint: tint, strong: tint != nil)
     }
 
     static func context(_ name: String) -> MetaChip {

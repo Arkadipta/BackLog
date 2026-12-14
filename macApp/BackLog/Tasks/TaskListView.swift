@@ -1,3 +1,4 @@
+import AppKit
 import BackLogCore
 import SwiftUI
 
@@ -13,6 +14,7 @@ struct TaskListView: View {
         let openRows = isCurrent ? model.openRows : []
         let completedRows = isCurrent ? model.completedRows : []
         TaskListContainer(models: models, rows: openRows + completedRows) {
+            TitleHeader(icon: .list(list), title: list.name, subtitle: isCurrent ? model.contents.map(Self.counts) ?? "" : "")
             ForEach(openRows) { row in
                 TaskRowView(models: models, row: row).taskListRow(row)
             }
@@ -33,6 +35,11 @@ struct TaskListView: View {
         .navigationTitle(list.name)
         .onChange(of: list.id, initial: true) { model.show(list.id) }
     }
+
+    /// "5 open · 1 done": top-level tasks, cancelled ones counted as done.
+    static func counts(_ contents: ListContents) -> String {
+        "\(contents.open.count) open · \(contents.completed.count) done"
+    }
 }
 
 /// Today or Planned: tasks grouped by due date (D10).
@@ -51,11 +58,14 @@ struct DateTasksView: View {
         let sections = kind == .today ? dateViews.today : dateViews.planned
         let groups = sections.map { (group: $0.group, rows: TaskRow.rows(for: $0.tasks, in: models.tasks)) }
         TaskListContainer(models: models, rows: groups.flatMap(\.rows)) {
-            ForEach(groups, id: \.group) { group, rows in
-                Section(group.title) {
-                    ForEach(rows) { row in
+            TitleHeader(icon: kind == .today ? .today : .planned, title: kind.title, subtitle: subtitle(sections))
+            ForEach(sections, id: \.group) { section in
+                Section {
+                    ForEach(TaskRow.rows(for: section.tasks, in: models.tasks)) { row in
                         TaskRowView(models: models, row: row, showsList: true).taskListRow(row)
                     }
+                } header: {
+                    SectionHeading(title: section.group.title, count: section.tasks.count)
                 }
             }
             AddTaskRow(prompt: "Add a task due today", defaults: .init(dueToday: true), models: models)
@@ -71,12 +81,21 @@ struct DateTasksView: View {
             }
         }
         .navigationTitle(kind.title)
-        .navigationSubtitle(subtitle)
     }
 
-    private var subtitle: String {
-        guard kind == .today, let date = models.dateViews.currentDate else { return "" }
-        return date.utc.formatted(Date.FormatStyle(timeZone: .gmt).weekday(.wide).day().month(.wide))
+    /// Today: the date and how many are open. Planned: "5 tasks across 3 lists".
+    private func subtitle(_ sections: [DueSection]) -> String {
+        let tasks = sections.flatMap(\.tasks)
+        switch kind {
+        case .today:
+            let date = models.dateViews.currentDate.map {
+                $0.utc.formatted(Date.FormatStyle(timeZone: .gmt).weekday(.wide).day().month(.wide))
+            }
+            return [date, "\(tasks.count) open"].compactMap(\.self).joined(separator: " · ")
+        case .planned:
+            let lists = Set(tasks.map(\.task.listId)).count
+            return "\(tasks.count) \(tasks.count == 1 ? "task" : "tasks") across \(lists) \(lists == 1 ? "list" : "lists")"
+        }
     }
 }
 
@@ -92,6 +111,10 @@ struct ContextTasksView: View {
         let contents = model.contents?.context.id == context.id ? model.contents : nil
         let rows = TaskRow.rows(for: contents?.tasks ?? [], in: models.tasks)
         TaskListContainer(models: models, rows: rows) {
+            TitleHeader(
+                icon: .context, title: "@" + context.name,
+                subtitle: contents.map { "\($0.tasks.count) open · across all lists" } ?? ""
+            )
             ForEach(rows) { row in
                 TaskRowView(models: models, row: row, showsList: true).taskListRow(row)
             }
@@ -107,7 +130,6 @@ struct ContextTasksView: View {
             }
         }
         .navigationTitle("@" + context.name)
-        .navigationSubtitle("Context")
         .onChange(of: context.id, initial: true) { model.showContents(context.id) }
         .onDisappear { model.stopShowing(context.id) }
     }
@@ -141,7 +163,7 @@ private struct TaskListContainer<Content: View>: View {
                 content
             }
             .listStyle(.inset)
-            .environment(\.defaultMinListRowHeight, 44)
+            .environment(\.defaultMinListRowHeight, 40)
             .focused($focused)
             .onKeyPress(phases: .down, action: handle)
             .contextMenu(forSelectionType: String.self) { ids in
@@ -248,7 +270,7 @@ private struct AddTaskRow: View {
     let models: ReadyModels
 
     var body: some View {
-        TaskAddField(prompt: prompt, target: .task, defaults: defaults, models: models)
+        TaskAddField(prompt: prompt, target: .task, defaults: defaults, models: models, showsHint: true)
             // Under the rows' checkboxes: their padding, triangle and space.
             .padding(.leading, 28)
             .rowHeight()
@@ -262,18 +284,19 @@ private struct CompletedHeader: View {
 
     var body: some View {
         Button { model.showsCompleted.toggle() } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
                     .rotationEffect(.degrees(model.showsCompleted ? 90 : 0))
                     .frame(width: 16)
-                Text("Completed").font(.subheadline.weight(.semibold))
-                Text(count, format: .number).font(.subheadline.monospacedDigit())
+                Text("Completed").font(.system(size: 12, weight: .semibold))
+                Text(count, format: .number).font(.system(size: 12).monospacedDigit())
                 Spacer(minLength: 0)
             }
             .foregroundStyle(.secondary)
             .padding(.horizontal, 4)
-            .frame(height: 44)
+            .padding(.top, 10)
+            .frame(height: 40)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -296,6 +319,89 @@ extension View {
         selectionDisabled(row.item == nil)
             .moveDisabled(row.item == nil)
             .listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
+            // The handoff's 2 pt between rows, so a selected row's edge stands clear.
+            .listRowInsets(EdgeInsets(top: 1, leading: 8, bottom: 1, trailing: 8))
+    }
+}
+
+/// The view's title in the content (5.11): its icon and name at 28 pt bold,
+/// and a line of counts under it. It's the list's first row, so it scrolls
+/// with the tasks, and it tells the list's table to leave selected rows to
+/// `TaskRowView`, which draws the handoff's selection.
+private struct TitleHeader: View {
+    let icon: ViewIcon
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 10) {
+                Image(systemName: icon.symbol)
+                    .font(.system(size: 21, weight: .medium))
+                    .foregroundStyle(icon.color)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.system(size: 28, weight: .bold))
+                    .kerning(-0.3)
+                    .lineLimit(2)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Text(subtitle)
+                .font(.system(size: 12).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.leading, 34)
+        }
+        .padding(.leading, 6)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(NoTableHighlight())
+        .plainListRow()
+    }
+}
+
+/// Today's and Planned's date headings, with their counts.
+private struct SectionHeading: View {
+    let title: String
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).fontWeight(.bold)
+            Text(count, format: .number).monospacedDigit()
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(.secondary)
+        .padding(.leading, 26)
+        .padding(.top, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Finds the `NSTableView` behind the SwiftUI `List` it's in and turns off
+/// its selection highlight. Selection, keys and drags work as before; the
+/// rows draw the selected style themselves. SwiftUI has no modifier for it
+/// on the Mac (checked in Xcode 27.2's SDK).
+private struct NoTableHighlight: NSViewRepresentable {
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> NSView { Probe() }
+
+    func updateNSView(_ view: NSView, context: NSViewRepresentableContext<Self>) {
+        (view as? Probe)?.apply()
+    }
+
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+        }
+
+        func apply() {
+            var view = superview
+            while let current = view, !(current is NSTableView) { view = current.superview }
+            guard let table = view as? NSTableView, table.selectionHighlightStyle != .none else { return }
+            table.selectionHighlightStyle = .none
+        }
     }
 }

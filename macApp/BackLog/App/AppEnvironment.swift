@@ -11,6 +11,12 @@ struct AppEnvironment {
     var opensDatabaseAtLaunch = true
     /// Where the sync secret is kept in the Keychain (3.5).
     var keychainService = "com.backlog.app.sync"
+    /// A scratch profile run with `BACKLOG_SEED=preview` fills an empty
+    /// database with `PreviewData`, for screenshots (5.11). Debug only.
+    var seedsPreviewData = false
+    /// With `BACKLOG_SHOW=list`, `planned` or `emptyList` as well, the window
+    /// opens on that main-window preview's screen (`MainWindowPreviewKind`).
+    var previewScreen: String?
 
     static var current: AppEnvironment {
         var result = AppEnvironment()
@@ -20,6 +26,8 @@ struct AppEnvironment {
             result.defaults = UserDefaults(suiteName: "com.backlog.app.\(profile)") ?? .standard
             result.databaseDirectory = .applicationSupportDirectory.appending(path: "BackLog-\(profile)")
             result.keychainService = "com.backlog.app.sync.\(profile)"
+            result.seedsPreviewData = env["BACKLOG_SEED"] == "preview"
+            result.previewScreen = env["BACKLOG_SHOW"]
         }
         result.opensDatabaseAtLaunch = env["XCTestConfigurationFilePath"] == nil
         #endif

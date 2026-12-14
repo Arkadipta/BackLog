@@ -6,6 +6,8 @@ import Foundation
 /// the menus and the command palette all run these, so they behave alike.
 enum Command: Hashable {
     case newTask, newList
+    /// The sidebar's New Context (5.11).
+    case newContext
     case complete, rename, addSubtask
     case indent, outdent
     case field(FieldKind)
@@ -25,15 +27,17 @@ enum Command: Hashable {
     static let all: [Command] = [
         .newTask, .complete, .rename, .addSubtask, .field(.due), .field(.reminder), .field(.repeats),
         .field(.priority), .field(.list), .field(.contexts), .status(forward: true), .status(forward: false), .indent, .outdent, .moveUp, .moveDown, .delete,
-        .undo, .redo, .newList, .search, .toggleInspector, .go(.today), .go(.planned), .go(.calendar),
+        .undo, .redo, .newList, .newContext, .search, .toggleInspector, .go(.today), .go(.planned), .go(.calendar),
         .calendarMode(.month), .calendarMode(.week), .calendarCompleted,
     ]
 
     /// The keys, as the palette shows them.
     var shortcut: String? {
         switch self {
+        // N in the list, ⌘N anywhere (D43).
         case .newTask: "N"
         case .newList: "⇧⌘N"
+        case .newContext: nil
         case .complete: "Space"
         case .rename: "↩"
         case .addSubtask: nil
@@ -62,6 +66,7 @@ enum Command: Hashable {
         switch self {
         case .newTask: "plus"
         case .newList: "folder.badge.plus"
+        case .newContext: "at.badge.plus"
         case .complete: "checkmark.circle"
         case .rename: "pencil"
         case .addSubtask: "checklist"
@@ -177,7 +182,7 @@ extension ReadyModels {
         switch command {
         case .newTask:
             return !search.isActive && navigation.selection != .calendar && navigation.selection != nil
-        case .newList, .toggleInspector, .search, .go:
+        case .newList, .newContext, .toggleInspector, .search, .go:
             return true
         case .calendarMode, .calendarCompleted:
             return !search.isActive && navigation.selection == .calendar
@@ -212,6 +217,7 @@ extension ReadyModels {
         switch command {
         case .newTask: "New Task"
         case .newList: "New List…"
+        case .newContext: "New Context…"
         case .complete: context.currentTask?.isCompleted == true ? "Mark as Not Done" : "Complete"
         case .rename: "Rename"
         case .addSubtask: "Add Sub-task"
@@ -250,6 +256,7 @@ extension ReadyModels {
         switch command {
         case .newTask: newTask()
         case .newList: lists.startCreating()
+        case .newContext: contexts.startCreating()
         case .complete: toggleComplete()
         case .rename:
             if let item = selectedRow?.item { tasks.renamingId = item.id }

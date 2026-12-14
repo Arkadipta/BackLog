@@ -1,37 +1,15 @@
 import BackLogCore
 import SwiftUI
 
-/// Search results in the middle column. Up and Down move the selection from
-/// the field, Return opens the selected result in its list, and Escape goes
-/// back to the view search replaced.
+/// Search results in the middle column. The field is the toolbar's (5.11):
+/// Up and Down there move the selection, Return opens the selected result in
+/// its list, and Escape goes back to the view search replaced.
 struct SearchView: View {
     let models: ReadyModels
-    @FocusState private var fieldFocused: Bool
 
     var body: some View {
         @Bindable var search = models.search
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search titles and notes", text: $search.query)
-                    .textFieldStyle(.plain)
-                    .font(.title3)
-                    .focused($fieldFocused)
-                    .onSubmit(openSelected)
-                    .onKeyPress(.downArrow) { search.moveSelection(by: 1); return .handled }
-                    .onKeyPress(.upArrow) { search.moveSelection(by: -1); return .handled }
-                if !search.query.isEmpty {
-                    Button { search.query = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Clear")
-                }
-                Button("Done") { search.end() }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            Divider()
             List(selection: $search.selectedId) {
                 ForEach(search.hits, id: \.task.id) { hit in
                     SearchHitRow(hit: hit, models: models)
@@ -46,7 +24,6 @@ struct SearchView: View {
         }
         .onExitCommand { search.end() }
         .navigationTitle("Search")
-        .onChange(of: search.focusRequest, initial: true) { fieldFocused = true }
     }
 
     @ViewBuilder
@@ -76,8 +53,8 @@ private struct SearchHitRow: View {
         let task = hit.task
         let list = models.lists.list(task.listId)
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(list?.color.color ?? .secondary)
+            StatusGlyph(category: task.isCompleted ? .done : .open, tint: list?.color.color ?? .secondary)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
                 .accessibilityLabel(task.isCompleted ? "Done" : "Open")
             VStack(alignment: .leading, spacing: 2) {
                 Text(Highlights.text(task.title, hit.titleHighlights))
@@ -91,7 +68,7 @@ private struct SearchHitRow: View {
                 }
                 HStack(spacing: 6) {
                     if let list {
-                        Label(list.name, systemImage: list.symbolName)
+                        RowListLabel(list: list)
                     }
                     if task.isSubtask {
                         Text("Sub-task")

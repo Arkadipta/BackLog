@@ -1,3 +1,4 @@
+import BackLogCore
 import SwiftUI
 
 /// Sidebar, middle column, and inspector (spec, Mac app › Three surfaces).
@@ -8,6 +9,7 @@ struct MainView: View {
     var body: some View {
         @Bindable var navigation = models.navigation
         @Bindable var undo = models.undo
+        @Bindable var contexts = models.contexts
         NavigationSplitView {
             SidebarView(models: models)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 340)
@@ -35,6 +37,7 @@ struct MainView: View {
                 }
         }
         .sheet(isPresented: $navigation.showsPalette) { PaletteView(models: models) }
+        .sheet(isPresented: $contexts.isCreating) { NewContextSheet(models: models) }
         // Writes register their inverses with the window's undo manager (D15),
         // so Edit › Undo names them and text fields keep their own undo.
         .onChange(of: undoManager, initial: true) { _, manager in models.undo.manager = manager }
@@ -56,6 +59,43 @@ struct MainView: View {
     }
 }
 
+/// New Context… (5.11): a name, then the context's view. A name that
+/// exists, ignoring case, shows that context instead.
+private struct NewContextSheet: View {
+    let models: ReadyModels
+    @State private var name = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("New Context").font(.headline)
+            TextField("Name", text: $name, prompt: Text("home, phone, errands…"))
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(create)
+            Text("Give a task a context with @name in its title, or in its inspector.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Create", action: create)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(name.trimmed.trimmingCharacters(in: ["@"]).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 340)
+    }
+
+    private func create() {
+        let name = name
+        dismiss()
+        Task { await models.contexts.create(named: name) }
+    }
+}
+
 /// The view the sidebar selected.
 private struct MiddleColumn: View {
     let models: ReadyModels
@@ -70,12 +110,26 @@ private struct MiddleColumn: View {
                 models.search.end()
             }
             .toolbar {
-                titleIcon
-                ToolbarItem {
-                    Button("Search", systemImage: "magnifyingglass") { models.search.begin() }
-                        .help("Search all lists (⌘F)")
+                if !titleInContent { titleIcon }
+                // Without the title, nothing else pushes the items to the trailing edge.
+                if titleInContent { ToolbarSpacer(.flexible) }
+                // One glass group (D43). Filter arrives with its popover in 5.13.
+                ToolbarItemGroup {
+                    Button("Filter", systemImage: "line.3.horizontal.decrease") {}
+                        .disabled(true)
+                        .help("Filter")
+                    Button("Calendar", systemImage: "calendar") { models.perform(.go(.calendar)) }
+                        .help("Calendar (⌘3)")
                 }
+                ToolbarSpacer(.fixed)
+                ToolbarItem {
+                    ToolbarSearchField(models: models)
+                }
+                // The inspector's toggle comes next, in its own glass.
+                ToolbarSpacer(.fixed)
             }
+            // The list views show their title in the content (5.11).
+            .toolbar(removing: titleInContent ? .title : nil)
             .overlay(alignment: .bottom) { NoticeView(navigation: models.navigation) }
             .confirmationDialog(
                 "Complete the sub-tasks too?",
@@ -97,6 +151,16 @@ private struct MiddleColumn: View {
             .alert("That didn’t work", isPresented: isPresent($tasks.errorMessage), presenting: tasks.errorMessage) { _ in
                 Button("OK") {}
             } message: { Text($0) }
+    }
+
+    /// Whether the content draws the view's title: a list, Today, Planned
+    /// and a context do; search and the calendar leave it to the toolbar.
+    private var titleInContent: Bool {
+        guard !models.search.isActive else { return false }
+        switch models.navigation.selection {
+        case .today, .planned, .list, .context: return true
+        case .calendar, nil: return false
+        }
     }
 
     /// The view's icon, left of its title: `navigationTitle` takes only
@@ -164,6 +228,77 @@ private struct TitleIcon: View {
     }
 }
 
+/// The toolbar's search field (5.11): ⌘F or a click opens search in the
+/// middle column, and typing searches. Up and Down move the selection in the
+/// results, Return opens the selected one in its list, and Escape (or ×)
+/// goes back to the view search replaced. Outside search it shows its key.
+private struct ToolbarSearchField: View {
+    let models: ReadyModels
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let search = models.search
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Search", text: text, prompt: Text("Search"))
+                .textFieldStyle(.plain)
+                .labelsHidden()
+                .focused($focused)
+                .onSubmit(openSelected)
+                .onKeyPress(.downArrow) { search.moveSelection(by: 1); return .handled }
+                .onKeyPress(.upArrow) { search.moveSelection(by: -1); return .handled }
+                .onExitCommand(perform: end)
+                .accessibilityLabel("Search titles and notes")
+            if search.isActive {
+                Button(action: end) {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Close search (esc)")
+                .accessibilityLabel("Close search")
+            } else if !focused {
+                Text("⌘F")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(width: 210, height: 28)
+        .onChange(of: search.focusRequest) { focused = true }
+        .onChange(of: focused) { _, isFocused in
+            if isFocused, !search.isActive { search.begin() }
+        }
+        .onChange(of: search.isActive) { _, active in
+            if !active { focused = false }
+        }
+    }
+
+    /// The query shows only while search is open; it's kept for next time.
+    private var text: Binding<String> {
+        let search = models.search
+        return Binding(
+            get: { search.isActive ? search.query : "" },
+            set: { text in
+                if !search.isActive { search.begin() }
+                search.query = text
+            }
+        )
+    }
+
+    private func openSelected() {
+        guard let hit = models.search.selectedHit else { return }
+        models.open(hit.task)
+    }
+
+    private func end() {
+        models.search.end()
+        models.navigation.wantsListFocus = true
+    }
+}
+
 /// The toolbar's band, shown in every view (dogfood.md item 7). Left to
 /// itself, macOS 26 and later leave it off over a list scrolled to the top in
 /// the key window, but draw it over Today's and Planned's pinned headers, over
@@ -194,3 +329,99 @@ private struct NoticeView: View {
         }
     }
 }
+
+#if DEBUG
+/// The main window's previews (5.11), on `PreviewModels`' seeded database.
+/// `MainWindowTests` draws the same ones.
+enum MainWindowPreviewKind: String, CaseIterable {
+    /// The Inbox with "Hello Test Task." selected, as the handoff draws it.
+    case list
+    /// Planned, grouped by date, each row with its list.
+    case planned
+    /// A list with no tasks.
+    case emptyList
+    /// 300 lists and 50 contexts: the sidebar shows its search.
+    case manyLists
+    /// The same, on the Contexts side, with a context shown.
+    case manyContexts
+    /// Search's results, with the field in the toolbar.
+    case search
+    /// The calendar, which keeps the toolbar's title.
+    case calendar
+}
+
+extension PreviewModels {
+    /// Shows the preview's view once its data is in.
+    static func show(_ kind: MainWindowPreviewKind, in models: ReadyModels) async {
+        switch kind {
+        case .list:
+            for _ in 0..<200 where models.lists.lists.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+            if case .list = models.navigation.selection {} else if let inbox = models.lists.lists.first(where: \.isInbox) {
+                models.navigation.go(to: .list(inbox.id))
+            }
+            for _ in 0..<200 where models.taskList.contents == nil { try? await Task.sleep(for: .milliseconds(10)) }
+            models.navigation.selectedTaskId = models.taskList.contents?.open
+                .first { $0.task.title == "Hello Test Task." }?.task.id
+            models.navigation.showsInspector = true
+        case .planned:
+            models.navigation.go(to: .planned)
+        case .emptyList:
+            for _ in 0..<200 where models.lists.lists.count < PreviewData.lists.count {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            if let wishlist = models.lists.lists.first(where: { $0.name == "Wishlist" }) {
+                models.navigation.go(to: .list(wishlist.id))
+            }
+        case .search:
+            models.search.begin()
+            models.search.query = "re"
+        case .calendar:
+            models.navigation.go(to: .calendar)
+        case .manyLists, .manyContexts:
+            try? await addMany(to: models)
+            if kind == .manyContexts, let context = models.contexts.summaries.first(where: { $0.context.name == "home" }) {
+                models.navigation.go(to: .context(context.context.id))
+            } else {
+                models.navigation.go(to: .planned)
+            }
+        }
+    }
+
+    /// Lists and contexts up to 300 and 50, named in order.
+    static func addMany(to models: ReadyModels, lists: Int = 300, contexts: Int = 50) async throws {
+        for _ in 0..<200 where models.lists.lists.count < PreviewData.lists.count {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        let data = models.data
+        let colors = ListColor.allCases
+        for index in models.lists.lists.count..<lists {
+            _ = try await data.lists.create(name: String(format: "Project %03d", index), color: colors[index % colors.count], icon: nil)
+        }
+        for index in models.contexts.summaries.count..<contexts {
+            _ = try await data.contexts.create(name: String(format: "place-%02d", index))
+        }
+        for _ in 0..<300 where models.lists.lists.count < lists || models.contexts.summaries.count < contexts {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}
+
+struct MainWindowPreview: View {
+    let kind: MainWindowPreviewKind
+
+    var body: some View {
+        WithPreviewModels { models in
+            MainView(models: models).task { await PreviewModels.show(kind, in: models) }
+        }
+        .frame(width: 1280, height: 800)
+    }
+}
+
+#Preview("Main window: a list") { MainWindowPreview(kind: .list) }
+#Preview("Main window: Planned") { MainWindowPreview(kind: .planned) }
+#Preview("Main window: an empty list") { MainWindowPreview(kind: .emptyList) }
+#Preview("Main window: 300 lists") { MainWindowPreview(kind: .manyLists) }
+#Preview("Main window: 50 contexts") { MainWindowPreview(kind: .manyContexts) }
+#Preview("Main window: search") { MainWindowPreview(kind: .search) }
+#Preview("Main window: calendar") { MainWindowPreview(kind: .calendar) }
+#endif

@@ -7,8 +7,9 @@ struct ViewIcon: Equatable {
     let symbol: String
     let color: Color
 
-    static let today = ViewIcon(symbol: "sun.max", color: .accentColor)
-    static let planned = ViewIcon(symbol: "calendar.badge.clock", color: .accentColor)
+    /// The handoff's tiles: Today blue, Planned purple.
+    static let today = ViewIcon(symbol: "sun.max", color: .blue)
+    static let planned = ViewIcon(symbol: "calendar.badge.clock", color: .purple)
     static let calendar = ViewIcon(symbol: "calendar", color: .accentColor)
     static let context = ViewIcon(symbol: "at", color: Color.context)
     static let search = ViewIcon(symbol: "magnifyingglass", color: .secondary)

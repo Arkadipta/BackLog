@@ -1,11 +1,14 @@
 import BackLogCore
 import SwiftUI
 
-/// A task's or sub-task's row: 44 pt high, highlighted on hover (spec, Visual design).
+/// A task's or sub-task's row (5.11): 40 pt high, its status glyph as the
+/// checkbox, the title, and its details as chips on the right. The task list
+/// draws the selection itself (`isSelected`), as the handoff does: an accent
+/// tint with a thin accent edge, not the system's solid highlight.
 struct TaskRowView: View {
     let models: ReadyModels
     let row: TaskRow
-    /// Today and Planned say which list each task is in.
+    /// Today, Planned and a context's view say which list each task is in.
     var showsList = false
     @State private var hovering = false
 
@@ -33,41 +36,25 @@ struct TaskRowView: View {
     /// One step in from the parent's checkbox.
     private static let subtaskIndent: CGFloat = 44
 
+    private var isSelected: Bool { models.navigation.selectedTaskId == row.id }
+
     private func task(_ summary: TaskSummary) -> some View {
         let item = summary.task
         return HStack(spacing: 8) {
             disclosure(item, hasSubtasks: summary.progress != nil)
-            Checkbox(item: item, color: color(of: item), model: models.tasks, cancelled: summary.status.category == .cancelled)
+            Checkbox(item: item, color: color(of: item), model: models.tasks, category: summary.status.category)
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    TaskTitle(item: item, model: models.tasks)
-                    if !summary.contexts.isEmpty, models.tasks.renamingId != item.id {
-                        RowContexts(contexts: summary.contexts, models: models)
-                    }
-                }
+                TaskTitle(item: item, model: models.tasks, selected: isSelected)
                 if showsList, let list = models.lists.list(item.listId) {
-                    Label(list.name, systemImage: list.symbolName)
-                        .labelStyle(.titleAndIcon)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    RowListLabel(list: list)
                 }
             }
             Spacer(minLength: 8)
-            if summary.status.showsOnRow {
-                StatusChip(status: summary.status, closed: item.isCompleted)
+            RowChips(summary: summary, today: models.dateViews.currentDate) { context in
+                models.navigation.go(to: .context(context.id))
             }
-            if let progress = summary.progress {
-                Label("\(progress.done)/\(progress.total)", systemImage: "checklist")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("\(progress.done) of \(progress.total) sub-tasks done")
-            }
-            RepeatMark(item: item)
-            DueChip(item: item, today: models.dateViews.currentDate)
-            PriorityMark(priority: item.priority)
         }
-        .modifier(RowBackground(hovering: $hovering))
+        .modifier(RowBackground(hovering: $hovering, selected: isSelected))
         .popover(item: fieldEditor(for: item.id), arrowEdge: .bottom) { editor in
             FieldPopover(kind: editor.kind, task: item, contexts: summary.contexts, models: models)
         }
@@ -92,11 +79,11 @@ struct TaskRowView: View {
     private func subtask(_ item: TaskItem) -> some View {
         HStack(spacing: 8) {
             Checkbox(item: item, color: color(of: item), model: models.tasks)
-            TaskTitle(item: item, model: models.tasks)
+            TaskTitle(item: item, model: models.tasks, selected: isSelected)
             Spacer(minLength: 8)
         }
         .padding(.leading, Self.subtaskIndent)
-        .modifier(RowBackground(hovering: $hovering))
+        .modifier(RowBackground(hovering: $hovering, selected: isSelected))
     }
 
     /// A task without sub-tasks shows its triangle only on hover, to add the first one.
@@ -120,55 +107,118 @@ struct TaskRowView: View {
     }
 }
 
-/// A row's contexts after its title (2.9), kept small so the due chip and
-/// the priority mark still fit: at most two chips, each cut short if it's
-/// long, then a count of the rest. The title gives way first. A click shows
-/// the context's view.
-private struct RowContexts: View {
-    let contexts: [ContextItem]
-    let models: ReadyModels
-
-    static let shown = 2
-    static let chipWidth: CGFloat = 110
+/// A task's list under its title, on Today, Planned and a context's view:
+/// the list's icon in its colour, and its name.
+struct RowListLabel: View {
+    let list: TaskList
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
+            ListIcon(list: list, size: 10)
+            Text(list.name).lineLimit(1)
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("In \(list.name)")
+    }
+}
+
+/// A task's details, right-aligned on its row, in the handoff's order:
+/// status, priority, reminder, sub-tasks, contexts, repeat, due. The title
+/// gives way before them.
+struct RowChips: View {
+    let summary: TaskSummary
+    let today: Kotlinx_datetimeLocalDate?
+    /// A click on a context chip; nil leaves the chips plain.
+    var openContext: ((ContextItem) -> Void)?
+
+    var body: some View {
+        let item = summary.task
+        HStack(spacing: 6) {
+            if summary.status.showsOnRow {
+                StatusChip(status: summary.status, closed: item.isCompleted)
+            }
+            PriorityMark(priority: item.priority)
+            ReminderChip(item: item, today: today)
+            if let progress = summary.progress {
+                MetaChip.progress(progress)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(progress.done) of \(progress.total) sub-tasks done")
+            }
+            if !summary.contexts.isEmpty {
+                RowContexts(contexts: summary.contexts, open: openContext)
+            }
+            RepeatMark(item: item)
+            DueChip(item: item, today: today)
+        }
+        .fixedSize()
+        .layoutPriority(1)
+    }
+}
+
+/// A row's contexts (2.9), kept small so the due chip still fits: at most
+/// two chips, each cut short if it's long, then a count of the rest. A
+/// click shows the context's view.
+private struct RowContexts: View {
+    let contexts: [ContextItem]
+    let open: ((ContextItem) -> Void)?
+
+    static let shown = 2
+
+    var body: some View {
+        HStack(spacing: 6) {
             ForEach(contexts.prefix(Self.shown), id: \.id) { context in
-                Button { models.navigation.go(to: .context(context.id)) } label: {
-                    CappedWidth(max: Self.chipWidth) { ContextChip(name: context.name) }
+                if let open {
+                    Button { open(context) } label: { MetaChip.context(context.name) }
+                        .buttonStyle(.plain)
+                        .help("Show @\(context.name)")
+                } else {
+                    MetaChip.context(context.name)
                 }
-                .buttonStyle(.plain)
-                .help("Show @\(context.name)")
             }
             if contexts.count > Self.shown {
-                Text("+\(contexts.count - Self.shown)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                MetaChip(text: "+\(contexts.count - Self.shown)")
                     .help(contexts.dropFirst(Self.shown).map { "@" + $0.name }.joined(separator: " "))
             }
         }
-        .layoutPriority(1)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Contexts: " + contexts.map(\.name).joined(separator: ", "))
     }
 }
 
+/// Hover, and the selection the task list leaves to its rows: the accent at
+/// 0.16 with a 1 pt edge at 0.35, in 10 pt corners (the handoff). Rows keep
+/// their colours when selected, so the background prominence stays standard.
 private struct RowBackground: ViewModifier {
     static let inset: CGFloat = 4
     @Binding var hovering: Bool
+    var selected = false
 
     func body(content: Content) -> some View {
         content
+            .environment(\.backgroundProminence, .standard)
             .frame(maxWidth: .infinity, alignment: .leading)
             .rowHeight()
-            .padding(.horizontal, Self.inset)
-            .background(.primary.opacity(hovering ? 0.06 : 0), in: .rect(cornerRadius: 6))
+            .padding(.leading, Self.inset)
+            .padding(.trailing, 10)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+                if selected {
+                    shape.fill(Color.accentColor.opacity(0.16))
+                        .overlay { shape.strokeBorder(Color.accentColor.opacity(0.35), lineWidth: 1) }
+                } else {
+                    shape.fill(.primary.opacity(hovering ? 0.05 : 0))
+                }
+            }
             .contentShape(.rect)
             .onHover { hovering = $0 }
     }
 }
 
-/// A circle in the list's colour, filled when done.
+/// The task's status glyph (D43) in the list's colour: a ring while open,
+/// the Active and Stalled shapes for those statuses, a filled disc with a
+/// tick once done, or with a cross when closed by a Cancelled status.
 struct Checkbox: View {
     let item: TaskItem
     let color: Color
@@ -176,22 +226,30 @@ struct Checkbox: View {
     var surface: TasksModel.Surface = .main
     /// Closed by a Cancelled status (D33): a cross, not a tick.
     var cancelled = false
-    /// Increased on a selected row, whose accent background would hide colours.
-    @Environment(\.backgroundProminence) private var prominence
+    /// The task's status category, for the Active and Stalled shapes. Nil
+    /// draws only open or done.
+    var category: StatusCategory?
+    var size: CGFloat = StatusGlyph.row
 
     var body: some View {
         Button {
             Task { await model.setCompleted(item, !item.isCompleted, on: surface) }
         } label: {
-            Image(systemName: item.isCompleted ? (cancelled ? "xmark.circle.fill" : "checkmark.circle.fill") : "circle")
-                .font(.system(size: 17))
-                .foregroundStyle(prominence == .increased ? .white : color)
-                .frame(width: 24, height: 28)
+            StatusGlyph(category: shown, size: size, tint: color)
+                .frame(width: max(24, size + 6), height: 28)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        // Where a text's baseline would sit, so it lines up with a title beside it.
+        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + size * 0.3 }
         .accessibilityLabel(item.isCompleted ? "Mark “\(item.title)” as not done" : "Complete “\(item.title)”")
-        .accessibilityValue(item.isCompleted ? (cancelled ? "Cancelled" : "Done") : "")
+        .accessibilityValue(item.isCompleted ? (shown == .cancelled ? "Cancelled" : "Done") : "")
+    }
+
+    private var shown: StatusCategory {
+        if item.isCompleted { return cancelled || category == .cancelled ? .cancelled : .done }
+        if let category, !category.isClosed { return category }
+        return .open
     }
 }
 
@@ -199,12 +257,14 @@ struct Checkbox: View {
 private struct TaskTitle: View {
     let item: TaskItem
     let model: TasksModel
+    var selected = false
 
     var body: some View {
         if model.renamingId == item.id {
             RenameField(item: item, model: model)
         } else {
             Text(item.title)
+                .fontWeight(selected ? .medium : nil)
                 .lineLimit(1)
                 .strikethrough(item.isCompleted)
                 .foregroundStyle(item.isCompleted ? .secondary : .primary)
@@ -256,70 +316,69 @@ private struct RenameField: View {
     }
 }
 
+/// The due date as a chip: today in the accent colour, overdue in red, other
+/// days plain. A bell joins it when the reminder rings at the due time.
 struct DueChip: View {
     let item: TaskItem
     let today: Kotlinx_datetimeLocalDate?
-    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
         if let date = item.dueDate, let today {
             let label = DueLabel(date: date, time: item.dueTime, today: today)
-            let tint = tint(label)
-            Text(label.text)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(tint)
-                .lineLimit(1)
+            let ringsAtDue = ReminderLabel(item: item, today: today)?.ringsAtDue == true
+            MetaChip.due(label, completed: item.isCompleted, bell: ringsAtDue)
                 .fixedSize()
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(tint.opacity(0.12), in: .capsule)
-                .accessibilityLabel(label.isOverdue && !item.isCompleted ? "Overdue, \(label.text)" : "Due \(label.text)")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    (label.isOverdue && !item.isCompleted ? "Overdue, \(label.text)" : "Due \(label.text)")
+                        + (ringsAtDue ? ", reminder at the due time" : "")
+                )
         }
-    }
-
-    private func tint(_ label: DueLabel) -> Color {
-        if prominence == .increased { return .white }
-        if item.isCompleted { return .secondary }
-        return label.isOverdue ? .red : label.isToday ? .accentColor : .secondary
     }
 }
 
-/// On a repeating task's row (2.11), styled like the sub-task count. The
+/// When an open task's reminder rings, unless that's its due time, which
+/// the due chip's bell says.
+struct ReminderChip: View {
+    let item: TaskItem
+    let today: Kotlinx_datetimeLocalDate?
+
+    var body: some View {
+        if let today, let label = ReminderLabel(item: item, today: today), !label.ringsAtDue {
+            MetaChip.reminder(label.text)
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Reminder \(label.text)")
+        }
+    }
+}
+
+/// A repeating task's mark (2.11), as a chip with the icon alone. The
 /// tooltip says how often.
 struct RepeatMark: View {
     let item: TaskItem
 
     var body: some View {
         if let rule = item.repeatRule {
-            Image(systemName: "repeat")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            MetaChip(text: "", icon: "repeat")
                 .help("Repeats: \(rule.describe())")
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Repeats")
         }
     }
 }
 
-/// `!`, `!!` or `!!!`, as quick-add writes them.
+/// High in orange; Medium and Low plain, with quick-add's marks.
 struct PriorityMark: View {
     let priority: Priority
-    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
-        switch priority {
-        case .none: EmptyView()
-        case .low: mark("exclamationmark", .blue, "Low priority")
-        case .medium: mark("exclamationmark.2", .orange, "Medium priority")
-        case .high: mark("exclamationmark.3", .red, "High priority")
+        if let chip = MetaChip.priority(priority) {
+            chip
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(chip.text) priority")
         }
-    }
-
-    private func mark(_ symbol: String, _ color: Color, _ label: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(prominence == .increased ? .white : color)
-            .help(label)
-            .accessibilityLabel(label)
     }
 }
 
@@ -387,9 +446,11 @@ struct AddField: View {
     }
 }
 
-/// A closed add field: the plus and the prompt.
+/// A closed add field: the plus and the prompt. The end-of-list field also
+/// shows quick-add's syntax, muted, and its key (5.11).
 private struct AddButton: View {
     let prompt: String
+    var showsHint = false
     let action: () -> Void
 
     var body: some View {
@@ -397,12 +458,27 @@ private struct AddButton: View {
             HStack(spacing: AddField.spacing) {
                 AddField.icon.frame(width: AddField.iconWidth, height: 28)
                 Text(prompt)
+                if showsHint {
+                    Text("@context +list due:")
+                        .font(.system(size: 12).monospaced())
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .padding(.leading, 4)
+                        .accessibilityHidden(true)
+                }
                 Spacer(minLength: 0)
+                if showsHint {
+                    Text("⌘N")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
             }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
+        .help(showsHint ? "New task (⌘N). Type @context, +list or due: in the title." : "")
     }
 }
 
@@ -415,6 +491,8 @@ struct TaskAddField: View {
     let target: TasksModel.AddTarget
     let defaults: QuickAddModel.Defaults
     let models: ReadyModels
+    /// The end-of-list field's syntax hint and ⌘N (5.11).
+    var showsHint = false
 
     var body: some View {
         let model = models.addField
@@ -422,7 +500,7 @@ struct TaskAddField: View {
             QuickAddEditor(model: model, metrics: .row, prompt: prompt, onKey: handle, onBlur: blurred)
                 .onChange(of: defaults, initial: true) { model.defaults = defaults }
         } else {
-            AddButton(prompt: prompt) { models.tasks.adding = target }
+            AddButton(prompt: prompt, showsHint: showsHint) { models.tasks.adding = target }
         }
     }
 
@@ -452,9 +530,10 @@ struct TaskAddField: View {
 }
 
 extension View {
-    /// 44 pt (spec, Visual design), or taller while a field in the row wraps.
+    /// 40 pt (D43), or taller while a field in the row wraps or a list's
+    /// name sits under the title.
     func rowHeight() -> some View {
-        padding(.vertical, 6).frame(minHeight: 44)
+        padding(.vertical, 5).frame(minHeight: 40)
     }
 }
 

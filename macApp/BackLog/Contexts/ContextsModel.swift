@@ -101,6 +101,31 @@ final class ContextsModel {
         }
     }
 
+    // MARK: - New Context (5.11)
+
+    /// The New Context dialog is open.
+    var isCreating = false
+
+    func startCreating() { isCreating = true }
+
+    /// Shows the context named `name` (a leading `@` dropped), ignoring case,
+    /// making it first if there's none. Nothing happens for an empty name.
+    func create(named name: String) async {
+        var clean = name.trimmed
+        if clean.hasPrefix("@") { clean = String(clean.dropFirst()).trimmed }
+        guard !clean.isEmpty else { return }
+        if let existing = summaries.first(where: { $0.context.name.caseInsensitiveCompare(clean) == .orderedSame }) {
+            return navigation.go(to: .context(existing.context.id))
+        }
+        var id: String?
+        await write("New Context") {
+            let created = try await self.repository.create(name: clean)
+            id = created.id
+            return created.undo
+        }
+        if let id { navigation.go(to: .context(id)) }
+    }
+
     // MARK: - A task's contexts
 
     /// Attaches the context named `name`, ignoring case, creating it if

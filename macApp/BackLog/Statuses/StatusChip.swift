@@ -54,30 +54,18 @@ extension TaskStatus {
     var showsOnRow: Bool { !isBuiltIn }
 }
 
-/// A task's status on its row (2.10), tinted by category, like the due chip.
-/// On a closed task it's grey, as the rest of the row is.
+/// A task's status on its row (2.10), as a `MetaChip` (5.11): tinted by
+/// category, plain for an Open status or a closed task.
 struct StatusChip: View {
-    static let maxWidth: CGFloat = 120
-
     let status: TaskStatus
     var closed = false
-    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
-        let tint = prominence == .increased ? Color.white : closed ? Color.secondary : status.category.tint
-        // Cut short if the name is long, without widening a short one; the title gives way first.
-        CappedWidth(max: Self.maxWidth) {
-            Text(status.name)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(tint.opacity(0.14), in: .capsule)
-        }
-        .layoutPriority(1)
-        .help("Status: \(status.name) (\(status.category.title))")
-        .accessibilityLabel("Status: \(status.name)")
+        MetaChip.status(status, closed: closed)
+            .fixedSize()
+            .help("Status: \(status.name) (\(status.category.title))")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Status: \(status.name)")
     }
 }
 
