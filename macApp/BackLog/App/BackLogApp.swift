@@ -57,6 +57,9 @@ private struct MainCommands: Commands {
         }
         CommandGroup(after: .textEditing) {
             item(.search, key: "f")
+            // A list's filter (5.13, D43).
+            item(.filter, key: "f", modifiers: [.command, .shift])
+            item(.clearFilter)
         }
         CommandGroup(replacing: .newItem) {
             item(.newTask, key: "n")

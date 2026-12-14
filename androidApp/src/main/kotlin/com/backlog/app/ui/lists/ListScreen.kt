@@ -70,7 +70,10 @@ import com.backlog.app.ui.theme.Tone
 import com.backlog.app.ui.theme.drawable
 import com.backlog.app.ui.theme.listIcon
 import com.backlog.app.ui.theme.palette
+import com.backlog.model.DueFilter
 import com.backlog.model.ListContents
+import com.backlog.model.TaskFilter
+import com.backlog.model.filtered
 import com.backlog.model.TaskList
 import com.backlog.model.TaskSummary
 import kotlinx.datetime.LocalDate
@@ -358,3 +361,7 @@ internal fun ListFiltered() = ListPreview(previewContents(), filter = PreviewFil
 @Preview(name = "List, a filter that matches nothing", widthDp = 390, heightDp = 700)
 @Composable
 internal fun ListFilteredToNothing() = ListPreview(previewContents(), filter = TaskFilter(due = DueFilter.OVERDUE, contextIds = setOf("home")))
+
+/** "1 of 5 open · 0 of 1 done": a filtered list's counts. */
+internal fun filteredCountsLine(open: Int, ofOpen: Int, done: Int, ofDone: Int): String =
+    "$open of $ofOpen open · $done of $ofDone done"

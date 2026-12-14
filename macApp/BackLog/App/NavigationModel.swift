@@ -38,6 +38,8 @@ final class NavigationModel {
     var fieldEditor: FieldEditor?
     /// Cmd+K.
     var showsPalette = false
+    /// The list's filter popover, from the toolbar or ⇧⌘F (5.13).
+    var showsFilter = false
     /// Set to put the keyboard focus in the task list, which clears it once
     /// it has. The keys of the main window act there.
     var wantsListFocus = false

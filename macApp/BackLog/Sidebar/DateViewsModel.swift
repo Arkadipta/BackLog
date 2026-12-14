@@ -10,6 +10,15 @@ final class DateViewsModel {
     private(set) var planned: [DueSection] = []
     /// Nil until the first emission, a moment after `start()`.
     private(set) var currentDate: Kotlinx_datetimeLocalDate?
+    /// The locale's first weekday, which ends D10's week. Nil until the first emission.
+    private(set) var firstDayOfWeek: Kotlinx_datetimeDayOfWeek?
+
+    /// Today and the end of its week, for a list filter's Due group (5.13).
+    /// Nil until both have been read.
+    var filterDays: FilterDays? {
+        guard let currentDate, let firstDayOfWeek else { return nil }
+        return FilterDays.companion.of(today: currentDate, firstDayOfWeek: firstDayOfWeek)
+    }
 
     /// Derived, so a badge always matches its view.
     var todayCount: Int { today.reduce(0) { $0 + $1.tasks.count } }
@@ -27,6 +36,7 @@ final class DateViewsModel {
         guard observations.isEmpty else { return }
         observations = [
             observe(repository.currentDate, for: self) { $0.currentDate = $1 },
+            observe(repository.firstDayOfWeek, for: self) { $0.firstDayOfWeek = $1 },
             observe(repository.today(), for: self) { $0.today = $1 },
             observe(repository.planned(), for: self) { $0.planned = $1 },
         ]

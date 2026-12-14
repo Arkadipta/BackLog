@@ -177,7 +177,10 @@ final class ReadyModels {
             repository: data.dates, dateViews: dateViews, navigation: navigation, defaults: settings.defaults
         )
         tasks = TasksModel(repository: data.tasks, contexts: data.contexts, undo: undo)
-        taskList = TaskListModel(repository: data.tasks, tasks: tasks)
+        taskList = TaskListModel(
+            repository: data.tasks, tasks: tasks, settings: settings, dateViews: dateViews, contexts: contexts,
+            navigation: navigation
+        )
         inspector = InspectorModel(repository: data.tasks, tasks: tasks)
         search = SearchModel(repository: data.tasks)
         palette = PaletteModel(repository: data.tasks)

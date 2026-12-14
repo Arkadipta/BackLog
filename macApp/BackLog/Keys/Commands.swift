@@ -17,6 +17,8 @@ enum Command: Hashable {
     case delete
     case undo, redo
     case toggleInspector, search
+    /// The list's filter popover (5.13), and taking the filter off.
+    case filter, clearFilter
     case go(SidebarItem)
     /// The calendar as a month grid or a week (5.1).
     case calendarMode(CalendarModel.Mode)
@@ -27,7 +29,7 @@ enum Command: Hashable {
     static let all: [Command] = [
         .newTask, .complete, .rename, .addSubtask, .field(.due), .field(.reminder), .field(.repeats),
         .field(.priority), .field(.list), .field(.contexts), .status(forward: true), .status(forward: false), .indent, .outdent, .moveUp, .moveDown, .delete,
-        .undo, .redo, .newList, .newContext, .search, .toggleInspector, .go(.today), .go(.planned), .go(.calendar),
+        .undo, .redo, .newList, .newContext, .search, .filter, .clearFilter, .toggleInspector, .go(.today), .go(.planned), .go(.calendar),
         .calendarMode(.month), .calendarMode(.week), .calendarCompleted,
     ]
 
@@ -53,6 +55,8 @@ enum Command: Hashable {
         case .redo: "⇧⌘Z"
         case .toggleInspector: "⌘I"
         case .search: "⌘F"
+        case .filter: "⇧⌘F"
+        case .clearFilter: nil
         case .go(.today): "⌘1"
         case .go(.planned): "⌘2"
         case .go(.calendar): "⌘3"
@@ -87,6 +91,8 @@ enum Command: Hashable {
         case .redo: "arrow.uturn.forward"
         case .toggleInspector: "sidebar.right"
         case .search: "magnifyingglass"
+        case .filter: "line.3.horizontal.decrease"
+        case .clearFilter: "line.3.horizontal.decrease.circle"
         case .go(.today): "sun.max"
         case .go(.planned): "calendar.badge.clock"
         case .go(.calendar): "calendar"
@@ -156,6 +162,12 @@ extension ReadyModels {
         if case .list = navigation.selection { true } else { false }
     }
 
+    /// Lists have a filter; Today, Planned and contexts don't (D43).
+    var canFilter: Bool {
+        guard !search.isActive, case .list(let id) = navigation.selection else { return false }
+        return taskList.contents?.list.id == id
+    }
+
     // MARK: - Availability
 
     /// What availability depends on, worked out once for a whole menu.
@@ -187,6 +199,10 @@ extension ReadyModels {
             return true
         case .calendarMode, .calendarCompleted:
             return !search.isActive && navigation.selection == .calendar
+        case .filter:
+            return canFilter
+        case .clearFilter:
+            return canFilter && taskList.filter.isOn
         case .complete, .delete:
             return context.currentTask != nil
         case .rename, .field:
@@ -240,6 +256,8 @@ extension ReadyModels {
         case .redo: undo.manager?.redoMenuItemTitle ?? "Redo"
         case .toggleInspector: navigation.showsInspector ? "Hide Inspector" : "Show Inspector"
         case .search: "Search Tasks…"
+        case .filter: "Filter…"
+        case .clearFilter: "Clear Filter"
         case .go(.today): "Go to Today"
         case .go(.planned): "Go to Planned"
         case .go(.calendar): "Go to Calendar"
@@ -274,6 +292,10 @@ extension ReadyModels {
         case .redo: undo.manager?.redo()
         case .toggleInspector: navigation.showsInspector.toggle()
         case .search: search.begin()
+        case .filter:
+            if canFilter { navigation.showsFilter = true }
+        case .clearFilter:
+            if canFilter { taskList.setFilter(TaskFilter.companion.NONE) }
         case .go(let item):
             search.end()
             navigation.go(to: item)
@@ -387,9 +409,15 @@ extension ReadyModels {
         let siblings: [String]
         switch row {
         case .task:
-            let contents = taskList.contents
-            let group = item.isCompleted ? contents?.completed : contents?.open
-            siblings = group?.map(\.task.id) ?? []
+            // Among the rows shown: a filter's hidden ones keep their places (D41).
+            guard let contents = taskList.contents,
+                  var order = taskList.shown?.groupOf(id: item.id)?.map(\.task.id),
+                  let index = order.firstIndex(of: item.id), order.indices.contains(index + offset)
+            else { return }
+            order.swapAt(index, index + offset)
+            guard let move = contents.taskMove(id: item.id, order: order) else { return }
+            Task { await tasks.reorder(item.id, after: move.afterId) }
+            return
         case .subtask(_, let parentId):
             siblings = tasks.checklists[parentId]?.items.map(\.id) ?? []
         default:

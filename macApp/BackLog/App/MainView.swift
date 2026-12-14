@@ -113,11 +113,9 @@ private struct MiddleColumn: View {
                 if !titleInContent { titleIcon }
                 // Without the title, nothing else pushes the items to the trailing edge.
                 if titleInContent { ToolbarSpacer(.flexible) }
-                // One glass group (D43). Filter arrives with its popover in 5.13.
+                // One glass group (D43). Filter only on a list's screen.
                 ToolbarItemGroup {
-                    Button("Filter", systemImage: "line.3.horizontal.decrease") {}
-                        .disabled(true)
-                        .help("Filter")
+                    if models.canFilter { FilterButton(models: models) }
                     Button("Calendar", systemImage: "calendar") { models.perform(.go(.calendar)) }
                         .help("Calendar (⌘3)")
                 }
@@ -211,6 +209,51 @@ private struct MiddleColumn: View {
     private func placeholder(_ title: String, systemImage: String, note: String) -> some View {
         ContentUnavailableView(title, systemImage: systemImage, description: Text(note))
             .navigationTitle(title)
+    }
+}
+
+/// The toolbar's Filter button (5.13, D43): on a list's screen only, filled
+/// with the accent colour while a filter is on. It opens the popover, as
+/// ⇧⌘F does.
+private struct FilterButton: View {
+    let models: ReadyModels
+
+    var body: some View {
+        @Bindable var navigation = models.navigation
+        let filter = models.taskList.filter
+        Button {
+            navigation.showsFilter.toggle()
+        } label: {
+            Label("Filter", systemImage: "line.3.horizontal.decrease")
+        }
+        .tint(filter.isOn ? Color.accentColor : nil)
+        .buttonStyle(FilterButtonStyle(isOn: filter.isOn))
+        .help(filter.isOn ? "Filter: on (⇧⌘F)" : "Filter (⇧⌘F)")
+        .accessibilityValue(filter.isOn ? (filter.groupsOn == 1 ? "1 group on" : "\(filter.groupsOn) groups on") : "Off")
+        .popover(isPresented: $navigation.showsFilter, arrowEdge: .bottom) {
+            if let contents = models.taskList.contents {
+                FilterPopover(models: models, contents: contents)
+            }
+        }
+    }
+}
+
+/// The toolbar's plain look, or with a filter on, the icon on an accent disc.
+private struct FilterButtonStyle: PrimitiveButtonStyle {
+    let isOn: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if isOn {
+            Button(action: configuration.trigger) {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 24)
+                    .background(Color.accentColor, in: .capsule)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Button(configuration)
+        }
     }
 }
 
@@ -348,6 +391,16 @@ enum MainWindowPreviewKind: String, CaseIterable {
     case search
     /// The calendar, which keeps the toolbar's title.
     case calendar
+    /// The Inbox with Priority: High on and the filter popover open (5.13).
+    case filterPopover
+    /// Work, 12 statuses, with the popover open: the Status group wraps.
+    case filterManyStatuses
+    /// Personal, TODO and DONE only, with the popover open: no Status group.
+    case filterTwoStatuses
+    /// Work filtered by status, priority and context: quick chips and capsules.
+    case filtered
+    /// Personal filtered to nothing: the row that offers to clear it.
+    case filteredToNothing
 }
 
 extension PreviewModels {
@@ -377,6 +430,8 @@ extension PreviewModels {
             models.search.query = "re"
         case .calendar:
             models.navigation.go(to: .calendar)
+        case .filterPopover, .filterManyStatuses, .filterTwoStatuses, .filtered, .filteredToNothing:
+            await showFiltered(kind, in: models)
         case .manyLists, .manyContexts:
             try? await addMany(to: models)
             if kind == .manyContexts, let context = models.contexts.summaries.first(where: { $0.context.name == "home" }) {
@@ -384,6 +439,46 @@ extension PreviewModels {
             } else {
                 models.navigation.go(to: .planned)
             }
+        }
+    }
+
+    /// A list with a filter on, and for some kinds its popover open.
+    private static func showFiltered(_ kind: MainWindowPreviewKind, in models: ReadyModels) async {
+        for _ in 0..<200 where models.lists.lists.count < PreviewData.lists.count || models.contexts.summaries.isEmpty {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        let name = switch kind {
+        case .filterPopover: "Inbox"
+        case .filterManyStatuses, .filtered: "Work"
+        default: "Personal"
+        }
+        guard let list = models.lists.lists.first(where: { $0.name == name }) else { return }
+        models.navigation.go(to: .list(list.id))
+        models.taskList.show(list.id)
+        for _ in 0..<200 where models.taskList.contents?.list.id != list.id || models.dateViews.filterDays == nil {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        guard let contents = models.taskList.contents else { return }
+        func statuses(_ names: String...) -> Set<String> {
+            Set(contents.statuses.filter { names.contains($0.name) }.map(\.id))
+        }
+        func contexts(_ names: String...) -> Set<String> {
+            Set(models.contexts.summaries.filter { names.contains($0.context.name) }.map(\.context.id))
+        }
+        let filter = switch kind {
+        case .filterPopover:
+            TaskFilter(statusIds: [], due: nil, contextIds: [], priority: .high)
+        case .filtered:
+            TaskFilter(statusIds: statuses("ONGOING", "REVIEW", "BLOCKED"), due: nil, contextIds: contexts("office"), priority: .high)
+        case .filteredToNothing:
+            TaskFilter(statusIds: [], due: .overdue, contextIds: contexts("home"), priority: nil)
+        default:
+            TaskFilter.companion.NONE
+        }
+        models.taskList.setFilter(filter)
+        switch kind {
+        case .filterPopover, .filterManyStatuses, .filterTwoStatuses: models.navigation.showsFilter = true
+        default: break
         }
     }
 
@@ -424,4 +519,7 @@ struct MainWindowPreview: View {
 #Preview("Main window: 50 contexts") { MainWindowPreview(kind: .manyContexts) }
 #Preview("Main window: search") { MainWindowPreview(kind: .search) }
 #Preview("Main window: calendar") { MainWindowPreview(kind: .calendar) }
+#Preview("Main window: filter popover") { MainWindowPreview(kind: .filterPopover) }
+#Preview("Main window: filtered") { MainWindowPreview(kind: .filtered) }
+#Preview("Main window: filtered to nothing") { MainWindowPreview(kind: .filteredToNothing) }
 #endif

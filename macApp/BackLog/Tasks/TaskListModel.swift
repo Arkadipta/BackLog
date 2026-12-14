@@ -2,10 +2,10 @@ import BackLogCore
 import Foundation
 import Observation
 
-/// The list in the middle column.
+/// The list in the middle column, and its filter (5.13).
 @MainActor @Observable
 final class TaskListModel {
-    /// Nil while the list hasn't been read yet, or was deleted.
+    /// The list as read. Nil while it hasn't been read yet, or was deleted.
     private(set) var contents: ListContents?
     /// Whether the Completed group is open, for every list.
     var showsCompleted = false
@@ -15,11 +15,67 @@ final class TaskListModel {
     @ObservationIgnored private var pendingReveal: Set<String> = []
     private let repository: TaskRepository
     private let tasks: TasksModel
+    private let settings: AppSettings
+    private let dateViews: DateViewsModel
+    private let contexts: ContextsModel
+    private let navigation: NavigationModel
     private var observation: Task<Void, Never>?
 
-    init(repository: TaskRepository, tasks: TasksModel) {
+    init(
+        repository: TaskRepository, tasks: TasksModel, settings: AppSettings, dateViews: DateViewsModel,
+        contexts: ContextsModel, navigation: NavigationModel
+    ) {
         self.repository = repository
         self.tasks = tasks
+        self.settings = settings
+        self.dateViews = dateViews
+        self.contexts = contexts
+        self.navigation = navigation
+    }
+
+    // MARK: - The filter (5.13, D41, D43)
+
+    /// The list's filter, kept per list on this Mac, without statuses the
+    /// list no longer uses and contexts that are gone: so it never hides a
+    /// task for a reason the popover can't show.
+    var filter: TaskFilter {
+        guard let contents else { return TaskFilter.companion.NONE }
+        return settings.filter(forList: contents.list.id).within(
+            statusIds: contents.statuses.map(\.id), contextIds: contexts.summaries.map(\.context.id)
+        )
+    }
+
+    /// The list as its filter shows it: what the rows, the counts and the
+    /// keys work on. Nil until both the list and today's date are read.
+    var shown: ListContents? {
+        guard let contents else { return nil }
+        let filter = filter
+        guard filter.isOn else { return contents }
+        guard let days = dateViews.filterDays else { return nil }
+        return contents.filtered(filter: filter, days: days)
+    }
+
+    /// Keeps `filter` for the list; `TaskFilter.companion.NONE` takes it
+    /// off. A closed status opens the Completed group, which is where its
+    /// tasks are (D41).
+    func setFilter(_ filter: TaskFilter) {
+        guard let contents else { return }
+        settings.setFilter(filter, forList: contents.list.id)
+        if filter.asksForClosed(statuses: contents.statuses) { showsCompleted = true }
+    }
+
+    /// "Show N tasks" for `filter`: the rows the list would then show.
+    func shownCount(for filter: TaskFilter) -> Int {
+        guard let contents, let days = dateViews.filterDays else { return 0 }
+        return Int(contents.shownCount(filter: filter, days: days))
+    }
+
+    /// The contexts the popover's Context group offers: never every one (D41).
+    func contextChoices(for filter: TaskFilter, query: String) -> ContextChoices {
+        TaskFilterKt.contextChoices(
+            all: contexts.summaries.map(\.context), chosen: filter.contextIds, query: query,
+            onList: contents?.contextIds ?? [], limit: 8
+        )
     }
 
     /// Shows this list instead of the last one. Showing it again does nothing.
@@ -52,6 +108,10 @@ final class TaskListModel {
             return
         }
         pendingReveal = []
+        // The inspector shows it either way; the row may be filtered out.
+        if let shown, !(shown.open + shown.completed).contains(where: { ids.contains($0.task.id) }) {
+            navigation.show(notice: "The filter hides this task. Clear it to see its row.")
+        }
     }
 
     func stop() {
@@ -63,7 +123,7 @@ final class TaskListModel {
     }
 
     var openRows: [TaskRow] {
-        guard let contents else { return [] }
+        guard let contents = shown else { return [] }
         let cursor = tasks.adding == .cursor ? tasks.cursorAnchor : nil
         let rows = TaskRow.rows(for: contents.open, in: tasks, cursor: cursor)
         // An anchor that's gone (undone, or deleted elsewhere) leaves the
@@ -73,35 +133,31 @@ final class TaskListModel {
     }
 
     var completedRows: [TaskRow] {
-        guard let contents, showsCompleted else { return [] }
+        guard let contents = shown, showsCompleted else { return [] }
         return TaskRow.rows(for: contents.completed, in: tasks)
     }
 
     /// Moves a dragged row of the open or the Completed group, with
     /// `onMove`'s offsets into that group's rows. The new order shows at once,
-    /// and the Flow confirms it.
+    /// and the Flow confirms it. With a filter on, the rows it hides keep
+    /// their places: the task goes just after the row shown above it (D41).
     func move(in rows: [TaskRow], from source: IndexSet, to destination: Int) async {
         switch RowMove(rows: rows, from: source, to: destination) {
         case .task(let move):
-            let before = contents
-            contents = before.map { $0.reordered(by: move.order) }
-            let saved = await tasks.reorder(move.id, after: move.afterId)
+            guard let before = contents else { return }
+            guard let placed = before.taskMove(id: move.id, order: move.order) else {
+                // Deleted while it was dragged: the write's refusal says so.
+                if before.groupOf(id: move.id) == nil { _ = await tasks.reorder(move.id, after: move.afterId) }
+                return
+            }
+            contents = placed.shown
+            let saved = await tasks.reorder(move.id, after: placed.afterId)
             // Nothing was written, so the Flow won't emit the old order again.
-            if !saved, contents?.list.id == before?.list.id { contents = before }
+            if !saved, contents?.list.id == before.list.id { contents = before }
         case .subtask(let move, let parentId):
             await tasks.moveSubtask(move, of: parentId)
         case nil:
             break
         }
-    }
-}
-
-extension ListContents {
-    /// With one group, the one `order` names, in a new order.
-    fileprivate func reordered(by order: [String]) -> ListContents {
-        func sorted(_ group: [TaskSummary]) -> [TaskSummary] {
-            Set(group.map(\.task.id)) == Set(order) ? group.ordered(by: order, id: \.task.id) : group
-        }
-        return ListContents(list: list, open: sorted(open), completed: sorted(completed), statuses: statuses)
     }
 }

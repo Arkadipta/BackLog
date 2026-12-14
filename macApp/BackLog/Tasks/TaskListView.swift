@@ -10,19 +10,29 @@ struct TaskListView: View {
     var body: some View {
         let model = models.taskList
         // The model still holds the last list's contents for an instant.
-        let isCurrent = model.contents?.list.id == list.id
-        let openRows = isCurrent ? model.openRows : []
-        let completedRows = isCurrent ? model.completedRows : []
+        let contents = model.contents?.list.id == list.id ? model.contents : nil
+        // What the filter (5.13) shows of it.
+        let shown = contents == nil ? nil : model.shown
+        let openRows = shown == nil ? [] : model.openRows
+        let completedRows = shown == nil ? [] : model.completedRows
+        let filter = model.filter
         TaskListContainer(models: models, rows: openRows + completedRows) {
-            TitleHeader(icon: .list(list), title: list.name, subtitle: isCurrent ? model.contents.map(Self.counts) ?? "" : "")
+            TitleHeader(icon: .list(list), title: list.name, subtitle: subtitle(contents, shown, filter)) { beside in
+                if let contents { TitleFilterBar(models: models, contents: contents, beside: beside) }
+            }
             ForEach(openRows) { row in
                 TaskRowView(models: models, row: row).taskListRow(row)
             }
             .onMove { source, destination in
                 Task { await model.move(in: openRows, from: source, to: destination) }
             }
+            if let contents, let shown, filter.isOn, shown.open.isEmpty,
+               !(filter.asksForClosed(statuses: contents.statuses) && !shown.completed.isEmpty) {
+                FilteredEmptyRow(completedMatch: !shown.completed.isEmpty) { model.setFilter(TaskFilter.companion.NONE) }
+                    .plainListRow()
+            }
             AddTaskRow(prompt: "Add a task", defaults: .init(listId: list.id), models: models)
-            if isCurrent, let completed = model.contents?.completed, !completed.isEmpty {
+            if let completed = shown?.completed, !completed.isEmpty {
                 CompletedHeader(count: completed.count, model: model)
                 ForEach(completedRows) { row in
                     TaskRowView(models: models, row: row).taskListRow(row)
@@ -39,6 +49,17 @@ struct TaskListView: View {
     /// "5 open · 1 done": top-level tasks, cancelled ones counted as done.
     static func counts(_ contents: ListContents) -> String {
         "\(contents.open.count) open · \(contents.completed.count) done"
+    }
+
+    /// With a filter on, "1 of 5 open · 0 of 1 done", as on Android.
+    static func counts(_ contents: ListContents, shown: ListContents) -> String {
+        "\(shown.open.count) of \(contents.open.count) open · \(shown.completed.count) of \(contents.completed.count) done"
+    }
+
+    private func subtitle(_ contents: ListContents?, _ shown: ListContents?, _ filter: TaskFilter) -> String {
+        guard let contents else { return "" }
+        guard filter.isOn, let shown else { return Self.counts(contents) }
+        return Self.counts(contents, shown: shown)
     }
 }
 
@@ -328,12 +349,35 @@ extension View {
 /// and a line of counts under it. It's the list's first row, so it scrolls
 /// with the tasks, and it tells the list's table to leave selected rows to
 /// `TaskRowView`, which draws the handoff's selection.
-private struct TitleHeader: View {
+private struct TitleHeader<Accessory: View>: View {
     let icon: ViewIcon
     let title: String
     let subtitle: String
+    /// A list's quick chips and filter capsules (5.13): right of the title
+    /// (`true`) when they fit there at their full width, else under it.
+    @ViewBuilder var accessory: (_ beside: Bool) -> Accessory
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 16) {
+                heading
+                Spacer(minLength: 0)
+                accessory(true).fixedSize().padding(.bottom, 6)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                heading
+                accessory(false).padding(.leading, 34)
+            }
+        }
+        .padding(.leading, 6)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(NoTableHighlight())
+        .plainListRow()
+    }
+
+    private var heading: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 10) {
                 Image(systemName: icon.symbol)
@@ -352,12 +396,12 @@ private struct TitleHeader: View {
                 .foregroundStyle(.secondary)
                 .padding(.leading, 34)
         }
-        .padding(.leading, 6)
-        .padding(.top, 4)
-        .padding(.bottom, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(NoTableHighlight())
-        .plainListRow()
+    }
+}
+
+extension TitleHeader where Accessory == EmptyView {
+    init(icon: ViewIcon, title: String, subtitle: String) {
+        self.init(icon: icon, title: title, subtitle: subtitle) { _ in EmptyView() }
     }
 }
 

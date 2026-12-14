@@ -16,7 +16,7 @@ struct TasksModelTests {
         database = try TestDatabase()
         data = try await database.open()
         model = TasksModel(repository: data.tasks)
-        list = TaskListModel(repository: data.tasks, tasks: model)
+        list = makeTaskListModel(data, tasks: model)
         listId = try await data.lists.create(name: "Work", color: .sky, icon: nil).id
         list.show(listId)
         let list = list
@@ -93,7 +93,7 @@ struct TasksModelTests {
         #expect(openTitles == ["C", "A", "B"])
 
         let data = try await database.open()
-        let relaunched = TaskListModel(repository: data.tasks, tasks: TasksModel(repository: data.tasks))
+        let relaunched = makeTaskListModel(data, tasks: TasksModel(repository: data.tasks))
         relaunched.show(listId)
         try await eventually { relaunched.contents?.open.map(\.task.title) == ["C", "A", "B"] }
     }
