@@ -26,8 +26,8 @@ struct MainView: View {
             }
                 .inspector(isPresented: $navigation.showsInspector) {
                     InspectorView(models: models)
-                        // Wide enough by default for the notes preview to sit beside the editor.
-                        .inspectorColumnWidth(min: 260, ideal: 420, max: 720)
+                        // The handoff's 340 pt (5.12); wider gives long titles and notes room.
+                        .inspectorColumnWidth(min: 300, ideal: InspectorView.width, max: 560)
                         .toolbar {
                             ToolbarItem {
                                 Button("Inspector", systemImage: "sidebar.right") { navigation.showsInspector.toggle() }

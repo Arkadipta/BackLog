@@ -113,6 +113,21 @@ enum PreviewModels {
         for (title, due) in [("Call mum", PreviewData.today), ("Renew passport", PreviewData.day(-3)), ("Plan the weekend", PreviewData.day(5))] {
             try await add(PreviewData.task(title, due: due, contexts: ["phone"]), to: personal)
         }
+        // The inspector's previews (5.12).
+        let everything = try await data.tasks.create(listId: work, draft: TaskDraft(
+            title: PreviewData.everythingTitle, priority: .high, dueDate: PreviewData.day(1), dueTime: PreviewData.time(15, 0),
+            reminder: ReminderSpecBeforeDue(minutes: 30), rrule: "FREQ=WEEKLY;BYDAY=TH", repeatFrom: .due,
+            notesMd: PreviewData.everythingNotes
+        )).id
+        _ = try await data.tasks.setStatus(taskId: everything, statusId: statusIds["ONGOING"]!)
+        for context in ["office", "computer"] { _ = try await data.contexts.attach(taskId: everything, contextId: contextIds[context]!) }
+        _ = try await data.tasks.setField(taskId: everything, key: "ticket", value: "BL-42")
+        _ = try await data.tasks.setField(taskId: everything, key: "room", value: "4.12")
+        for (index, title) in ["Collect the numbers", "Draft the slides", "Book the room"].enumerated() {
+            let step = try await data.tasks.createSubtask(parentId: everything, title: title).id
+            if index == 0 { _ = try await data.tasks.complete(taskId: step, includeSubtasks: false) }
+        }
+        try await add(PreviewData.task(PreviewData.plainTitle), to: personal)
         return seeded
     }
 }

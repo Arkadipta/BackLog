@@ -115,6 +115,9 @@ final class AppModel {
             #if DEBUG
             if let screen = environment.previewScreen.flatMap(MainWindowPreviewKind.init(rawValue:)), let ready {
                 Task { await PreviewModels.show(screen, in: ready) }
+            } else if let name = environment.previewScreen?.replacing("inspector-", with: ""),
+                      let kind = InspectorPreviewKind(rawValue: name), let ready {
+                Task { await PreviewModels.show(kind, in: ready) }
             }
             #endif
         } catch {

@@ -11,8 +11,6 @@ struct FieldPopover: View {
     /// The task's contexts, for C.
     var contexts: [ContextItem] = []
     let models: ReadyModels
-    @State private var text = ""
-    @FocusState private var focused: Bool
 
     var body: some View {
         if kind == .contexts {
@@ -28,7 +26,31 @@ struct FieldPopover: View {
     }
 
     /// D, R, E, P and M: a line of quick-add words.
-    @ViewBuilder private var words: some View {
+    private var words: some View {
+        FieldWords(kind: kind, task: task, models: models, onClose: close)
+            .padding(12)
+            .frame(width: 320)
+    }
+
+    private func close() {
+        models.navigation.fieldEditor = nil
+        models.navigation.wantsListFocus = true
+    }
+}
+
+/// A line of quick-add words for one field, such as `fri 5pm`, with what
+/// they mean under it: D, R, E, P and M's popover on a row, and the top of
+/// each inspector tile's popover (5.12). Return sets the value and closes;
+/// Escape, or Return on an empty field, closes. `none` clears the field.
+struct FieldWords: View {
+    let kind: FieldKind
+    let task: TaskItem
+    let models: ReadyModels
+    let onClose: () -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
         let outcome = models.parse(text, as: kind, for: task)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
@@ -40,15 +62,13 @@ struct FieldPopover: View {
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
                 .onSubmit { apply(outcome) }
-                .onExitCommand(perform: close)
+                .onExitCommand(perform: onClose)
                 .accessibilityLabel(kind.title)
             feedback(outcome)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: 16, alignment: .topLeading)
         }
-        .padding(12)
-        .frame(width: 320)
         .onAppear { focused = true }
     }
 
@@ -77,12 +97,7 @@ struct FieldPopover: View {
         case .repeats:
             return task.repeatRule?.describe() ?? "Never"
         case .priority:
-            switch task.priority {
-            case .low: return "Low"
-            case .medium: return "Medium"
-            case .high: return "High"
-            default: return "None"
-            }
+            return task.priority.name
         case .list:
             return models.lists.list(task.listId)?.name ?? ""
         case .contexts:
@@ -93,19 +108,26 @@ struct FieldPopover: View {
     private func apply(_ outcome: FieldFragment.Outcome) {
         switch outcome {
         case .empty:
-            close()
+            onClose()
         case .invalid:
             NSSound.beep()
         case .value(let fragment, _):
             let task = task
             let models = models
-            close()
+            onClose()
             Task { await models.apply(fragment, to: task) }
         }
     }
+}
 
-    private func close() {
-        models.navigation.fieldEditor = nil
-        models.navigation.wantsListFocus = true
+extension Priority {
+    /// "None", "Low", "Medium", "High".
+    var name: String {
+        switch self {
+        case .low: "Low"
+        case .medium: "Medium"
+        case .high: "High"
+        default: "None"
+        }
     }
 }

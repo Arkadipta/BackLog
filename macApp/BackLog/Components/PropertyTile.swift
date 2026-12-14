@@ -17,6 +17,9 @@ struct PropertyTile: View {
     let tint: Color?
     var onClear: (() -> Void)?
     let action: () -> Void
+    /// The tile takes focus back from its ×, which goes once it's cleared,
+    /// so keyboard focus doesn't fall out of the inspector.
+    @FocusState private var focused: Bool
 
     private var isSet: Bool { tint != nil }
 
@@ -45,9 +48,13 @@ struct PropertyTile: View {
             .contentShape(.rect(cornerRadius: Self.cornerRadius))
         }
         .buttonStyle(.plain)
+        .focused($focused)
         .overlay(alignment: .topTrailing) {
             if isSet, let onClear {
-                Button(action: onClear) {
+                Button {
+                    focused = true
+                    onClear()
+                } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 13))
                         .symbolRenderingMode(.hierarchical)

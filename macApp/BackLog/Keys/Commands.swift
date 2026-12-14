@@ -38,7 +38,8 @@ enum Command: Hashable {
         case .newTask: "N"
         case .newList: "⇧⌘N"
         case .newContext: nil
-        case .complete: "Space"
+        // Space in the list, ⌘↩ anywhere (D43).
+        case .complete: "⌘↩"
         case .rename: "↩"
         case .addSubtask: nil
         case .indent: "⇥"
@@ -281,6 +282,18 @@ extension ReadyModels {
             navigation.wantsListFocus = true
         case .calendarCompleted:
             calendar.showsCompleted.toggle()
+        }
+    }
+
+    /// The inspector's Mark Done and Delete (5.12): the command, when the
+    /// inspector shows the task the commands act on, so the selection moves
+    /// on as it does for Space and ⌘⌫; otherwise the write alone.
+    func perform(_ command: Command, on task: TaskItem) {
+        if currentTask?.id == task.id { return perform(command) }
+        switch command {
+        case .complete: Task { await tasks.setCompleted(task, !task.isCompleted) }
+        case .delete: Task { await tasks.delete(task.id) }
+        default: break
         }
     }
 

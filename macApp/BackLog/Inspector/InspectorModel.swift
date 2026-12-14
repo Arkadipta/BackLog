@@ -15,6 +15,16 @@ final class InspectorModel {
     /// Typed but not saved yet.
     var hasUnsavedNotes: Bool { notesTaskId != nil && notes != savedNotes }
 
+    /// The notes group shows the rendered markdown, not the text (5.12).
+    /// It stays as chosen from one task to the next.
+    var notesPreviewing = false {
+        didSet {
+            if notesPreviewing, let (taskId, text) = takeUnsavedNotes() {
+                Task { await tasks.setNotes(taskId, text) }
+            }
+        }
+    }
+
     /// How long typing has to pause before the notes are saved.
     @ObservationIgnored var notesSaveDelay: Duration = .milliseconds(700)
 

@@ -135,7 +135,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.9 | Android redesign E: Home | 5.5 | done |
 | 5.10 | Mac redesign A: platform, colours and shared components | 5.1 | done |
 | 5.11 | Mac redesign B: main window | 5.10 | done |
-| 5.12 | Mac redesign C: inspector | 5.10 | todo |
+| 5.12 | Mac redesign C: inspector | 5.10 | done |
 | 5.13 | Mac redesign D: filter | 5.11 | todo |
 | 5.14 | Mac redesign E: quick-add panel | 5.10 | todo |
 
