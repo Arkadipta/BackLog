@@ -127,7 +127,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.1 | Calendar data and Mac calendar | 2.4, 1.6 | done |
 | 5.2 | Android calendar | 5.1, 4.3 | done |
 | 5.3 | Motion and polish: Mac | 5.1 | todo |
-| 5.4 | Motion and polish: Android | 5.2, 5.6, 5.8, 5.9 | todo |
+| 5.4 | Motion and polish: Android | 5.2, 5.6, 5.8, 5.9 | doing |
 | 5.5 | Android redesign A: theme and shared components | 5.2 | done |
 | 5.6 | Android redesign B: task details | 5.5 | done |
 | 5.7 | Android redesign C: task list | 5.5 | done |
