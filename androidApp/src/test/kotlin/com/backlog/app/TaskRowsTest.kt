@@ -1,7 +1,6 @@
 package com.backlog.app
 
 import com.backlog.app.remind.dueText
-import com.backlog.app.ui.lists.taskMove
 import com.backlog.app.ui.tasks.DateFormats
 import com.backlog.app.ui.tasks.nextWeek
 import com.backlog.app.ui.tasks.quoted
@@ -14,6 +13,7 @@ import com.backlog.model.TaskItem
 import com.backlog.model.TaskList
 import com.backlog.model.TaskStatus
 import com.backlog.model.TaskSummary
+import com.backlog.model.taskMove
 import com.backlog.remind.PlannedReminder
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -87,18 +87,18 @@ class TaskRowsTest {
     )
 
     @Test fun aDropGoesAfterTheTaskAboveItInItsGroup() {
-        val move = taskMove(contents, "a", listOf("b", "a", "c", "x", "y"))!!
+        val move = contents.taskMove("a", listOf("b", "a", "c", "x", "y"))!!
         assertEquals("b", move.afterId)
         assertEquals(listOf("b", "a", "c"), move.shown.open.map { it.task.id })
-        assertNull("first in the list", taskMove(contents, "c", listOf("c", "a", "b"))!!.afterId)
-        val done = taskMove(contents, "y", listOf("a", "b", "c", "y", "x"))!!
+        assertNull("first in the list", contents.taskMove("c", listOf("c", "a", "b"))!!.afterId)
+        val done = contents.taskMove("y", listOf("a", "b", "c", "y", "x"))!!
         assertNull("first of the completed, not after c", done.afterId)
         assertEquals(listOf("y", "x"), done.shown.completed.map { it.task.id })
         assertEquals(contents.open, done.shown.open)
     }
 
     @Test fun anUnchangedOrderOrAGoneTaskIsNoMove() {
-        assertNull(taskMove(contents, "b", listOf("a", "b", "c", "x", "y")))
-        assertNull(taskMove(contents, "gone", listOf("gone", "a")))
+        assertNull(contents.taskMove("b", listOf("a", "b", "c", "x", "y")))
+        assertNull(contents.taskMove("gone", listOf("gone", "a")))
     }
 }

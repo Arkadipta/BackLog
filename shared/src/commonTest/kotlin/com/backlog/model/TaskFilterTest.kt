@@ -1,33 +1,14 @@
-package com.backlog.app
+package com.backlog.model
 
-import androidx.compose.ui.unit.dp
-import com.backlog.app.ui.lists.DueFilter
-import com.backlog.app.ui.lists.FilterDays
-import com.backlog.app.ui.lists.TaskFilter
-import com.backlog.app.ui.lists.contextChoices
-import com.backlog.app.ui.lists.filtered
-import com.backlog.app.ui.lists.packLines
-import com.backlog.app.ui.lists.shownCount
-import com.backlog.app.ui.lists.taskMove
-import com.backlog.model.ContextItem
-import com.backlog.model.ListColor
-import com.backlog.model.ListContents
-import com.backlog.model.Priority
-import com.backlog.model.RepeatFrom
-import com.backlog.model.StatusCategory
-import com.backlog.model.TaskItem
-import com.backlog.model.TaskList
-import com.backlog.model.TaskStatus
-import com.backlog.model.TaskSummary
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
-/** The list filter's rules (5.8, D41). */
+/** The list filter's rules (5.8, D41), shared since 5.13 (D43). */
 class TaskFilterTest {
     private val todo = TaskStatus(TaskStatus.TODO_ID, "TODO", StatusCategory.OPEN, "a")
     private val ongoing = TaskStatus("ongoing", "ONGOING", StatusCategory.ACTIVE, "b")
@@ -46,9 +27,10 @@ class TaskFilterTest {
         status: TaskStatus = todo,
         due: LocalDate? = null,
         contexts: List<ContextItem> = emptyList(),
+        priority: Priority = Priority.NONE,
     ) = TaskSummary(
         TaskItem(
-            id, "list", null, id, null, Priority.NONE, due, null, null, null, RepeatFrom.DUE, null,
+            id, "list", null, id, null, priority, due, null, null, null, RepeatFrom.DUE, null,
             if (status.category.isClosed) 1L else null, id,
         ),
         progress = null,
@@ -58,7 +40,8 @@ class TaskFilterTest {
 
     private fun days(today: LocalDate, first: DayOfWeek = DayOfWeek.MONDAY) = FilterDays.of(today, first)
 
-    @Test fun optionsInAGroupAreAlternatives() {
+    @Test
+    fun optionsInAGroupAreAlternatives() {
         val filter = TaskFilter(statusIds = setOf("ongoing", "waiting"))
         assertTrue(filter.matches(task("a", ongoing), days(sunday)))
         assertTrue(filter.matches(task("b", waiting), days(sunday)))
@@ -70,44 +53,47 @@ class TaskFilterTest {
         assertFalse(contexts.matches(task("f"), days(sunday)))
     }
 
-    @Test fun everyGroupThatIsOnMustMatch() {
+    @Test
+    fun everyGroupThatIsOnMustMatch() {
         val filter = TaskFilter(setOf("ongoing"), DueFilter.TODAY, setOf("home"))
         assertTrue(filter.matches(task("all three", ongoing, sunday, listOf(home)), days(sunday)))
-        assertFalse("wrong status", filter.matches(task("a", todo, sunday, listOf(home)), days(sunday)))
-        assertFalse("wrong day", filter.matches(task("b", ongoing, monday, listOf(home)), days(sunday)))
-        assertFalse("no context", filter.matches(task("c", ongoing, sunday), days(sunday)))
-        assertTrue("an empty filter matches everything", TaskFilter.NONE.matches(task("d"), days(sunday)))
+        assertFalse(filter.matches(task("a", todo, sunday, listOf(home)), days(sunday)), "wrong status")
+        assertFalse(filter.matches(task("b", ongoing, monday, listOf(home)), days(sunday)), "wrong day")
+        assertFalse(filter.matches(task("c", ongoing, sunday), days(sunday)), "no context")
+        assertTrue(TaskFilter.NONE.matches(task("d"), days(sunday)), "an empty filter matches everything")
         assertEquals(3, filter.groupsOn)
         assertFalse(TaskFilter.NONE.isOn)
     }
 
-    @Test fun dueDatesMoveOnAtMidnight() {
+    @Test
+    fun dueDatesMoveOnAtMidnight() {
         val sundays = task("due Sunday", due = sunday)
         val mondays = task("due Monday", due = monday)
         // Sunday, the last day of a week that starts on Monday.
         assertTrue(TaskFilter(due = DueFilter.TODAY).matches(sundays, days(sunday)))
         assertFalse(TaskFilter(due = DueFilter.OVERDUE).matches(sundays, days(sunday)))
         assertTrue(TaskFilter(due = DueFilter.THIS_WEEK).matches(sundays, days(sunday)))
-        assertFalse("next week already", TaskFilter(due = DueFilter.THIS_WEEK).matches(mondays, days(sunday)))
+        assertFalse(TaskFilter(due = DueFilter.THIS_WEEK).matches(mondays, days(sunday)), "next week already")
         // A moment later, on Monday.
         assertFalse(TaskFilter(due = DueFilter.TODAY).matches(sundays, days(monday)))
         assertTrue(TaskFilter(due = DueFilter.OVERDUE).matches(sundays, days(monday)))
-        assertFalse("overdue isn't this week", TaskFilter(due = DueFilter.THIS_WEEK).matches(sundays, days(monday)))
+        assertFalse(TaskFilter(due = DueFilter.THIS_WEEK).matches(sundays, days(monday)), "overdue isn't this week")
         assertTrue(TaskFilter(due = DueFilter.TODAY).matches(mondays, days(monday)))
         assertTrue(TaskFilter(due = DueFilter.THIS_WEEK).matches(mondays, days(monday)))
 
         val undated = task("no date")
         assertTrue(TaskFilter(due = DueFilter.NO_DATE).matches(undated, days(sunday)))
         for (due in listOf(DueFilter.OVERDUE, DueFilter.TODAY, DueFilter.THIS_WEEK)) {
-            assertFalse(due.name, TaskFilter(due = due).matches(undated, days(sunday)))
+            assertFalse(TaskFilter(due = due).matches(undated, days(sunday)), due.name)
         }
         assertFalse(TaskFilter(due = DueFilter.NO_DATE).matches(sundays, days(sunday)))
     }
 
-    @Test fun theWeekEndsWhereTheLocaleSays() {
+    @Test
+    fun theWeekEndsWhereTheLocaleSays() {
         assertEquals(sunday, days(LocalDate(2026, 12, 7)).weekEnd)
-        assertEquals("a Monday starts a week", LocalDate(2026, 12, 20), days(monday).weekEnd)
-        assertEquals("a Sunday ends one", sunday, days(sunday).weekEnd)
+        assertEquals(LocalDate(2026, 12, 20), days(monday).weekEnd, "a Monday starts a week")
+        assertEquals(sunday, days(sunday).weekEnd, "a Sunday ends one")
         // Where weeks start on Sunday, Saturday the 12th ends one and Sunday the 13th starts the next.
         assertEquals(LocalDate(2026, 12, 12), days(LocalDate(2026, 12, 12), DayOfWeek.SUNDAY).weekEnd)
         assertEquals(LocalDate(2026, 12, 19), days(sunday, DayOfWeek.SUNDAY).weekEnd)
@@ -133,13 +119,14 @@ class TaskFilterTest {
         statuses = listOf(todo, ongoing, waiting, done, cancelled),
     )
 
-    @Test fun closedStatusesAreForCompletedTasks() {
+    @Test
+    fun closedStatusesAreForCompletedTasks() {
         val doneOnly = TaskFilter(statusIds = setOf(TaskStatus.DONE_ID))
         val shown = contents.filtered(doneOnly, days(sunday))
         assertEquals(emptyList<String>(), shown.open.map { it.task.id })
         assertEquals(listOf("x"), shown.completed.map { it.task.id })
         assertTrue(doneOnly.asksForClosed(contents.statuses))
-        assertEquals("the Completed group opens, so its tasks count", 1, contents.shownCount(doneOnly, days(sunday)))
+        assertEquals(1, contents.shownCount(doneOnly, days(sunday)), "the Completed group opens, so its tasks count")
 
         val closed = TaskFilter(statusIds = setOf(TaskStatus.DONE_ID, "cancelled"))
         assertEquals(2, contents.shownCount(closed, days(sunday)))
@@ -161,32 +148,94 @@ class TaskFilterTest {
         assertEquals(listOf("y"), contents.filtered(TaskFilter(due = DueFilter.TODAY), days(sunday)).completed.map { it.task.id })
     }
 
-    @Test fun theQuickChipsSetTheStatusPart() {
+    @Test
+    fun theQuickChipsSetTheStatusPart() {
         val base = TaskFilter(statusIds = setOf("ongoing", "waiting"), due = DueFilter.TODAY)
         assertEquals(setOf("waiting"), base.withQuickStatus("waiting").statusIds)
-        assertEquals("the rest of the filter stays", DueFilter.TODAY, base.withQuickStatus("waiting").due)
-        assertEquals("tapped again, it goes back to All", emptySet<String>(), base.withQuickStatus("waiting").withQuickStatus("waiting").statusIds)
+        assertEquals(DueFilter.TODAY, base.withQuickStatus("waiting").due, "the rest of the filter stays")
+        assertEquals(emptySet<String>(), base.withQuickStatus("waiting").withQuickStatus("waiting").statusIds, "tapped again, it goes back to All")
         assertEquals(emptySet<String>(), base.withQuickStatus(null).statusIds)
     }
 
-    @Test fun goneStatusesAndContextsDropOut() {
+    @Test
+    fun goneStatusesAndContextsDropOut() {
         val filter = TaskFilter(setOf("ongoing", "gone"), DueFilter.NO_DATE, setOf("deleted"))
         val within = filter.within(contents.statuses.map { it.id }, listOf("home"))
         assertEquals(TaskFilter(setOf("ongoing"), DueFilter.NO_DATE, emptySet()), within)
-        assertFalse("nothing left is off", TaskFilter(statusIds = setOf("gone")).within(emptyList(), emptyList()).isOn)
+        assertFalse(TaskFilter(statusIds = setOf("gone")).within(emptyList(), emptyList()).isOn, "nothing left is off")
     }
 
-    @Test fun itIsKeptAsText() {
+    @Test
+    fun itIsKeptAsText() {
         val filter = TaskFilter(setOf("b-id", "a-id"), DueFilter.THIS_WEEK, setOf("c-id"))
         assertEquals("s=a-id,b-id;d=week;c=c-id", filter.encode())
         assertEquals(filter, TaskFilter.decode(filter.encode()))
         assertEquals(TaskFilter.NONE, TaskFilter.decode(TaskFilter.NONE.encode()))
         assertEquals(TaskFilter.NONE, TaskFilter.decode(null))
         assertEquals(TaskFilter.NONE, TaskFilter.decode("nonsense"))
-        assertEquals("an unknown due option is left off", TaskFilter(statusIds = setOf("x")), TaskFilter.decode("s=x;d=fortnight;q=1"))
+        assertEquals(TaskFilter(statusIds = setOf("x")), TaskFilter.decode("s=x;d=fortnight;q=1"), "an unknown due option is left off")
+
+        val withPriority = TaskFilter(statusIds = setOf("x"), priority = Priority.HIGH)
+        assertEquals("s=x;d=;c=;p=high", withPriority.encode())
+        assertEquals(withPriority, TaskFilter.decode(withPriority.encode()))
+        assertEquals(TaskFilter(statusIds = setOf("x")), TaskFilter.decode("s=x;d=;c="), "stored before Priority, it reads as Any")
+        assertEquals(TaskFilter(statusIds = setOf("x")), TaskFilter.decode("s=x;p=urgent"), "an unknown priority is left off")
     }
 
-    @Test fun theSheetNeverOffersEveryContext() {
+    @Test
+    fun priorityMatchesExactly() {
+        val high = task("high", priority = Priority.HIGH)
+        val medium = task("medium", priority = Priority.MEDIUM)
+        val low = task("low", priority = Priority.LOW)
+        val none = task("none")
+        val filter = TaskFilter(priority = Priority.HIGH)
+        assertTrue(filter.matches(high, days(sunday)))
+        assertFalse(filter.matches(medium, days(sunday)), "High isn't High or above")
+        assertFalse(filter.matches(none, days(sunday)))
+        assertTrue(TaskFilter(priority = Priority.LOW).matches(low, days(sunday)))
+        assertFalse(TaskFilter(priority = Priority.LOW).matches(none, days(sunday)), "Low isn't unset")
+        assertTrue(TaskFilter.NONE.matches(none, days(sunday)), "Any")
+        assertEquals(1, filter.groupsOn)
+        assertTrue(filter.isOn)
+
+        // With the other groups: every one must match.
+        val both = TaskFilter(statusIds = setOf("ongoing"), priority = Priority.HIGH)
+        assertTrue(both.matches(task("a", ongoing, priority = Priority.HIGH), days(sunday)))
+        assertFalse(both.matches(task("b", todo, priority = Priority.HIGH), days(sunday)))
+        assertFalse(both.matches(task("c", ongoing, priority = Priority.LOW), days(sunday)))
+        assertEquals(listOf(FilterGroup.STATUS, FilterGroup.PRIORITY), both.groups)
+        assertEquals(2, both.groupsOn)
+
+        // A filtered list and its count.
+        val list = ListContents(
+            contents.list,
+            open = listOf(high, medium, low, none),
+            completed = listOf(task("done high", done, priority = Priority.HIGH)),
+            statuses = contents.statuses,
+        )
+        assertEquals(listOf("high"), list.filtered(filter, days(sunday)).open.map { it.task.id })
+        assertEquals(listOf("done high"), list.filtered(filter, days(sunday)).completed.map { it.task.id })
+        assertEquals(1, list.shownCount(filter, days(sunday)), "the folded Completed group isn't counted")
+    }
+
+    @Test
+    fun aGroupComesOffAlone() {
+        val filter = TaskFilter(setOf("ongoing"), DueFilter.TODAY, setOf("home"), Priority.LOW)
+        assertEquals(4, filter.groupsOn)
+        assertEquals(TaskFilter(setOf("ongoing"), DueFilter.TODAY, setOf("home")), filter.without(FilterGroup.PRIORITY))
+        assertEquals(TaskFilter(emptySet(), DueFilter.TODAY, setOf("home"), Priority.LOW), filter.without(FilterGroup.STATUS))
+        assertEquals(TaskFilter(setOf("ongoing"), null, setOf("home"), Priority.LOW), filter.without(FilterGroup.DUE))
+        assertEquals(TaskFilter(setOf("ongoing"), DueFilter.TODAY, emptySet(), Priority.LOW), filter.without(FilterGroup.CONTEXT))
+        assertEquals(setOf("ongoing", "waiting"), filter.togglingStatus("waiting").statusIds)
+        assertEquals(emptySet<String>(), filter.togglingStatus("ongoing").statusIds)
+        assertEquals(setOf("home", "phone"), filter.togglingContext("phone").contextIds)
+        assertEquals(DueFilter.NO_DATE, filter.withDue(DueFilter.NO_DATE).due)
+        assertNull(filter.withPriority(null).priority)
+        assertEquals(setOf("home"), contents.contextIds)
+    }
+
+    @Test
+    fun theSheetNeverOffersEveryContext() {
         val all = listOf("calls", "deep-work", "errands", "home", "phone", "school", "weekend").map { ContextItem(it, it) }
         // No query: the contexts the list's tasks carry, after the chosen ones.
         val idle = contextChoices(all, chosen = setOf("weekend"), query = "", onList = setOf("home", "phone"))
@@ -194,12 +243,13 @@ class TaskFilterTest {
         // A query: names that contain it, those that start with it first, up to the limit.
         val typed = contextChoices(all, chosen = emptySet(), query = "e", onList = emptySet(), limit = 3)
         assertEquals(listOf("errands", "deep-work", "home"), typed.shown.map { it.name })
-        assertEquals("phone and weekend", 2, typed.more)
-        assertEquals("an @ is ignored", listOf("phone"), contextChoices(all, emptySet(), "@PH", emptySet()).shown.map { it.name })
-        assertEquals(emptyList<String>(), contextChoices(all, emptySet(), "zzz", emptySet()).shown)
+        assertEquals(2, typed.more, "phone and weekend")
+        assertEquals(listOf("phone"), contextChoices(all, emptySet(), "@PH", emptySet()).shown.map { it.name }, "an @ is ignored")
+        assertEquals(emptyList<ContextItem>(), contextChoices(all, emptySet(), "zzz", emptySet()).shown)
     }
 
-    @Test fun aFilteredDropKeepsHiddenTasksInPlace() {
+    @Test
+    fun aFilteredDropKeepsHiddenTasksInPlace() {
         val list = ListContents(
             contents.list,
             open = listOf("a", "b", "c", "d").map { task(it) },
@@ -207,29 +257,17 @@ class TaskFilterTest {
             statuses = emptyList(),
         )
         // b is hidden. d dropped between a and c goes after a.
-        val after = taskMove(list, "d", listOf("a", "d", "c"))!!
+        val after = list.taskMove("d", listOf("a", "d", "c"))!!
         assertEquals("a", after.afterId)
         assertEquals(listOf("a", "d", "b", "c"), after.shown.open.map { it.task.id })
         // Dropped above every shown row, it goes just before the one below it, after the hidden b.
-        val top = taskMove(list, "d", listOf("d", "c"))!!
+        val top = list.taskMove("d", listOf("d", "c"))!!
         assertEquals("b", top.afterId)
         assertEquals(listOf("a", "b", "d", "c"), top.shown.open.map { it.task.id })
-        val first = taskMove(list, "c", listOf("c", "a"))!!
+        val first = list.taskMove("c", listOf("c", "a"))!!
         assertNull(first.afterId)
         assertEquals(listOf("c", "a", "b", "d"), first.shown.open.map { it.task.id })
-        assertNull("a lone shown row can't move", taskMove(list, "a", listOf("a")))
-        assertNull("nothing changed", taskMove(list, "c", listOf("a", "c", "d")))
-    }
-
-    @Test fun statusButtonsWrapIntoLines() {
-        assertEquals(listOf(listOf(0, 1, 2, 3)), packLines(listOf(80.dp, 80.dp, 80.dp, 80.dp), 330.dp, 2.dp))
-        assertEquals("spread evenly", listOf(listOf(0, 1), listOf(2, 3)), packLines(listOf(100.dp, 100.dp, 100.dp, 100.dp), 310.dp, 2.dp))
-        assertEquals(
-            "greedily when the even spread doesn't fit",
-            listOf(listOf(0, 1, 2), listOf(3)),
-            packLines(listOf(10.dp, 10.dp, 150.dp, 200.dp), 310.dp, 2.dp),
-        )
-        assertEquals("a button wider than the row has a line to itself", listOf(listOf(0), listOf(1)), packLines(listOf(400.dp, 50.dp), 300.dp, 2.dp))
-        assertEquals(emptyList<List<Int>>(), packLines(emptyList(), 300.dp, 2.dp))
+        assertNull(list.taskMove("a", listOf("a")), "a lone shown row can't move")
+        assertNull(list.taskMove("c", listOf("a", "c", "d")), "nothing changed")
     }
 }

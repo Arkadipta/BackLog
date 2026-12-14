@@ -78,8 +78,15 @@ import com.backlog.app.ui.theme.BackLogShapes
 import com.backlog.app.ui.theme.Tone
 import com.backlog.app.ui.theme.contextPalette
 import com.backlog.model.ContextItem
+import com.backlog.model.DueFilter
+import com.backlog.model.FilterDays
 import com.backlog.model.ListContents
+import com.backlog.model.Priority
+import com.backlog.model.TaskFilter
 import com.backlog.model.TaskStatus
+import com.backlog.model.contextChoices
+import com.backlog.model.contextIds
+import com.backlog.model.shownCount
 import kotlinx.coroutines.launch
 
 /** The sheet's test tag, so tests can tell its "ONGOING" from the quick chip behind it. */
@@ -182,6 +189,16 @@ internal fun FilterSheetContent(
             }
         }
 
+        // D43: Any is no option chosen, as in Due.
+        SheetLabel("Priority", top = 18.dp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (priority in FILTER_PRIORITIES) {
+                FilterOption(priority.label, selected = draft.priority == priority) {
+                    onChange(draft.copy(priority = if (draft.priority == priority) null else priority))
+                }
+            }
+        }
+
         SheetLabel("Due", top = 18.dp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (due in DueFilter.entries) {
@@ -201,7 +218,7 @@ internal fun FilterSheetContent(
             )
         } else {
             ContextSearch(query)
-            val onList = remember(contents) { (contents.open + contents.completed).flatMap { it.contexts }.map { it.id }.toSet() }
+            val onList = remember(contents) { contents.contextIds }
             val text = query.text.toString()
             val choices = remember(contexts, draft.contextIds, text, onList) { contextChoices(contexts, draft.contextIds, text, onList) }
             if (choices.shown.isNotEmpty()) {
@@ -237,6 +254,17 @@ internal fun FilterSheetContent(
         }
     }
 }
+
+/** The Priority group's options (D43), lowest first, as the Mac's segments. */
+private val FILTER_PRIORITIES = listOf(Priority.LOW, Priority.MEDIUM, Priority.HIGH)
+
+private val Priority.label: String
+    get() = when (this) {
+        Priority.NONE -> "None"
+        Priority.LOW -> "Low"
+        Priority.MEDIUM -> "Medium"
+        Priority.HIGH -> "High"
+    }
 
 /** A group's label: 13 sp semibold, on the sheet's 8 dp inset. */
 @Composable
@@ -491,7 +519,7 @@ internal fun FilterSheetDark() = FilterSheetPreview(Tone.DARK, PreviewFilters.on
 @Composable
 internal fun FilterSheetLight() = FilterSheetPreview(
     Tone.LIGHT,
-    TaskFilter(setOf("ongoing", "waiting"), DueFilter.THIS_WEEK, setOf("home")),
+    TaskFilter(setOf("ongoing", "waiting"), DueFilter.THIS_WEEK, setOf("home"), Priority.HIGH),
     PreviewFilters.few,
 )
 
