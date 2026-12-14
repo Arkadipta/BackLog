@@ -51,3 +51,16 @@ func scratchDefaults(_ test: String = #function) -> UserDefaults {
     defaults.removePersistentDomain(forName: name)
     return defaults
 }
+
+/// A task list model on `data`, with no filter (5.13 gave it settings, the
+/// date and the contexts, for its filter).
+@MainActor
+func makeTaskListModel(_ data: LocalData, tasks: TasksModel) -> TaskListModel {
+    let navigation = NavigationModel()
+    return TaskListModel(
+        repository: data.tasks, tasks: tasks, settings: AppSettings(defaults: scratchDefaults("makeTaskListModel")),
+        dateViews: DateViewsModel(repository: data.dates),
+        contexts: ContextsModel(repository: data.contexts, navigation: navigation, undo: UndoModel(repository: data.undo)),
+        navigation: navigation
+    )
+}

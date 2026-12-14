@@ -10,6 +10,7 @@ final class AppSettings {
         static let defaultListId = "defaultListId"
         static let syncWorkerUrl = "syncWorkerUrl"
         static let dockIcon = "dockIcon"
+        static let listFilters = "listFilters"
     }
 
     /// Where these live; the calendar keeps its month or week there too (5.1).
@@ -36,8 +37,27 @@ final class AppSettings {
         didSet { defaults.set(dockIcon.rawValue, forKey: Key.dockIcon) }
     }
 
+    /// Each list's filter (5.13, D43), by list id, as `TaskFilter.encode`
+    /// wrote it. A list without one isn't here. Kept per profile, as every
+    /// setting is, and never synced.
+    private(set) var listFilters: [String: String] {
+        didSet { defaults.set(listFilters, forKey: Key.listFilters) }
+    }
+
+    /// The list's filter as stored: it may still name a status the list no
+    /// longer uses, or a deleted context (`TaskFilter.within` drops those).
+    func filter(forList id: String) -> TaskFilter {
+        TaskFilter.companion.decode(text: listFilters[id])
+    }
+
+    /// Keeps `filter` for the list; one that's off is removed.
+    func setFilter(_ filter: TaskFilter, forList id: String) {
+        listFilters[id] = filter.isOn ? filter.encode() : nil
+    }
+
     init(defaults: UserDefaults) {
         self.defaults = defaults
+        listFilters = defaults.dictionary(forKey: Key.listFilters) as? [String: String] ?? [:]
         dockIcon = defaults.string(forKey: Key.dockIcon).flatMap(DockIcon.init) ?? .always
         syncWorkerUrl = defaults.string(forKey: Key.syncWorkerUrl)
         dateOrder = defaults.string(forKey: Key.dateOrder) == "monthDay" ? .monthDay : .dayMonth
