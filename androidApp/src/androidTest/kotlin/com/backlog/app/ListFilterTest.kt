@@ -48,7 +48,7 @@ class ListFilterTest : AppHarness() {
 
     private fun openInbox() {
         shown("Inbox").performClick()
-        eventually { !isShown("New list") }
+        eventually { !onHome() }
         shown("Write report")
     }
 
@@ -101,7 +101,7 @@ class ListFilterTest : AppHarness() {
 
         // Away and back: the same filter.
         compose.onNodeWithContentDescription("Back").performClick()
-        shown("New list")
+        newListButton()
         openInbox()
         shown("1 of 3 open · 0 of 1 done")
         eventually { rowsShown() == 1 }

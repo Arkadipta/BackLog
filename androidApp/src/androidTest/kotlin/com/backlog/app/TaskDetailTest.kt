@@ -70,7 +70,7 @@ class TaskDetailTest : AppHarness() {
     private fun open(title: String) {
         launch()
         shown("Inbox").performClick()
-        eventually { !isShown("New list") }
+        eventually { !onHome() }
         shown(title).performClick()
         eventually { describes("More") }
     }

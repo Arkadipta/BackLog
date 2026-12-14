@@ -400,6 +400,11 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
     - A quick chip chooses its status alone; tapping the only chosen one, or All, clears the status part.
     - The Context group shows the chosen contexts and up to 8 others: those the list's tasks carry, or those whose name contains the typed text.
     - Drag to reorder still works while a filter is on. A dropped task goes just after the row shown above it, so hidden rows keep their places.
+  - *Home, refined in 5.9:*
+    - The sync line uses the Mac's words ("Up to date", not the handoff's "Synced") and the spec's amber for a failure. It shows only once the phone is paired.
+    - New context makes an empty context and opens it. A name that exists, ignoring case, opens that context (D31 keeps names unique).
+    - Drag to reorder lists is off while Home's search has text; the long-press menu still works.
+    - In landscape the header, tiles and toggle sit left of the pager.
 - **Left out (your call, 13 Dec 2026):**
   - Sort in the task list's top bar. No sort exists: lists use manual order (spec), and the Mac has none.
   - Duplicate in task details' More menu. It needs a new shared write that copies contexts, fields and sub-tasks.

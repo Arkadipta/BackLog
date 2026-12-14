@@ -56,4 +56,19 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
         if (index < 0 || target !in order.indices) return
         moveList(id, order.toMutableList().apply { add(target, removeAt(index)) })
     }
+
+    /**
+     * Makes a context called [name] (a leading `@` dropped) and passes its id
+     * to [onReady], to open it. A name a context already has, ignoring case,
+     * opens that one instead (D31: names are unique).
+     */
+    fun createContext(name: String, onReady: (String) -> Unit) {
+        val clean = name.trim().removePrefix("@").trim()
+        if (clean.isEmpty()) return
+        val existing = state.value?.contexts?.firstOrNull { it.context.name.equals(clean, ignoreCase = true) }
+        if (existing != null) return onReady(existing.context.id)
+        var created: String? = null
+        val saved = graph.writes.launch { graph.data.contexts.create(clean).also { created = it.id }.undo }
+        viewModelScope.launch { if (saved.await()) created?.let(onReady) }
+    }
 }

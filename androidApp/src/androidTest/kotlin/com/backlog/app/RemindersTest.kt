@@ -343,7 +343,7 @@ class RemindersTest : AppHarness() {
         app.toOpen.value = TaskRoute(id)
         eventually { compose.onAllNodes(hasText("so the reminder won’t show", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Back").performClick()
-        eventually { isShown("New list") }
+        eventually { onHome() }
         compose.onNodeWithContentDescription("Settings").performClick()
         shown("Off, so reminders don’t show").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Notifications").assertIsDisplayed()

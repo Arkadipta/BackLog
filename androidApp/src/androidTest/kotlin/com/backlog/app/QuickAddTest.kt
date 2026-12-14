@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -58,7 +59,8 @@ class QuickAddTest : AppHarness() {
         return tasks().single { it.task.title == title }
     }
 
-    private val field: SemanticsNodeInteraction get() = compose.onNode(hasSetTextAction())
+    // The sheet's field, not Home's search (5.9).
+    private val field: SemanticsNodeInteraction get() = compose.onNode(hasSetTextAction() and hasContentDescription("New task"))
     private fun text() = field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)!!.text
 
     private fun openSheet() {
@@ -216,7 +218,7 @@ class QuickAddTest : AppHarness() {
         }
         launch()
         shown("Work").performClick()
-        eventually { !isShown("New list") }
+        eventually { !onHome() }
         add("Email Sam")
         with(task("Email Sam").task) {
             assertEquals(work, listId)
@@ -233,6 +235,8 @@ class QuickAddTest : AppHarness() {
         assertEquals(LocalDate(2026, 11, 27), task("Swim").task.dueDate)
         compose.onNodeWithContentDescription("Back").performClick()
 
+        // Contexts have their own page on Home (5.9).
+        shown("Contexts").performClick()
         shown("errands").performClick()
         shown("No open tasks")
         add("Buy milk")

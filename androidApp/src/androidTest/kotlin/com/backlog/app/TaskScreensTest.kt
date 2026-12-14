@@ -61,7 +61,7 @@ class TaskScreensTest : AppHarness() {
     private fun launchInbox() {
         launch()
         shown("Inbox").performClick()
-        eventually { !isShown("New list") }
+        eventually { !onHome() }
     }
 
     private fun swipe(title: String, byDp: Int): SemanticsNodeInteraction = shown(title).performTouchInput {
@@ -332,6 +332,7 @@ class TaskScreensTest : AppHarness() {
             data.contexts.attachNamed(add("Call client", list = work), "phone")
         }
         launch()
+        compose.onNodeWithText("Contexts").performClick()
         shown("phone").performClick()
         shown("Call client").assertIsDisplayed()
         swipe("Call bank", 200)
@@ -374,7 +375,7 @@ class TaskScreensTest : AppHarness() {
         assertTrue(top("Overdue") < top("Today's") && top("Today's") < top("Tomorrow's"))
 
         compose.onNodeWithContentDescription("Back").performClick()
-        shown("New list")
+        newListButton()
         compose.onNodeWithContentDescription("Today, 3 tasks").assertExists()
         compose.onNodeWithContentDescription("Planned, 3 tasks").performClick()
         shown("Tomorrow's")
