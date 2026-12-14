@@ -43,7 +43,10 @@ import com.backlog.app.data.AppGraph
 import com.backlog.app.data.DataState
 import com.backlog.app.data.Writes
 import com.backlog.app.ui.common.LocalGraph
+import com.backlog.app.ui.common.LocalReducedMotion
 import com.backlog.app.ui.common.SymbolIcon
+import com.backlog.app.ui.common.animatePanelEntrance
+import com.backlog.app.ui.common.panelEntrance
 import com.backlog.app.ui.quickadd.QuickAddDefaults
 import com.backlog.app.ui.quickadd.QuickAddEditor
 import com.backlog.app.ui.quickadd.QuickAddModel
@@ -84,11 +87,15 @@ internal fun QuickAddWindow(
                 .imePadding()
                 .padding(8.dp),
         ) {
+            // Scale 0.96 to 1 and a fade, 120 ms (spec, Animated moments). The field is focused from the first frame.
+            val shown by animatePanelEntrance()
+            val reduced = LocalReducedMotion.current
             Surface(
                 shape = RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 tonalElevation = 2.dp,
                 modifier = Modifier
+                    .panelEntrance({ shown }, reduced)
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
                     .heightIn(min = 120.dp)

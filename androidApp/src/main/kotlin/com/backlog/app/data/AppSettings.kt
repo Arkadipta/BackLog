@@ -8,6 +8,7 @@ import com.backlog.parse.DateOrder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.datetime.LocalDate
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
@@ -72,6 +73,17 @@ class AppSettings(context: Context, name: String = "settings") {
         prefs.edit { if (encoded == null) remove(LIST_FILTER + listId) else putString(LIST_FILTER + listId, encoded) }
     }
 
+    /**
+     * Whether the "all clear" may show on [screen] (a list's, Today's, …) on
+     * [today], which it may once a day for each screen (5.4). True records it.
+     * Only today's are kept.
+     */
+    fun claimAllClear(screen: String, today: LocalDate): Boolean {
+        val record = allClearClaimed(prefs.getString(ALL_CLEAR, null), screen, today) ?: return false
+        prefs.edit { putString(ALL_CLEAR, record) }
+        return true
+    }
+
     /** Whether this phone has asked to show notifications. It asks once; Settings has the way back. */
     var askedToNotify: Boolean
         get() = prefs.getBoolean(ASKED_TO_NOTIFY, false)
@@ -129,8 +141,20 @@ class AppSettings(context: Context, name: String = "settings") {
         private const val ASKED_TO_NOTIFY = "askedToNotify"
         private const val CALENDAR_SHOWS_COMPLETED = "calendarShowsCompleted"
         private const val LIST_FILTER = "listFilter."
+        private const val ALL_CLEAR = "allClear"
         private const val DAY_MONTH = "dayMonth"
         private const val MONTH_DAY = "monthDay"
+
+        /**
+         * The record of today's "all clear"s once [screen]'s is added to
+         * [stored] ("2026-12-14|list:a,today"), or null if it's there already.
+         * A record from another day is dropped.
+         */
+        internal fun allClearClaimed(stored: String?, screen: String, today: LocalDate): String? {
+            val day = "$today|"
+            val shown = stored?.takeIf { it.startsWith(day) }?.removePrefix(day)?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
+            return if (screen in shown) null else day + (shown + screen).joinToString(",")
+        }
 
         /** The default list, or the Inbox if it was deleted. */
         fun defaultList(id: String?, lists: List<TaskList>): TaskList? =

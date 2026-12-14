@@ -136,6 +136,8 @@ class ReorderState internal constructor(
         }
         // The order stays until the data catches up (dataChanged).
         if (final != null && final != keys) onMove(key, final) else order = null
+        // The row settling into its place (5.4); a long press that never moved opens a menu instead.
+        if (moved) haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
         return moved
     }
 

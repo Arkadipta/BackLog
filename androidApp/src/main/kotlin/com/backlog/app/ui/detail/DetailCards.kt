@@ -1,7 +1,6 @@
 package com.backlog.app.ui.detail
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,8 +61,11 @@ import com.backlog.app.R
 import com.backlog.app.ui.common.AddField
 import com.backlog.app.ui.common.InlineField
 import com.backlog.app.ui.common.ReorderState
+import com.backlog.app.ui.common.RollingText
 import com.backlog.app.ui.common.SegmentPosition
 import com.backlog.app.ui.common.SymbolIcon
+import com.backlog.app.ui.common.animateMotionDp
+import com.backlog.app.ui.common.animatedShape
 import com.backlog.app.ui.common.dragHandle
 import com.backlog.app.ui.common.reorderable
 import com.backlog.app.ui.common.segmentGap
@@ -251,7 +253,8 @@ private fun AddChip(text: String, description: String, shape: Shape, monospace: 
 internal fun SubtasksHeader(checklist: Checklist, modifier: Modifier = Modifier) {
     CardHeader("Sub-tasks", modifier) {
         val progress = checklist.progress
-        Text(
+        // The numbers roll as sub-tasks are ticked and added (spec, Animated moments).
+        RollingText(
             if (progress == null) "none yet" else "${progress.done} of ${progress.total}",
             style = MaterialTheme.typography.labelMedium.tabular(),
             color = MaterialTheme.colorScheme.outline,
@@ -262,18 +265,9 @@ internal fun SubtasksHeader(checklist: Checklist, modifier: Modifier = Modifier)
     }
 }
 
-/** A row's corners in the sub-tasks' group: 20 dp outside, to sit inside the card's 28 dp, and 6 dp between rows. */
+/** A row's corners in the sub-tasks' group: 20 dp outside, to sit inside the card's 28 dp, and 6 dp between rows. They ease as rows come and go. */
 private val SegmentPosition.inCard: Shape
-    get() {
-        val outer = 20.dp
-        val inner = BackLogShapes.GroupInner
-        return when (this) {
-            SegmentPosition.SINGLE -> RoundedCornerShape(outer)
-            SegmentPosition.FIRST -> RoundedCornerShape(outer, outer, inner, inner)
-            SegmentPosition.MIDDLE -> RoundedCornerShape(inner)
-            SegmentPosition.LAST -> RoundedCornerShape(inner, inner, outer, outer)
-        }
-    }
+    @Composable get() = animatedShape(outer = 20.dp)
 
 /** Ticked, renamed in place and dragged by its handle. The delete button shows while it's being edited. */
 @Composable
@@ -286,7 +280,7 @@ internal fun LazyItemScope.SubtaskRow(
 ) {
     var editing by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val lift by animateDpAsState(if (reorder.draggedKey == item.id) 6.dp else 0.dp, label = "lift")
+    val lift = animateMotionDp(if (reorder.draggedKey == item.id) 6.dp else 0.dp)
     Box(Modifier.reorderable(this, reorder, item.id).cardSlice(CardSlice.MIDDLE).segmentGap(position)) {
         Surface(
             shape = position.inCard,

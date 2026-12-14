@@ -1,12 +1,12 @@
 package com.backlog.app.ui.home
 
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,7 +32,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -75,6 +74,8 @@ import com.backlog.app.ui.common.ReorderState
 import com.backlog.app.ui.common.SegmentPosition
 import com.backlog.app.ui.common.SegmentedRow
 import com.backlog.app.ui.common.SymbolIcon
+import com.backlog.app.ui.common.animateMotionDp
+import com.backlog.app.ui.common.animatedShape
 import com.backlog.app.ui.common.dragAfterLongPress
 import com.backlog.app.ui.common.inOrder
 import com.backlog.app.ui.common.rememberReorderState
@@ -272,10 +273,10 @@ private fun LazyItemScope.ListRow(
     val colors = MaterialTheme.colorScheme
     var menuOpen by remember { mutableStateOf(false) }
     val lifted = reorder.draggedKey == list.id
-    val lift by animateDpAsState(if (lifted) 6.dp else 0.dp, label = "lift")
+    val lift = animateMotionDp(if (lifted) 6.dp else 0.dp)
     val open = { actions.open(ListRoute(list.id)) }
     Surface(
-        shape = position.shape,
+        shape = position.animatedShape(),
         shadowElevation = lift,
         color = if (lifted) colors.surfaceContainerHigh else colors.surfaceContainer,
         modifier = Modifier.reorderable(this, reorder, list.id).segmentGap(position),

@@ -27,6 +27,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -47,13 +49,17 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.backlog.app.R
+import com.backlog.app.ui.common.LocalReducedMotion
 import com.backlog.app.ui.common.SymbolIcon
+import com.backlog.app.ui.common.animatePopIn
 import com.backlog.app.ui.common.onEnter
+import com.backlog.app.ui.common.popIn
 import com.backlog.app.ui.tasks.rememberDateFormats
 import com.backlog.app.ui.theme.color
 import com.backlog.app.ui.theme.contextColor
 import com.backlog.app.ui.theme.listIcon
 import com.backlog.app.ui.theme.tabular
+import com.backlog.parse.TokenKind
 
 /**
  * The quick-add field, its chips, what it offers, and Add, for the sheet here
@@ -161,25 +167,38 @@ private fun Chips(chips: List<QuickAddChip>) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // Keyed by kind and place among its kind, so a chip pops in once, when its token is recognised, and
+        // a date that changes ("tom" to "tomorrow 9am") updates in place.
+        val seen = mutableMapOf<TokenKind, Int>()
         for (chip in chips) {
-            val color = chip.color
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .background(color.copy(alpha = 0.14f), CircleShape)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            ) {
-                SymbolIcon(chip.icon, label = null, Modifier.size(16.dp), color)
-                Text(
-                    chip.label,
-                    style = MaterialTheme.typography.labelLarge.tabular(),
-                    color = color,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            val nth = seen.merge(chip.kind, 1, Int::plus)
+            key(chip.kind, nth) { Chip(chip) }
         }
+    }
+}
+
+/** One token's chip, which pops in on a spring (spec, Animated moments). */
+@Composable
+private fun Chip(chip: QuickAddChip) {
+    val reduced = LocalReducedMotion.current
+    val pop by animatePopIn()
+    val color = chip.color
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .popIn({ pop }, reduced)
+            .background(color.copy(alpha = 0.14f), CircleShape)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        SymbolIcon(chip.icon, label = null, Modifier.size(16.dp), color)
+        Text(
+            chip.label,
+            style = MaterialTheme.typography.labelLarge.tabular(),
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

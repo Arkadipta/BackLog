@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.backlog.app.R
 import com.backlog.app.ui.common.PreviewTones
+import com.backlog.app.ui.common.RollingText
 import com.backlog.app.ui.common.SymbolIcon
 import com.backlog.app.ui.theme.BackLogShapes
 import com.backlog.app.ui.theme.color
@@ -65,6 +66,7 @@ fun MetaChip(
     trailingIcons: List<Int> = emptyList(),
     iconTint: Color? = null,
     maxWidth: Dp = 160.dp,
+    rolls: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val (container, content) = when (emphasis) {
@@ -82,15 +84,21 @@ fun MetaChip(
             .padding(horizontal = if (emphasis == ChipEmphasis.CONTEXT) 9.dp else 8.dp, vertical = 2.dp),
     ) {
         if (icon != null) SymbolIcon(icon, label = null, Modifier.size(14.dp), iconTint ?: content)
-        Text(
-            text,
-            style = MaterialTheme.typography.labelMedium.tabular(),
-            fontWeight = if (emphasis == ChipEmphasis.PLAIN) FontWeight.Normal else FontWeight.SemiBold,
-            color = content,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = maxWidth),
-        )
+        val weight = if (emphasis == ChipEmphasis.PLAIN) FontWeight.Normal else FontWeight.SemiBold
+        if (rolls) {
+            // A count, such as sub-task progress: its numbers roll as they change (5.4).
+            RollingText(text, style = MaterialTheme.typography.labelMedium.tabular(), color = content, fontWeight = weight)
+        } else {
+            Text(
+                text,
+                style = MaterialTheme.typography.labelMedium.tabular(),
+                fontWeight = weight,
+                color = content,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = maxWidth),
+            )
+        }
         for (trailing in trailingIcons) SymbolIcon(trailing, label = null, Modifier.size(14.dp), content)
     }
 }

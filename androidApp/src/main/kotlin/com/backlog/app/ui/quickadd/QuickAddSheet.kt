@@ -25,8 +25,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import com.backlog.app.R
 import com.backlog.app.data.AppGraph
+import com.backlog.app.ui.common.LocalReducedMotion
 import com.backlog.app.ui.common.SymbolIcon
+import com.backlog.app.ui.common.animatePanelEntrance
 import com.backlog.app.ui.common.graphViewModel
+import com.backlog.app.ui.common.panelEntrance
 import com.backlog.app.ui.theme.BackLogShapes
 import kotlinx.coroutines.launch
 
@@ -87,7 +90,10 @@ private fun QuickAddSheet(model: QuickAddModel, onClose: () -> Unit) {
         },
         sheetState = sheet,
     ) {
-        QuickAddEditor(model, focus, Modifier.padding(start = 24.dp, end = 24.dp, bottom = 16.dp)) {
+        // Scale 0.96 to 1 and a fade, 120 ms, as the sheet rises (spec, Animated moments).
+        val shown by animatePanelEntrance()
+        val reduced = LocalReducedMotion.current
+        QuickAddEditor(model, focus, Modifier.panelEntrance({ shown }, reduced).padding(start = 24.dp, end = 24.dp, bottom = 16.dp)) {
             // Enter in an empty field just closes, as on the Mac.
             if (model.value.text.isBlank()) close() else scope.launch { if (model.save()) close() }
         }

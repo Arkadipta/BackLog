@@ -43,6 +43,7 @@ import com.backlog.app.R
 import com.backlog.app.ui.Route
 import com.backlog.app.ui.TaskRoute
 import com.backlog.app.ui.common.CountBadge
+import com.backlog.app.ui.common.LocalGraph
 import com.backlog.app.ui.common.ListIconBadge
 import com.backlog.app.ui.common.PreviewSurface
 import com.backlog.app.ui.common.SymbolIcon
@@ -62,6 +63,7 @@ import com.backlog.app.ui.tasks.TaskActionsViewModel
 import com.backlog.app.ui.tasks.TaskPrompts
 import com.backlog.app.ui.tasks.TaskRow
 import com.backlog.app.ui.tasks.TaskRowActions
+import com.backlog.app.ui.tasks.rememberLingering
 import com.backlog.app.ui.tasks.rememberDateFormats
 import com.backlog.app.ui.theme.BackLogShapes
 import com.backlog.app.ui.theme.Tone
@@ -71,6 +73,7 @@ import com.backlog.app.ui.theme.palette
 import com.backlog.model.ListContents
 import com.backlog.model.TaskList
 import com.backlog.model.TaskSummary
+import kotlinx.datetime.LocalDate
 
 /**
  * A list: its open tasks, then the Completed group, folded until it's opened.
@@ -90,6 +93,7 @@ fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
     val formats = rememberDateFormats()
     val list = contents?.list
     val filter = state?.filter ?: TaskFilter.NONE
+    val settings = LocalGraph.current.settings
     var filtering by rememberSaveable { mutableStateOf(false) }
     ListPage(
         state?.shown, state?.context, formats, actions,
@@ -107,6 +111,7 @@ fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
         filter = filter,
         unfiltered = contents,
         setFilter = model::setFilter,
+        claimAllClear = { today -> settings.claimAllClear("list:$listId", today) },
     )
     val current = state
     if (filtering && current?.contents != null) {
@@ -140,10 +145,18 @@ internal fun ListPage(
     filter: TaskFilter = TaskFilter.NONE,
     unfiltered: ListContents? = contents,
     setFilter: (TaskFilter) -> Unit = {},
+    claimAllClear: (today: LocalDate) -> Boolean = { false },
 ) {
     var showsCompleted by rememberSaveable { mutableStateOf(completedOpenAtFirst) }
-    val openTasks = contents?.open.orEmpty()
-    val completed = contents?.completed.orEmpty()
+    // Shown for the rest of this visit once the last open task is closed from its row, if it's this list's first today.
+    var allClear by remember { mutableStateOf(false) }
+    val lingered = rememberLingering(contents?.open.orEmpty(), contents?.completed.orEmpty(), actions.closing) {
+        if (!filter.isOn && context != null && claimAllClear(context.today)) allClear = true
+    }
+    // A task closed from its row stays here a moment, shown done, then moves to Completed (5.4).
+    val openTasks = lingered.open
+    val completed = lingered.closed
+    LaunchedEffect(openTasks.isEmpty()) { if (openTasks.isNotEmpty()) allClear = false }
     // A filter for a closed status is for completed tasks, so it opens their group (which can still be folded).
     val asksForClosed = contents != null && filter.asksForClosed(contents.statuses)
     LaunchedEffect(asksForClosed) { if (asksForClosed) showsCompleted = true }
@@ -197,6 +210,8 @@ internal fun ListPage(
                     )
                 }
             }
+        } else if (openTasks.isEmpty() && allClear) {
+            item("all-clear") { AllClear(list.color.palette.accent, list.color.palette.container, Modifier.animateItem()) }
         } else if (openTasks.isEmpty()) {
             item("none") {
                 NoTasks(

@@ -67,7 +67,6 @@ import com.backlog.app.capture.QuickAddActivity
 import com.backlog.app.data.AppGraph
 import com.backlog.app.ui.tasks.DateFormats
 import com.backlog.app.ui.theme.ListIcon
-import com.backlog.app.ui.theme.WidgetUnticked
 import com.backlog.app.ui.theme.dark
 import com.backlog.app.ui.theme.light
 import com.backlog.app.ui.theme.listIcon
@@ -272,7 +271,10 @@ private fun Message(text: String, modifier: GlanceModifier) {
 @Composable
 private fun Header(view: WidgetView, target: WidgetTarget) {
     val context = LocalContext.current
-    val tint = view.color?.provider ?: GlanceTheme.colors.primary
+    // A badge, as the app's: the list's icon in its accent on its container, or Today's sun as on Home's tile.
+    // Small (26 dp), because the widget can be as narrow as 110 dp and the name needs the room.
+    val tint = view.color?.accent ?: GlanceTheme.colors.primary
+    val badge = view.color?.container ?: GlanceTheme.colors.primaryContainer
     Row(verticalAlignment = Alignment.CenterVertically, modifier = GlanceModifier.fillMaxWidth().padding(bottom = 4.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -281,12 +283,21 @@ private fun Header(view: WidgetView, target: WidgetTarget) {
                 .semantics { contentDescription = "${view.title}, ${view.count} open. Opens in BackLog" }
                 .clickable(actionStartActivity(WidgetIntents.openTarget(context, target))),
         ) {
-            Image(
-                ImageProvider(view.list?.listIcon?.drawable ?: if (view.missing) ListIcon.BULLETS.drawable else R.drawable.ic_sunny),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(tint),
-                modifier = GlanceModifier.size(20.dp),
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = GlanceModifier
+                    .size(26.dp)
+                    // A rounded square for a list, a circle for Today (D41).
+                    .cornerRadius(if (view.color == null) 13.dp else 8.dp)
+                    .background(badge),
+            ) {
+                Image(
+                    ImageProvider(view.list?.listIcon?.drawable ?: if (view.missing) ListIcon.BULLETS.drawable else R.drawable.ic_sunny),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(tint),
+                    modifier = GlanceModifier.size(16.dp),
+                )
+            }
             Spacer(GlanceModifier.width(8.dp))
             Text(
                 view.title,
@@ -335,7 +346,8 @@ private fun TaskRow(row: WidgetRow) {
         CheckBox(
             checked = row.ticked,
             onCheckedChange = actionRunCallback<TickAction>(actionParametersOf(TickAction.TASK_ID to row.id)),
-            colors = CheckboxDefaults.colors(checkedColor = row.color.provider, uncheckedColor = UNTICKED),
+            // The list's accent, ticked or not, as the app's rings (5.4).
+            colors = CheckboxDefaults.colors(checkedColor = row.color.accent, uncheckedColor = row.color.accent),
             modifier = GlanceModifier.semantics { contentDescription = row.title },
         )
         Column(
@@ -364,13 +376,12 @@ private fun TaskRow(row: WidgetRow) {
     }
 }
 
-private val ListColor.provider: ColorProvider get() = ColorProvider(day = light, night = dark)
-
 /**
- * Material's on-surface-variant greys. A checkbox's colours can't come from
- * the wallpaper's theme (Glance refuses resource-backed ones), so these are fixed.
+ * A list colour as Glance takes it. A checkbox's colours can't come from the
+ * wallpaper's theme (Glance refuses resource-backed ones), so these are fixed pairs.
  */
-private val UNTICKED = ColorProvider(day = WidgetUnticked.light, night = WidgetUnticked.dark)
+private val ListColor.accent: ColorProvider get() = ColorProvider(day = light.accent, night = dark.accent)
+private val ListColor.container: ColorProvider get() = ColorProvider(day = light.container, night = dark.container)
 
 /** Stable across redraws. UUIDs give 63 random-enough bits; any other id falls back to its hash. */
 private val WidgetRow.itemId: Long

@@ -183,7 +183,35 @@ Tasks 5.5–5.9 (added 13 Dec 2026) build your Android redesign ([handoff](../de
 - no count or date jitters as it changes;
 - every list and view has an empty state.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **The rules are D42.** Timings, what lingers, when the all clear shows and what "Remove animations" does are there, for 5.3 to follow. This note says where things are.
+- **Where:**
+
+  | What | Where |
+  | --- | --- |
+  | Timings and specs (`Motion`), `LocalReducedMotion`, `motionSpeed`, `animateSwitch`, `animateMotionColor`, `animateMotionDp`, quick-add's `panelEntrance` and the chips' `popIn` | `ui/common/Motion.kt` |
+  | The checkbox's fill, tick and bump (`rememberGlyphMotion`, `Glyph`) | `ui/tasks/StatusCheckbox.kt` |
+  | The strike-through sweep, drawn over the title (`Modifier.strikeThrough`), replacing `TextDecoration.LineThrough` | `ui/tasks/Strike.kt` |
+  | The 600 ms linger: `ClosingTasks` (in `TaskActionsViewModel`, `actions.closing`), `lingering` and `rememberLingering` | `ui/tasks/Closing.kt` |
+  | The all clear (`AllClear`, `AllClearPreview`) and its once a day (`AppSettings.claimAllClear`) | `ui/lists/AllClear.kt`, `data/AppSettings.kt` |
+  | Rolling counts (`RollingText`) | `ui/common/Counts.kt` |
+  | Corners easing as a group changes (`SegmentPosition.animatedShape`) | `ui/common/Segmented.kt` |
+
+- **Remove animations.** `rememberReducedMotion()` reads `Settings.Global.ANIMATOR_DURATION_SCALE` and follows it with a `ContentObserver`; `BackLogTheme` provides it as `LocalReducedMotion`. With the scale at 0 Compose makes every animation instant, so the crossfades run inside `motionSpeed(reduced)`, which supplies a `MotionDurationScale` of 1. Anything new that must still crossfade there goes through `animateSwitch`, `animateMotionColor` or `motionSpeed`.
+- **The linger is display only.** The write happens on the tap. `ClosingTasks.add` is called from `TaskActionsViewModel.close` (checkbox, swipe, a closed status from the row's picker) and released when the task is reopened. Each screen passes its open and completed rows through `rememberLingering`, which keeps a closing task in its old place drawn done, then lets it go to its new place (`animateItem`), or with Remove animations fades it out and back in. Its `onCleared` fires when the last open row has gone, and claims the screen's all clear. Lists, Today, Planned, contexts and the calendar's agenda linger; the calendar has no all clear. Today and Planned regroup their sections from the lingered rows, so a task that waits keeps its section.
+- **Rolling counts** are on the list and context titles' "N open · N done", Home's tiles and list rows' badges, the Completed pill, the sub-task header and a row's progress chip. Only the digits move, and the digits are tabular (Roboto Flex, 5.5), so the words beside a count don't shift. Dates on chips don't change while a row moves.
+- **Quick-add.** The sheet's own slide still runs, and the editor scales from 0.96 inside it; the see-through window (`QuickAddWindow`) scales its card. Chips are keyed by kind and order, so one pops in when its token is first recognised, and changes in place after that.
+- **Calendar.** `MonthTurner` turns the month: `animateScrollToPage`, or with Remove animations a jump and a 150 ms fade in. The day under a dragged task glows in over 120 ms (tint and outline), and the selected day's fill eases.
+- **Sync dot.** Its colour eases, and it breathes (alpha and scale, 700 ms each way) while syncing, but not with Remove animations.
+- **Widget.** The header's icon sits in a 26 dp badge on the list's container in its accent (Today: the theme's primary on primary container, round), as on Home. The checkboxes are in the row's list accent, ticked or not, as the app's rings; `WidgetUnticked` is gone. `ListColor.light` and `.dark` now return a `ListPalette` (accent and container). The badge is small because the widget can be 110 dp wide; at 30 dp "Garden" was cut short at 190 dp.
+- **Empty states**, audited: every list, Today, Planned, a context, the calendar's agenda, Home's lists and contexts (and their searches), search, Settings' contexts, a filter that matches nothing, and the widget all have one. The all clear replaces a screen's "No open tasks" once a day.
+- **Not done here:** navigation, sheets and menus keep the system's transitions, which Remove animations makes instant. Sub-tasks don't collapse on Android (no such control exists), so "expand/collapse" is rows added and removed with `animateItem` and the rolling "N of M".
+- **Evidence (emulator, API 36):**
+  - `:androidApp:testDebugUnitTest :androidApp:lintDebug`: 81 tests pass (72 before), lint 0 errors (the known `MissingApplicationIcon` warning). New `MotionTest` (unit, 9): `lingering` keeps a closed row in place, reinserts one the list dropped after the row that was above it, leaves others alone; `numberRuns`; `allClearClaimed` once per screen per day.
+  - `:androidApp:connectedDebugAndroidTest` on API 36: 133 pass (129 before), no existing test changed. New `MotionTest` (4): a ticked row stays in place, drawn done, for 600 ms and then moves to Completed (on the test clock, with the write checked at once); unticking while it waits keeps it open; closing the last task shows "All clear" and the next time that day "No open tasks"; with `animator_duration_scale` 0 a row still moves and the all clear still shows. `PreviewsTest` draws `AllClearPreview` in three tones.
+  - Frame-by-frame contact sheets (a throwaway test, `captureToImage` on the paused test clock) in light, dark, black, and dark with Remove animations: completing (fill 0–170 ms, tick to 340 ms, strike-through sweep, the glide at 600 ms, counts rolling at 680 ms); the all clear (disc 650–800 ms, tick by 1000 ms, rays fading by 1600 ms); quick-add's open and a chip popping in; sub-tasks; drag to reorder; the month turn and the drop glow. With Remove animations each was a crossfade and nothing slid. Home, Today, Planned, a list, task details, the all clear, the calendar and search were checked in black: cards stay distinct from the background, and nothing is lost.
+  - The widget, bound in a host in the test process, in light and dark: mint badge and rings for a mint list, primary for Today.
+  - **Not yet checked on your phone**, in One UI. That's the **Done when**, so 5.4 stays `doing` until you've tried it: tick tasks (light, dark, black background, and with Developer options › Remove animations, or Settings › Accessibility › Visibility enhancements › Remove animations in One UI), close a list's last task for the all clear, open quick-add, reorder, turn the calendar's months, and look at the widget on One UI's launcher.
 
 ---
 
