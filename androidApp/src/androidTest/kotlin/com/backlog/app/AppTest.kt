@@ -37,8 +37,9 @@ import org.junit.runner.RunWith
 class AppTest : AppHarness() {
     @Test fun createsAListWithAColourAndAnIcon() {
         launch()
-        shown("New list").performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("Groceries")
+        newListButton().performClick()
+        // The editor's field, not Home's search.
+        compose.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Groceries")
         compose.onNodeWithContentDescription("Coral").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Shopping cart").performScrollTo().performClick()
         compose.onNodeWithText("Create").performClick()
@@ -49,7 +50,7 @@ class AppTest : AppHarness() {
         assertEquals("the Mac's symbol name is stored", "cart", list.icon)
         assertEquals("Groceries", names().last())
         compose.onNodeWithContentDescription("Back").performClick()
-        shown("New list").assertIsDisplayed()
+        newListButton().assertIsDisplayed()
         compose.onNodeWithText("Groceries").assertIsDisplayed()
     }
 
@@ -65,7 +66,7 @@ class AppTest : AppHarness() {
         shown("Work").performTouchInput { longClick() }
         shown("Edit list").performClick()
         shown("Save")
-        compose.onNode(hasSetTextAction()).performTextReplacement("Office")
+        compose.onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("Office")
         compose.onNodeWithText("ONGOING").performScrollTo().performClick()
         compose.onNodeWithText("Save").performClick()
         shown("Take ONGOING off “Office”?").assertIsDisplayed()
@@ -113,7 +114,7 @@ class AppTest : AppHarness() {
         val top = { name: String -> compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top }
         assertTrue(top("Two") < top("Three") && top("Three") < top("One"))
         // A drag isn't a tap or a long press.
-        compose.onNodeWithText("New list").assertIsDisplayed()
+        compose.onNodeWithContentDescription("New list").assertIsDisplayed()
         assertTrue(compose.onAllNodesWithText("Edit list").fetchSemanticsNodes().isEmpty())
     }
 
@@ -126,6 +127,9 @@ class AppTest : AppHarness() {
         launch()
         compose.onNodeWithContentDescription("Today, 1 task").assertIsDisplayed()
         compose.onNodeWithContentDescription("Planned, 1 task").assertIsDisplayed()
+        // Contexts have their own page (5.9).
+        compose.onNodeWithText("Contexts").performClick()
+        shown("Across all lists").assertIsDisplayed()
         compose.onNodeWithText("phone").performClick()
         shown("Call bank").assertIsDisplayed()
     }

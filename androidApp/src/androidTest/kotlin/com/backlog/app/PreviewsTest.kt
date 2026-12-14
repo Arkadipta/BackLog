@@ -5,16 +5,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,6 +31,17 @@ import com.backlog.app.ui.detail.TaskDetailsLargeText
 import com.backlog.app.ui.detail.TaskDetailsNothing
 import com.backlog.app.ui.detail.TaskDetailsNothingLight
 import com.backlog.app.ui.detail.TaskDetailsSubtask
+import com.backlog.app.ui.home.HomeContextsBlack
+import com.backlog.app.ui.home.HomeContextsDark
+import com.backlog.app.ui.home.HomeLandscape
+import com.backlog.app.ui.home.HomeLargeText
+import com.backlog.app.ui.home.HomeListsDark
+import com.backlog.app.ui.home.HomeListsLight
+import com.backlog.app.ui.home.HomeManyContexts
+import com.backlog.app.ui.home.HomeNoContexts
+import com.backlog.app.ui.home.HomeNoLists
+import com.backlog.app.ui.home.HomeSearchNothing
+import com.backlog.app.ui.home.HomeThreeHundred
 import com.backlog.app.ui.lists.FilterSheetBlack
 import com.backlog.app.ui.lists.FilterSheetDark
 import com.backlog.app.ui.lists.FilterSheetLargeText
@@ -64,7 +79,7 @@ import java.io.File
 class PreviewsTest {
     @get:Rule val compose = createComposeRule()
 
-    private class Shown(val name: String, val height: Dp?, val content: @Composable () -> Unit)
+    private class Shown(val name: String, val height: Dp?, val width: Dp = 390.dp, val content: @Composable () -> Unit)
 
     private val previews = listOf(
         Shown("status-checkbox", null) { StatusCheckboxPreview() },
@@ -95,6 +110,17 @@ class PreviewsTest {
         Shown("filter-sheet-light", null) { FilterSheetLight() },
         Shown("filter-sheet-black", null) { FilterSheetBlack() },
         Shown("filter-sheet-large-text", null) { FilterSheetLargeText() },
+        Shown("home-lists-dark", 880.dp) { HomeListsDark() },
+        Shown("home-contexts-dark", 880.dp) { HomeContextsDark() },
+        Shown("home-lists-light", 880.dp) { HomeListsLight() },
+        Shown("home-contexts-black", 880.dp) { HomeContextsBlack() },
+        Shown("home-large-text", 880.dp) { HomeLargeText() },
+        Shown("home-no-lists", 880.dp) { HomeNoLists() },
+        Shown("home-no-contexts", 880.dp) { HomeNoContexts() },
+        Shown("home-300", 880.dp) { HomeThreeHundred() },
+        Shown("home-many-contexts", 880.dp) { HomeManyContexts() },
+        Shown("home-search-nothing", 880.dp) { HomeSearchNothing() },
+        Shown("home-landscape", 390.dp, 844.dp) { HomeLandscape() },
     )
 
     @Test fun theStatusCheckboxPreviewShowsAllFiveCategories() {
@@ -109,8 +135,13 @@ class PreviewsTest {
         var shown by mutableIntStateOf(0)
         compose.setContent {
             val preview = previews[shown]
-            val size = Modifier.width(390.dp).let { if (preview.height != null) it.height(preview.height) else it }
-            Box(size) { preview.content() }
+            val size = Modifier.width(preview.width).let { if (preview.height != null) it.height(preview.height) else it }
+            // A preview wider than the screen (landscape) is drawn smaller, so it gets its whole width.
+            val density = LocalDensity.current
+            val scale = minOf(1f, LocalWindowInfo.current.containerSize.width / density.density / preview.width.value)
+            CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale)) {
+                Box(size) { preview.content() }
+            }
         }
         val folder = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "previews").apply { mkdirs() }
         for ((index, preview) in previews.withIndex()) {
@@ -168,6 +199,35 @@ class PreviewsTest {
                     assertTrue(isShown("@garden"))
                     assertTrue(isShown("1 more. Keep typing to narrow them down."))
                 }
+                "home-lists-dark", "home-lists-light", "home-large-text" -> {
+                    for (text in listOf("BackLog", "Today", "Planned", "Lists", "Contexts", "Search lists", "Inbox", "Wishlist")) {
+                        assertTrue(text, isShown(text))
+                    }
+                    assertTrue(compose.onAllNodesWithContentDescription("Today, 2 tasks").fetchSemanticsNodes().isNotEmpty())
+                    for (label in listOf("Sync: Up to date", "15 tasks")) {
+                        assertTrue(label, compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty())
+                    }
+                }
+                "home-contexts-dark", "home-contexts-black" -> {
+                    for (text in listOf("Search contexts", "home", "Across all lists", "Type @ in quick add to tag a task with a context.")) {
+                        assertTrue(text, isShown(text))
+                    }
+                }
+                "home-no-lists" -> {
+                    assertTrue(isShown("Inbox"))
+                    assertTrue("no sync line before pairing", compose.onAllNodesWithContentDescription("Sync: Up to date").fetchSemanticsNodes().isEmpty())
+                }
+                "home-no-contexts" -> assertTrue(isShown("Type @ in quick add to tag a task with a context."))
+                "home-300", "home-landscape" -> {
+                    assertTrue(isShown("List 1"))
+                    assertTrue("lazy: only what fits is composed", !isShown("List 300"))
+                    assertTrue("the tiles stay", isShown("Planned"))
+                }
+                "home-many-contexts" -> {
+                    assertTrue(isShown("calls"))
+                    assertTrue("no hint with many", !isShown("Type @ in quick add to tag a task with a context."))
+                }
+                "home-search-nothing" -> assertTrue(isShown("No lists match “zzz”."))
                 "task-details-subtask" -> {
                     assertTrue(isShown("Sub-task of"))
                     assertTrue(isShown("Plan the Goa trip"))

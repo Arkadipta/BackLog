@@ -5,7 +5,9 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.platform.app.InstrumentationRegistry
 import com.backlog.LocalData
@@ -78,6 +80,15 @@ abstract class AppHarness {
         return compose.onNodeWithText(text)
     }
     protected fun gone(text: String) = eventually { !isShown(text) }
+
+    /** Home's Lists page is up. Its New list button is an icon, so it's found by description (5.9). */
+    protected fun onHome() = compose.onAllNodesWithContentDescription("New list").fetchSemanticsNodes().isNotEmpty()
+
+    /** Waits for Home's Lists page and gives its New list button. */
+    protected fun newListButton(): SemanticsNodeInteraction {
+        eventually { onHome() }
+        return compose.onNodeWithContentDescription("New list")
+    }
 
     protected companion object {
         const val SETTINGS = "test-settings"
