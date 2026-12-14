@@ -370,12 +370,13 @@ extension QuickAddChip.Tint {
         case .list(let color): color.color
         case .date: .blue
         case .priority: .red
-        case .repeats: .purple
+        // Not purple, which is the contexts' (D43).
+        case .repeats: .cyan
         case .reminder: .pink
         case .notes: .secondary
         case .subtask: .teal
         case .warning: .orange
-        case .context: .indigo
+        case .context: Color.context
         case .field: .brown
         }
     }

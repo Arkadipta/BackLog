@@ -9,7 +9,7 @@ struct ContextChip: View {
     @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
-        let tint = prominence == .increased ? Color.white : QuickAddChip.Tint.context.color
+        let tint = prominence == .increased ? Color.white : Color.context
         Text("@" + name)
             .font(small ? .caption : .callout)
             .lineLimit(1)
