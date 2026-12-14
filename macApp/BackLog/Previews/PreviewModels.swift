@@ -28,6 +28,16 @@ enum PreviewModels {
         var inbox: String { lists["Inbox"]! }
     }
 
+    /// `seed`, into a database that has only the Inbox: a scratch profile's
+    /// first run with `BACKLOG_SEED=preview`.
+    static func seedIfEmpty(_ data: LocalData) async throws {
+        for await summaries in data.lists.lists() {
+            guard summaries.count == 1, summaries[0].openCount == 0 else { return }
+            break
+        }
+        _ = try await seed(data)
+    }
+
     static func seed(_ data: LocalData) async throws -> Seeded {
         var seeded = Seeded()
         var inboxId: String?

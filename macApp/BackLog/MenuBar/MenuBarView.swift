@@ -281,7 +281,7 @@ private struct MenuBarTaskRow: View {
                     .accessibilityLabel("Future repeat")
             } else {
                 disclosure
-                Checkbox(item: item, color: list?.color.color ?? .secondary, model: models.tasks, surface: .menuBar)
+                Checkbox(item: item, color: list?.color.color ?? .secondary, model: models.tasks, surface: .menuBar, category: summary.status.category)
             }
             OpenButton(action: open) {
                 HStack(spacing: 8) {

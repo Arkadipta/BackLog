@@ -246,7 +246,10 @@ struct SyncStatusLabel: View {
         }
     }
 
-    private var title: String {
+    private var title: String { Self.title(of: status) }
+
+    /// The state in words, as Settings, the sidebar (5.11) and Android say it.
+    static func title(of status: SyncStatus?) -> String {
         guard let status else { return "Not set up" }
         switch onEnum(of: status) {
         case .idle(let idle): return idle.lastSuccessAt == nil ? "Waiting to sync" : "Up to date"

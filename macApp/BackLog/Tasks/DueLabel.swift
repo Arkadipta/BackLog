@@ -47,3 +47,31 @@ extension Kotlinx_datetimeLocalDate {
     /// Midnight UTC on this date, to format in UTC.
     var utc: Date { Date(timeIntervalSince1970: TimeInterval(toEpochDays()) * 86_400) }
 }
+
+/// A row's reminder chip (5.11): the time alone when it rings on the day the
+/// task is due (or today, for a task with no date), else the day too, as the
+/// due chip says days. Reminders are instants, read in this Mac's zone.
+/// Nil for no reminder, or a closed task, whose reminder never rings.
+struct ReminderLabel: Equatable {
+    let text: String
+    /// It rings at the due date and time, which the due chip says already.
+    let ringsAtDue: Bool
+
+    init?(
+        item: TaskItem, today: Kotlinx_datetimeLocalDate,
+        calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent
+    ) {
+        guard let reminder = item.reminder, !item.isCompleted else { return nil }
+        let at = Date(timeIntervalSince1970: TimeInterval(reminder.atMillis) / 1000)
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: at)
+        let day = Kotlinx_datetimeLocalDate(year: Int32(parts.year ?? 1970), month: Int32(parts.month ?? 1), day: Int32(parts.day ?? 1))
+        let time = Kotlinx_datetimeLocalTime(hour: Int32(parts.hour ?? 0), minute: Int32(parts.minute ?? 0), second: 0, nanosecond: 0)
+        let dueDay = item.dueDate?.toEpochDays()
+        ringsAtDue = dueDay == day.toEpochDays() && item.dueTime.map { $0.hour == time.hour && $0.minute == time.minute } == true
+        if day.toEpochDays() == (dueDay ?? today.toEpochDays()) {
+            text = DueLabel.text(time, locale: locale)
+        } else {
+            text = DueLabel(date: day, time: time, today: today, locale: locale).text
+        }
+    }
+}
