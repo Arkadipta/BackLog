@@ -15,7 +15,9 @@ struct AppEnvironment {
     /// database with `PreviewData`, for screenshots (5.11). Debug only.
     var seedsPreviewData = false
     /// With `BACKLOG_SHOW=list`, `planned` or `emptyList` as well, the window
-    /// opens on that main-window preview's screen (`MainWindowPreviewKind`).
+    /// opens on that main-window preview's screen (`MainWindowPreviewKind`);
+    /// with `inspector-everything` and the like, on an inspector preview's
+    /// task (`InspectorPreviewKind`, 5.12).
     var previewScreen: String?
 
     static var current: AppEnvironment {

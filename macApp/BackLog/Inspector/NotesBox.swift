@@ -1,28 +1,30 @@
 import MarkdownUI
 import SwiftUI
 
-/// Markdown notes, edited as plain text with a live preview on the right
-/// (spec, Features › Tasks). In a narrow inspector the preview goes under the
-/// editor instead. Links open in the browser; `- [ ]` draws a box that can't
-/// be ticked, because notes aren't sub-tasks.
-struct NotesEditor: View {
-    let model: InspectorModel
+/// The inspector's Notes group (5.12): markdown, edited as plain text, or
+/// shown rendered, with an Edit / Preview switch (spec, Features › Tasks).
+/// Links open in the browser; `- [ ]` draws a box that can't be ticked,
+/// because notes aren't sub-tasks. The group takes the panel's spare height.
+struct NotesBox: View {
+    @Bindable var model: InspectorModel
     @FocusState private var focused: Bool
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            // A fixed ideal width, so the choice depends on the inspector's
-            // width and not on the text: typing a long line can't flip it.
-            HStack(alignment: .top, spacing: 12) {
-                editor.frame(minWidth: 150, idealWidth: 150, maxWidth: .infinity)
-                Divider()
-                preview.frame(minWidth: 150, idealWidth: 150, maxWidth: .infinity)
+        InspectorBox {
+            HStack {
+                InspectorHeading("Notes")
+                Spacer()
+                Picker("Notes", selection: $model.notesPreviewing) {
+                    Text("Edit").tag(false)
+                    Text("Preview").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
+                .help("Edit the markdown, or see it rendered")
             }
-            VStack(alignment: .leading, spacing: 12) {
-                editor
-                Divider()
-                preview
-            }
+            if model.notesPreviewing { preview } else { editor }
         }
     }
 
@@ -30,7 +32,10 @@ struct NotesEditor: View {
         TextEditor(text: Binding(get: { model.notes }, set: { model.editNotes($0) }))
             .font(.body)
             .scrollContentBackground(.hidden)
-            .frame(minHeight: 140, maxHeight: .infinity)
+            // Its natural height in the scrolling panel; the group gives it
+            // the spare height, and long notes scroll inside it.
+            .frame(minHeight: 120, idealHeight: 120, maxHeight: .infinity)
+            .padding(.horizontal, -5)
             .focused($focused)
             .onChange(of: focused) { _, isFocused in
                 if !isFocused { Task { await model.saveNotes() } }
@@ -39,7 +44,6 @@ struct NotesEditor: View {
                 if model.notes.isEmpty {
                     Text("Notes in markdown")
                         .foregroundStyle(.tertiary)
-                        .padding(.leading, 5)
                         .allowsHitTesting(false)
                 }
             }
@@ -49,7 +53,7 @@ struct NotesEditor: View {
     private var preview: some View {
         Group {
             if model.notes.trimmed.isEmpty {
-                Text("Preview")
+                Text("No notes")
                     .foregroundStyle(.tertiary)
             } else {
                 Markdown(model.notes)
@@ -57,7 +61,7 @@ struct NotesEditor: View {
                     .textSelection(.enabled)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
         .environment(\.openURL, OpenURLAction(handler: NotesLinks.open))
         .accessibilityLabel("Notes preview")
     }

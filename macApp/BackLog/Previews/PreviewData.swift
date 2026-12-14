@@ -103,6 +103,19 @@ enum PreviewData {
         task("Book flights", due: day(-1), completed: true),
     ]
 
+    /// The inspector's "every property" task (5.12), in Work: a status, a
+    /// due time with a reminder, High, a repeat, two contexts, two fields,
+    /// sub-tasks and notes. `PreviewModels` seeds it.
+    static let everythingTitle = "Prepare the quarterly review"
+    static let everythingNotes = """
+        Agenda for **Thursday**:
+
+        - Numbers from [the dashboard](https://example.com)
+        - Open questions
+        """
+    /// A Personal task with nothing set (5.12).
+    static let plainTitle = "Read a book"
+
     static func task(
         _ title: String, list: TaskList = inbox, status: String? = nil, due: Kotlinx_datetimeLocalDate? = nil,
         at time: Kotlinx_datetimeLocalTime? = nil, priority: Priority = .none, progress: (Int32, Int32)? = nil,
