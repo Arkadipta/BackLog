@@ -440,6 +440,12 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
   - A tinted chip's text is lightened toward white in dark mode, as the mockup draws it. An Open status's chip is plain, as its colour is grey.
   - The priority chip shows quick-add's marks and the name ("!!! High"), not the handoff's "!! High": `!!` is Medium.
   - Quick-add's repeat token moves from purple to cyan, so purple means a context.
+- *Refined in 5.11:*
+  - A row's chips go in the handoff's table order (status, reminder, sub-tasks, contexts, due), with priority after the status and the repeat mark before the due date, as the Planned mockup draws them. The Inbox mockup's `@home` before `0/1` is taken as a slip.
+  - Rows show a reminder chip, as Android does; a reminder at the due time is a bell in the due chip instead.
+  - The selected row is drawn by the row, not the system: the table's highlight is turned off, since SwiftUI can't restyle it.
+  - The toolbar's search is a plain field, not `.searchable`, so Up and Down still move through the results.
+  - The sidebar gets New Context (with File › New Context…), as Android's Home has; a taken name opens that context.
 
 ## Later phases
 
