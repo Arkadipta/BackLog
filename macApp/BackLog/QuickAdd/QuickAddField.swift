@@ -119,7 +119,7 @@ struct QuickAddField: NSViewRepresentable {
         textView.isGrammarCheckingEnabled = false
         textView.smartInsertDeleteEnabled = false
         textView.inlinePredictionType = .no
-        if #available(macOS 15.0, *) { textView.writingToolsBehavior = .none }
+        textView.writingToolsBehavior = .none
         textView.textContainerInset = .zero
         textView.textContainer?.lineFragmentPadding = 0
         textView.textContainer?.widthTracksTextView = true

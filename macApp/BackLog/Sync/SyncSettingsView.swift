@@ -239,7 +239,7 @@ struct SyncStatusLabel: View {
                 Text(title)
                 if let detail { Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 if let last = lastSuccess {
-                    (Text("Last synced ") + Text(last, style: .relative) + Text(" ago"))
+                    Text("Last synced \(Text(last, style: .relative)) ago")
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }

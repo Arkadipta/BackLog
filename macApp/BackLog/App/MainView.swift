@@ -99,16 +99,12 @@ private struct MiddleColumn: View {
             } message: { Text($0) }
     }
 
-    /// The view's icon, left of its title: `navigationTitle` takes only text
-    /// on macOS 14. macOS 26 would put it on glass, like a button.
+    /// The view's icon, left of its title: `navigationTitle` takes only
+    /// text. Off the glass, which would make it look like a button.
     @ToolbarContentBuilder
     private var titleIcon: some ToolbarContent {
-        if #available(macOS 26.0, *) {
-            ToolbarItem(placement: .navigation) { TitleIcon(models: models) }
-                .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .navigation) { TitleIcon(models: models) }
-        }
+        ToolbarItem(placement: .navigation) { TitleIcon(models: models) }
+            .sharedBackgroundVisibility(.hidden)
     }
 
     @ViewBuilder
@@ -175,11 +171,7 @@ private struct TitleIcon: View {
 /// effect draws it always.
 private struct ToolbarBackground: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.scrollEdgeEffectStyle(.hard, for: .top)
-        } else {
-            content
-        }
+        content.scrollEdgeEffectStyle(.hard, for: .top)
     }
 }
 
