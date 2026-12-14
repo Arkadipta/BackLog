@@ -451,6 +451,12 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
   - Fields are added and edited as one `key:value` line, split at the first colon, as quick-add writes them; an existing field with its value emptied is removed (D32).
   - Notes are Edit or Preview, not side by side; the choice stays from task to task. Mark Done and ⌘↩ act as Space does in the list: on the selected row the selection moves on.
   - The inspector's menus have no keys of their own: ⌘⌫ and ⌘↩ are the menu bar's, which leave text fields their own meaning (quick-add's ⌘↩ is still Add and Show).
+- *Refined in 5.13:*
+  - `TaskFilter` is in `com.backlog.model`. Priority matches exactly (High is not "High or above"); null is Any. Android's Priority group is Low, Medium and High chips, one at a time, like its Due group.
+  - The Mac's Due group is chips, not segments: five segments don't fit the 340 pt popover.
+  - The quick chips are capsules, not the handoff's segmented picker, which can't hold 10+ statuses. They and the capsules sit right of the title when they fit, else under it, where the chips scroll sideways.
+  - Every group that's on gets a capsule, Status included ("Status: 3 chosen" past two).
+  - A task opened from search or quick-add that the filter hides stays selected in the inspector, and a notice says the filter hides its row. The filter isn't cleared.
 
 ## Later phases
 
