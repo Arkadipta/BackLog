@@ -41,6 +41,7 @@ import com.backlog.app.ui.common.ContextIconBadge
 import com.backlog.app.ui.common.IconBadge
 import com.backlog.app.ui.common.ListIconBadge
 import com.backlog.app.ui.common.PreviewTones
+import com.backlog.app.ui.common.RollingText
 import com.backlog.app.ui.common.MEDIUM_BUTTON_SPACE
 import com.backlog.app.ui.common.SymbolIcon
 import com.backlog.app.ui.theme.BackLogShapes
@@ -120,7 +121,8 @@ internal fun TitleBlockView(header: TitleBlock, modifier: Modifier = Modifier) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
-            Text(
+            // Each number rolls as tasks are done and added (5.4).
+            RollingText(
                 header.counts,
                 style = MaterialTheme.typography.bodyMedium.tabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

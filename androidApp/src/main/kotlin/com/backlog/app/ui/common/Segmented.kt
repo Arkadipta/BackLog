@@ -17,11 +17,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.backlog.app.ui.theme.BackLogShapes
 import com.backlog.app.ui.theme.ListIcon
@@ -43,6 +45,8 @@ enum class SegmentPosition(val shape: Shape) {
     /** A row after the first leaves the gap above it. */
     val startsGroup: Boolean get() = this == SINGLE || this == FIRST
 
+    val endsGroup: Boolean get() = this == SINGLE || this == LAST
+
     companion object {
         fun of(index: Int, count: Int): SegmentPosition = when {
             count <= 1 -> SINGLE
@@ -51,6 +55,18 @@ enum class SegmentPosition(val shape: Shape) {
             else -> MIDDLE
         }
     }
+}
+
+/**
+ * [SegmentPosition.shape], with its corners easing to the new position as
+ * rows join and leave the group around it (5.4). [outer] and [inner] are the
+ * group's radii; a card's group inside a card uses smaller outer ones.
+ */
+@Composable
+fun SegmentPosition.animatedShape(outer: Dp = BackLogShapes.GroupOuter, inner: Dp = BackLogShapes.GroupInner): Shape {
+    val top = animateMotionDp(if (startsGroup) outer else inner)
+    val bottom = animateMotionDp(if (endsGroup) outer else inner)
+    return remember(top, bottom) { RoundedCornerShape(top, top, bottom, bottom) }
 }
 
 /** The gap above a row that doesn't start its group. Put it outside anything that draws the row. */
@@ -69,7 +85,7 @@ fun SegmentedRow(
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
     content: @Composable () -> Unit,
 ) {
-    Surface(shape = position.shape, color = color, modifier = modifier.segmentGap(position), content = content)
+    Surface(shape = position.animatedShape(), color = color, modifier = modifier.segmentGap(position), content = content)
 }
 
 /** A short group, laid out at once: Home's few rows, a card's. For a long one use [segmentedItems]. */

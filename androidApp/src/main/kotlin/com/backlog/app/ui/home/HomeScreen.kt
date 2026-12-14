@@ -3,6 +3,7 @@ package com.backlog.app.ui.home
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -81,6 +82,7 @@ import com.backlog.app.ui.common.LocalSnackbars
 import com.backlog.app.ui.common.MEDIUM_BUTTON_SPACE
 import com.backlog.app.ui.common.NameDialog
 import com.backlog.app.ui.common.PreviewSurface
+import com.backlog.app.ui.common.RollingText
 import com.backlog.app.ui.common.SymbolIcon
 import com.backlog.app.ui.common.SyncDot
 import com.backlog.app.ui.common.graphViewModel
@@ -350,13 +352,10 @@ private fun SmartTile(
         ) {
             Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
                 IconBadge(icon, badgeAccent, badgeContainer, badgeShape, size = 44.dp)
-                Text(
-                    "$count",
-                    style = MaterialTheme.typography.displaySmallEmphasized.tabular(),
-                    maxLines = 1,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f),
-                )
+                // The count rolls as tasks come and go (5.4).
+                Box(Modifier.weight(1f), contentAlignment = Alignment.TopEnd) {
+                    RollingText("$count", style = MaterialTheme.typography.displaySmallEmphasized.tabular())
+                }
             }
             Text(
                 title,

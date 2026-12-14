@@ -1,5 +1,6 @@
 package com.backlog.app.ui.calendar
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -11,9 +12,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -24,7 +28,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -42,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +61,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -80,33 +86,37 @@ import com.backlog.app.ui.Route
 import com.backlog.app.ui.TaskRoute
 import com.backlog.app.ui.common.BUTTON_SPACE
 import com.backlog.app.ui.common.BackLogScaffold
+import com.backlog.app.ui.common.LocalReducedMotion
+import com.backlog.app.ui.common.Motion
+import com.backlog.app.ui.common.SegmentPosition
+import com.backlog.app.ui.common.SegmentedRow
 import com.backlog.app.ui.common.SymbolIcon
+import com.backlog.app.ui.common.animateSwitch
 import com.backlog.app.ui.common.graphViewModel
+import com.backlog.app.ui.common.motionSpeed
+import com.backlog.app.ui.common.segmentedItems
 import com.backlog.app.ui.quickadd.QuickAddButton
 import com.backlog.app.ui.quickadd.QuickAddDefaults
 import com.backlog.app.ui.tasks.DateFormats
 import com.backlog.app.ui.tasks.MetaChip
-import com.backlog.app.ui.tasks.StatusCheckbox
-import com.backlog.app.ui.common.SegmentPosition
-import com.backlog.app.ui.common.SegmentedRow
-import com.backlog.app.ui.common.segmentedItems
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import com.backlog.app.ui.tasks.RowContext
+import com.backlog.app.ui.tasks.StatusCheckbox
 import com.backlog.app.ui.tasks.TaskActionsViewModel
 import com.backlog.app.ui.tasks.TaskPrompts
 import com.backlog.app.ui.tasks.TaskRow
+import com.backlog.app.ui.tasks.closedAs
 import com.backlog.app.ui.tasks.rememberDateFormats
+import com.backlog.app.ui.tasks.rememberLingering
 import com.backlog.app.ui.theme.color
 import com.backlog.app.ui.theme.listIcon
 import com.backlog.app.ui.theme.tabular
 import com.backlog.model.CalendarDay
 import com.backlog.model.CalendarEntry
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
-import kotlin.math.roundToInt
 
 /**
  * The calendar (5.2; spec, Android app › Screens): a month grid with a dot
@@ -177,7 +187,9 @@ private fun CalendarContent(
 ) {
     val pager = rememberPagerState(initialPage = CalendarMonths.page(state.selected)) { CalendarMonths.PAGE_COUNT }
     val scope = rememberCoroutineScope()
-    SideEffect { drag.turnPage = { by -> scope.launch { pager.animateScrollToPage(pager.currentPage + by) } } }
+    val reduced = LocalReducedMotion.current
+    val turner = remember(pager, reduced) { MonthTurner(pager, reduced) }
+    SideEffect { drag.turnPage = { by -> scope.launch { turner.turnTo(pager.currentPage + by) } } }
     // The grid settled on a month: read its days, and take the selection along.
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { page ->
@@ -187,7 +199,7 @@ private fun CalendarContent(
     // A day picked in another month (Today, or a day outside this month): turn to it.
     LaunchedEffect(state.selected) {
         val page = CalendarMonths.page(state.selected)
-        if (page != pager.currentPage) pager.animateScrollToPage(page)
+        if (page != pager.currentPage) turner.turnTo(page)
     }
 
     val direction = LocalLayoutDirection.current
@@ -201,13 +213,13 @@ private fun CalendarContent(
         if (wide) {
             Row(Modifier.fillMaxSize()) {
                 Column(Modifier.weight(1f).fillMaxHeight().padding(bottom = padding.calculateBottomPadding())) {
-                    Month(state, model, pager, drag, formats, fill = true)
+                    Month(state, model, turner, drag, formats, fill = true)
                 }
                 Agenda(state, model, actions, drag, formats, open, agendaPadding, Modifier.weight(1f).fillMaxHeight())
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                Month(state, model, pager, drag, formats, fill = false)
+                Month(state, model, turner, drag, formats, fill = false)
                 Agenda(state, model, actions, drag, formats, open, agendaPadding, Modifier.weight(1f).fillMaxWidth())
             }
         }
@@ -219,16 +231,17 @@ private fun CalendarContent(
 private fun ColumnScope.Month(
     state: CalendarState,
     model: CalendarViewModel,
-    pager: PagerState,
+    turner: MonthTurner,
     drag: CalendarDrag,
     formats: DateFormats,
     fill: Boolean,
 ) {
+    val pager = turner.pager
     val scope = rememberCoroutineScope()
     val shown = CalendarMonths.firstOfPage(pager.currentPage)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         IconButton(
-            onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } },
+            onClick = { scope.launch { turner.turnTo(pager.currentPage - 1) } },
             modifier = Modifier.onGloballyPositioned { drag.previousArrow = it },
         ) { SymbolIcon(R.drawable.ic_chevron_right, "Previous month", Modifier.rotate(180f)) }
         Text(
@@ -238,7 +251,7 @@ private fun ColumnScope.Month(
             modifier = Modifier.weight(1f).semantics { heading() },
         )
         IconButton(
-            onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
+            onClick = { scope.launch { turner.turnTo(pager.currentPage + 1) } },
             modifier = Modifier.onGloballyPositioned { drag.nextArrow = it },
         ) { SymbolIcon(R.drawable.ic_chevron_right, "Next month") }
     }
@@ -257,9 +270,25 @@ private fun ColumnScope.Month(
     HorizontalPager(
         state = pager,
         key = { it },
-        modifier = if (fill) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth(),
+        modifier = (if (fill) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth()).graphicsLayer { alpha = turner.alpha.value },
     ) { page ->
         MonthGrid(page, pager.settledPage == page, state, drag, formats, fill, onSelect = model::select)
+    }
+}
+
+/**
+ * Turns the month's pages: they slide (spec, Animated moments), or with
+ * "Remove animations" on the new month fades in where the old one was.
+ */
+@Stable
+private class MonthTurner(val pager: PagerState, private val reduced: Boolean) {
+    val alpha = Animatable(1f)
+
+    suspend fun turnTo(page: Int) {
+        if (!reduced) return pager.animateScrollToPage(page)
+        pager.scrollToPage(page)
+        alpha.snapTo(0f)
+        motionSpeed(reduced = true) { alpha.animateTo(1f, Motion.crossfade()) }
     }
 }
 
@@ -339,6 +368,9 @@ private fun RowScope.DayCell(
     val isSelected = date == state.selected
     val entries = state.days[date]?.entries.orEmpty()
     val shape = RoundedCornerShape(12.dp)
+    // The drop target glows in as the finger arrives, and the selection's fill follows the tap (5.4).
+    val glow by animateSwitch(isTarget, enter = Motion.fade(120), exit = Motion.fade(Motion.CROSSFADE_MILLIS))
+    val fill by animateSwitch(isSelected, enter = Motion.fade(Motion.CROSSFADE_MILLIS))
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
@@ -347,7 +379,13 @@ private fun RowScope.DayCell(
             .fillMaxHeight()
             .padding(2.dp)
             .clip(shape)
-            .then(if (isTarget) Modifier.background(colors.primaryContainer).border(2.dp, colors.primary, shape) else Modifier)
+            .then(
+                if (glow > 0f) {
+                    Modifier.background(colors.primaryContainer.copy(alpha = glow)).border(2.dp, colors.primary.copy(alpha = glow), shape)
+                } else {
+                    Modifier
+                },
+            )
             .clickable(onClickLabel = "Show its tasks", role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = dayDescription(date, isToday, entries, formats)
@@ -363,23 +401,14 @@ private fun RowScope.DayCell(
                 .sizeIn(maxWidth = 32.dp, maxHeight = 32.dp)
                 .aspectRatio(1f, matchHeightConstraintsFirst = true)
                 .clip(CircleShape)
-                .then(
-                    when {
-                        isSelected -> Modifier.background(colors.primary)
-                        isToday -> Modifier.border(1.5.dp, colors.primary, CircleShape)
-                        else -> Modifier
-                    },
-                ),
+                .then(if (isToday) Modifier.border(1.5.dp, colors.primary, CircleShape) else Modifier)
+                .then(if (fill > 0f) Modifier.background(colors.primary.copy(alpha = fill)) else Modifier),
         ) {
             Text(
                 "${date.day}",
                 style = MaterialTheme.typography.bodyMedium.tabular(),
                 fontWeight = if (isToday || isSelected) FontWeight.Bold else null,
-                color = when {
-                    isSelected -> colors.onPrimary
-                    isToday -> colors.primary
-                    else -> colors.onSurface
-                },
+                color = lerp(if (isToday) colors.primary else colors.onSurface, colors.onPrimary, fill),
             )
         }
         Dots(entries, state.context, content)
@@ -438,7 +467,16 @@ private fun Agenda(
     modifier: Modifier,
 ) {
     val day: CalendarDay? = state.selectedDay
-    val entries = day?.entries.orEmpty()
+    val all = day?.entries.orEmpty()
+    // A task closed from its row stays with the open ones a moment, shown done, then moves to the completed ones or leaves (5.4).
+    val lingered = rememberLingering(
+        all.filterNot { !it.isGhost && it.task.isCompleted },
+        all.filter { !it.isGhost && it.task.isCompleted },
+        actions.closing,
+        id = { it.id },
+        closedAs = { entry, how -> entry.copy(summary = entry.summary.closedAs(how.status)) },
+    )
+    val entries = lingered.open + lingered.closed
     LazyColumn(contentPadding = contentPadding, modifier = modifier) {
         item("heading") { AgendaHeading(state.selected, state.today, formats, Modifier.animateItem()) }
         if (day != null && entries.isEmpty()) {

@@ -44,6 +44,8 @@ class TaskActionsViewModel(private val graph: AppGraph) : ViewModel(), TaskRowAc
     var prompt by mutableStateOf<TaskPrompt?>(null)
         private set
 
+    override val closing = ClosingTasks()
+
     fun dismiss() {
         prompt = null
     }
@@ -51,6 +53,8 @@ class TaskActionsViewModel(private val graph: AppGraph) : ViewModel(), TaskRowAc
     /** The checkbox, and a swipe to the right. */
     override fun toggle(summary: TaskSummary) {
         if (summary.task.isCompleted) {
+            // Unticked while it's still in place: it stays there, open again.
+            closing.release(summary.task.id)
             graph.writes.launch { tasks.uncomplete(summary.task.id) }
         } else {
             close(summary, status = null)
@@ -89,6 +93,7 @@ class TaskActionsViewModel(private val graph: AppGraph) : ViewModel(), TaskRowAc
 
     private fun close(task: TaskItem, status: TaskStatus?, includeSubtasks: Boolean) {
         val verb = if (status?.category == StatusCategory.CANCELLED) "Cancelled" else "Completed"
+        closing.add(task.id, status)
         graph.writes.launch(done = "$verb ${quoted(task.title)}") {
             if (status == null) return@launch tasks.complete(task.id, includeSubtasks).undo
             val closed = tasks.setStatus(task.id, status.id).undo

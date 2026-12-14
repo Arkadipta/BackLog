@@ -1,5 +1,10 @@
 package com.backlog.app.ui.tasks
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -13,17 +18,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -35,12 +45,17 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.backlog.app.ui.common.LocalReducedMotion
+import com.backlog.app.ui.common.Motion
 import com.backlog.app.ui.common.PreviewTones
+import com.backlog.app.ui.common.motionSpeed
 import com.backlog.app.ui.theme.color
 import com.backlog.app.ui.theme.title
 import com.backlog.model.ListColor
 import com.backlog.model.StatusCategory
 import com.backlog.model.TaskItem
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * A task's checkbox, which shows its status's category (D41): Open is a
@@ -70,6 +85,7 @@ fun StatusCheckbox(
 ) {
     val haptics = LocalHapticFeedback.current
     val closed = category.isClosed
+    val glyph = rememberGlyphMotion(category)
     // A glyph alone takes only its own room; one that can be tapped takes 48 dp at least.
     val target = if (onToggle == null) size else maxOf(size, 48.dp)
     Box(
@@ -92,7 +108,8 @@ fun StatusCheckbox(
                                 }
                             },
                             onClick = {
-                                if (!closed) haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                // A light tick for completing (spec, Animated moments), a softer one for reopening.
+                                haptics.performHapticFeedback(if (closed) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                                 onToggle()
                             },
                         )
@@ -108,7 +125,14 @@ fun StatusCheckbox(
                 },
             ),
     ) {
-        Canvas(Modifier.size(size)) { drawStatus(category, color, mark) }
+        Canvas(
+            Modifier
+                .size(size)
+                .graphicsLayer {
+                    scaleX = glyph.bump.value
+                    scaleY = glyph.bump.value
+                },
+        ) { drawGlyph(glyph.from, glyph.to, glyph.progress.value, glyph.reduced, color, mark) }
     }
 }
 
@@ -136,43 +160,155 @@ fun StatusCheckbox(
 /** A sub-task has no status of its own (D33): TODO or DONE, from its tick. */
 val TaskItem.plainCategory: StatusCategory get() = if (isCompleted) StatusCategory.DONE else StatusCategory.OPEN
 
-// Drawn on a 24-unit grid, as Material Symbols are, so every size matches.
-private fun DrawScope.drawStatus(category: StatusCategory, color: Color, mark: Color) {
-    val unit = size.minDimension / 24f
-    val stroke = 2.5f * unit
-    val center = Offset(size.width / 2, size.height / 2)
-    val ring = (size.minDimension - stroke) / 2
-    when (category) {
-        StatusCategory.OPEN -> drawCircle(color, ring, center, style = Stroke(stroke))
-        StatusCategory.ACTIVE -> {
-            drawCircle(color, ring, center, style = Stroke(stroke))
-            drawArc(color, -90f, 180f, useCenter = true, topLeft = center - Offset(ring, ring), size = Size(ring * 2, ring * 2))
+/**
+ * The glyph on screen and where it's going (5.4). Closing fills the ring in
+ * the list's colour, then draws the tick (or cross), with a small bump;
+ * reopening runs that back. Other changes crossfade, as every change does
+ * with "Remove animations" on.
+ */
+@Stable
+private class GlyphMotion(initial: StatusCategory) {
+    var from by mutableStateOf(initial)
+    var to by mutableStateOf(initial)
+    var reduced by mutableStateOf(false)
+    val progress = Animatable(1f)
+    val bump = Animatable(1f)
+}
+
+@Composable
+private fun rememberGlyphMotion(category: StatusCategory): GlyphMotion {
+    val reduced = LocalReducedMotion.current
+    val motion = remember { GlyphMotion(category) }
+    LaunchedEffect(category) {
+        if (category == motion.to) return@LaunchedEffect
+        // Halfway through a change, the glyph on screen is closer to where it was going.
+        motion.from = if (motion.progress.value >= 0.5f) motion.to else motion.from
+        motion.to = category
+        motion.reduced = reduced
+        motion.progress.snapTo(0f)
+        val closing = category.isClosed && !motion.from.isClosed
+        val opening = !category.isClosed && motion.from.isClosed
+        val spec: AnimationSpec<Float> = when {
+            reduced -> Motion.crossfade()
+            closing -> tween(Motion.CHECK_MILLIS, easing = LinearEasing)
+            opening -> tween(Motion.UNCHECK_MILLIS, easing = LinearEasing)
+            else -> Motion.fade(Motion.CROSSFADE_MILLIS + 50)
         }
-        StatusCategory.STALLED -> {
-            drawCircle(color, ring, center, style = Stroke(stroke))
-            val bar = 2.4f * unit
-            val half = 3.75f * unit
-            for (x in listOf(-2.6f * unit, 2.6f * unit)) {
-                drawLine(color, center + Offset(x, -half), center + Offset(x, half), strokeWidth = bar, cap = StrokeCap.Round)
-            }
-        }
-        StatusCategory.DONE, StatusCategory.CANCELLED -> {
-            drawCircle(color, size.minDimension / 2, center)
-            val path = Path().apply {
-                fun at(x: Float, y: Float) = Offset(x * unit, y * unit) + (center - Offset(12 * unit, 12 * unit))
-                if (category == StatusCategory.DONE) {
-                    moveTo(at(7f, 12.5f).x, at(7f, 12.5f).y)
-                    lineTo(at(10.5f, 16f).x, at(10.5f, 16f).y)
-                    lineTo(at(17f, 8.5f).x, at(17f, 8.5f).y)
-                } else {
-                    moveTo(at(8.5f, 8.5f).x, at(8.5f, 8.5f).y)
-                    lineTo(at(15.5f, 15.5f).x, at(15.5f, 15.5f).y)
-                    moveTo(at(15.5f, 8.5f).x, at(15.5f, 8.5f).y)
-                    lineTo(at(8.5f, 15.5f).x, at(8.5f, 15.5f).y)
+        motionSpeed(reduced) {
+            coroutineScope {
+                launch { motion.progress.animateTo(1f, spec) }
+                if (closing && !reduced) {
+                    launch {
+                        motion.bump.animateTo(0.84f, tween(70))
+                        motion.bump.animateTo(1f, Motion.pop())
+                    }
                 }
             }
-            drawPath(path, mark, style = Stroke(2.4f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
+    }
+    return motion
+}
+
+private fun DrawScope.drawGlyph(from: StatusCategory, to: StatusCategory, progress: Float, reduced: Boolean, color: Color, mark: Color) {
+    val glyph = Glyph(this)
+    when {
+        progress >= 1f || from == to -> glyph.draw(to, color, mark)
+        reduced -> {
+            glyph.draw(from, color, mark, alpha = 1f - progress)
+            glyph.draw(to, color, mark, alpha = progress)
+        }
+        to.isClosed && !from.isClosed -> glyph.close(from, to, progress, color, mark)
+        from.isClosed && !to.isClosed -> glyph.close(to, from, 1f - progress, color, mark)
+        to.isClosed -> {
+            // Done and Cancelled: the disc stays, the marks crossfade.
+            glyph.disc(color)
+            glyph.mark(from, mark, alpha = 1f - progress)
+            glyph.mark(to, mark, alpha = progress)
+        }
+        else -> {
+            // Open, Active and Stalled share the ring; what's inside it crossfades.
+            glyph.ring(color)
+            glyph.inside(from, color, alpha = 1f - progress)
+            glyph.inside(to, color, alpha = progress)
+        }
+    }
+}
+
+/** Drawn on a 24-unit grid, as Material Symbols are, so every size matches. */
+private class Glyph(private val scope: DrawScope) {
+    private val unit = scope.size.minDimension / 24f
+    private val stroke = 2.5f * unit
+    private val center = Offset(scope.size.width / 2, scope.size.height / 2)
+    private val ringRadius = (scope.size.minDimension - stroke) / 2
+    private val outer = scope.size.minDimension / 2
+
+    fun draw(category: StatusCategory, color: Color, mark: Color, alpha: Float = 1f) {
+        if (category.isClosed) {
+            disc(color, alpha = alpha)
+            mark(category, mark, alpha = alpha)
+        } else {
+            ring(color, alpha)
+            inside(category, color, alpha)
+        }
+    }
+
+    /**
+     * Part way from [open]'s glyph to [closed]'s: [progress] 0 is the ring,
+     * which fills by 0.5, and the mark draws itself from 0.4 to 1.
+     */
+    fun close(open: StatusCategory, closed: StatusCategory, progress: Float, color: Color, mark: Color) {
+        val fill = FastOutSlowInEasing.transform((progress / 0.5f).coerceIn(0f, 1f))
+        val drawn = FastOutSlowInEasing.transform(((progress - 0.4f) / 0.6f).coerceIn(0f, 1f))
+        ring(color)
+        inside(open, color, alpha = 1f - fill)
+        disc(color, radius = outer * fill)
+        mark(closed, mark, fraction = drawn)
+    }
+
+    fun ring(color: Color, alpha: Float = 1f) = scope.drawCircle(color, ringRadius, center, alpha = alpha, style = Stroke(stroke))
+
+    fun disc(color: Color, radius: Float = outer, alpha: Float = 1f) {
+        if (radius > 0f) scope.drawCircle(color, radius, center, alpha = alpha)
+    }
+
+    fun inside(category: StatusCategory, color: Color, alpha: Float) {
+        if (alpha <= 0f) return
+        when (category) {
+            StatusCategory.ACTIVE -> scope.drawArc(
+                color, -90f, 180f, useCenter = true, alpha = alpha,
+                topLeft = center - Offset(ringRadius, ringRadius), size = Size(ringRadius * 2, ringRadius * 2),
+            )
+            StatusCategory.STALLED -> {
+                val half = 3.75f * unit
+                for (x in listOf(-2.6f * unit, 2.6f * unit)) {
+                    scope.drawLine(color, center + Offset(x, -half), center + Offset(x, half), strokeWidth = 2.4f * unit, cap = StrokeCap.Round, alpha = alpha)
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    /** The tick or the cross, drawn up to [fraction] of its length. */
+    fun mark(category: StatusCategory, color: Color, alpha: Float = 1f, fraction: Float = 1f) {
+        if (alpha <= 0f || fraction <= 0f) return
+        val strokes = if (category == StatusCategory.CANCELLED) CROSS else TICK
+        val origin = center - Offset(12 * unit, 12 * unit)
+        val points = strokes.map { line -> line.map { origin + it * unit } }
+        var left = fraction * points.sumOf { line -> line.zipWithNext { a, b -> (b - a).getDistance().toDouble() }.sum() }.toFloat()
+        for (line in points) {
+            for ((a, b) in line.zipWithNext()) {
+                if (left <= 0f) return
+                val length = (b - a).getDistance()
+                val end = if (left >= length) b else a + (b - a) * (left / length)
+                scope.drawLine(color, a, end, strokeWidth = 2.4f * unit, cap = StrokeCap.Round, alpha = alpha)
+                left -= length
+            }
+        }
+    }
+
+    private companion object {
+        val TICK = listOf(listOf(Offset(7f, 12.5f), Offset(10.5f, 16f), Offset(17f, 8.5f)))
+        val CROSS = listOf(listOf(Offset(8.5f, 8.5f), Offset(15.5f, 15.5f)), listOf(Offset(15.5f, 8.5f), Offset(8.5f, 15.5f)))
     }
 }
 

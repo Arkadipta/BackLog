@@ -65,9 +65,13 @@ fun ListColor.palette(tone: Tone): ListPalette = when (tone) {
     }
 }
 
-/** The list widget's accents, which it gives Glance as a day and night pair (it has no Compose theme to ask). */
-internal val ListColor.light: Color get() = palette(Tone.LIGHT).accent
-internal val ListColor.dark: Color get() = palette(Tone.DARK).accent
+/**
+ * The list widget's colours, which it gives Glance as day and night pairs (it
+ * has no Compose theme to ask): the accent for its boxes and the icon, and the
+ * container behind the icon, as the app's badges (5.4).
+ */
+internal val ListColor.light: ListPalette get() = palette(Tone.LIGHT)
+internal val ListColor.dark: ListPalette get() = palette(Tone.DARK)
 
 /** A context on screen: the handoff's purple (D41; the Mac keeps indigo). [onContainer] is a chip's text. */
 @Immutable
@@ -198,8 +202,3 @@ val StatusCategory.tint: Color
         StatusCategory.DONE -> ListColor.MINT.color
     }
 
-/** The list widget's unticked boxes, as Material's default checkbox draws them (Glance refuses theme colours there, 4.7). */
-internal object WidgetUnticked {
-    val light = Color(0xFF49454F)
-    val dark = Color(0xFFCAC4D0)
-}

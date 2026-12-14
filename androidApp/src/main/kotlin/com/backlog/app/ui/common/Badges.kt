@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +59,7 @@ fun ContextIconBadge(modifier: Modifier = Modifier, size: Dp = 40.dp) {
     IconBadge(R.drawable.ic_alternate_email, palette.accent, palette.container, BackLogShapes.RoundContainer, modifier, size)
 }
 
-/** A count in a 28 dp pill, beside a list or a context. Tabular, so it doesn't jitter as it changes. */
+/** A count in a 28 dp pill, beside a list or a context. Tabular, so it doesn't jitter, and it rolls as it changes (5.4). */
 @Composable
 fun CountBadge(
     count: Int,
@@ -76,13 +75,12 @@ fun CountBadge(
             .background(container, BackLogShapes.Pill)
             .padding(horizontal = 8.dp),
     ) {
-        Text(
+        RollingText(
             "$count",
             style = MaterialTheme.typography.labelLarge.tabular(),
             fontWeight = FontWeight.SemiBold,
             fontSize = if (height < 28.dp) 12.sp else 14.sp,
             color = content,
-            maxLines = 1,
         )
     }
 }

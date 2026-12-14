@@ -1,5 +1,6 @@
 package com.backlog.app.ui.common
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -29,20 +30,32 @@ internal val SyncStatus?.title: String
         is SyncStatus.Failed -> "Sync paused"
     }
 
-/** Idle, pulsing while syncing, or amber after a failure (spec, Visual design). No spinners in the content. */
+/**
+ * Idle, pulsing while syncing, or amber after a failure (spec, Visual design).
+ * No spinners in the content. The colour crossfades between states; with
+ * "Remove animations" on the dot doesn't pulse, and syncing is its colour alone.
+ */
 @Composable
 fun SyncDot(status: SyncStatus, modifier: Modifier = Modifier, size: Dp = 10.dp) {
-    val color = when (status) {
-        is SyncStatus.Idle -> if (status.lastSuccessAt == null) MaterialTheme.colorScheme.outline else ListColor.MINT.color
-        is SyncStatus.Syncing -> MaterialTheme.colorScheme.primary
-        is SyncStatus.Failed -> ListColor.AMBER.color
-    }
-    Box(modifier.size(size).then(if (status is SyncStatus.Syncing) Modifier.pulse() else Modifier).background(color, CircleShape))
+    val color = animateMotionColor(
+        when (status) {
+            is SyncStatus.Idle -> if (status.lastSuccessAt == null) MaterialTheme.colorScheme.outline else ListColor.MINT.color
+            is SyncStatus.Syncing -> MaterialTheme.colorScheme.primary
+            is SyncStatus.Failed -> ListColor.AMBER.color
+        },
+    )
+    val pulses = status is SyncStatus.Syncing && !LocalReducedMotion.current
+    Box(modifier.size(size).then(if (pulses) Modifier.pulse() else Modifier).background(color, CircleShape))
 }
 
+/** Breathes in and out: fades to a third and shrinks a little, then back. */
 @Composable
 private fun Modifier.pulse(): Modifier {
-    val alpha by rememberInfiniteTransition(label = "sync")
-        .animateFloat(1f, 0.35f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "pulse")
-    return graphicsLayer { this.alpha = alpha }
+    val breath by rememberInfiniteTransition(label = "sync")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(Motion.PULSE_MILLIS, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
+    return graphicsLayer {
+        alpha = 1f - 0.65f * breath
+        scaleX = 1f - 0.2f * breath
+        scaleY = 1f - 0.2f * breath
+    }
 }

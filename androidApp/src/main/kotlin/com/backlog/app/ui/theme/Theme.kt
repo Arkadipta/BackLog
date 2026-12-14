@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import com.backlog.app.ui.common.LocalReducedMotion
+import com.backlog.app.ui.common.rememberReducedMotion
 
 /** Which of the three looks is showing. List colours have a pair for each (D41). */
 enum class Tone { LIGHT, DARK, BLACK }
@@ -28,7 +30,8 @@ val LocalTone = staticCompositionLocalOf { Tone.LIGHT }
  * when [wallpaperColors] is off. Light or dark follows the app's night mode,
  * which `AppSettings.applyTheme` sets. [blackBackground] makes a dark theme's
  * background pure black for OLED screens, with either scheme; it does nothing
- * while the theme is light.
+ * while the theme is light. [reducedMotion] is the system's "Remove
+ * animations", which turns every animated moment into a crossfade (5.4).
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -36,6 +39,7 @@ fun BackLogTheme(
     wallpaperColors: Boolean = true,
     blackBackground: Boolean = false,
     dark: Boolean = isSystemInDarkTheme(),
+    reducedMotion: Boolean = rememberReducedMotion(),
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -50,7 +54,7 @@ fun BackLogTheme(
         dark -> DarkPalette
         else -> LightPalette
     }
-    CompositionLocalProvider(LocalTone provides tone) {
+    CompositionLocalProvider(LocalTone provides tone, LocalReducedMotion provides reducedMotion) {
         MaterialExpressiveTheme(
             colorScheme = if (tone == Tone.BLACK) scheme.blackened() else scheme,
             motionScheme = MotionScheme.expressive(),

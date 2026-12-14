@@ -1,6 +1,5 @@
 package com.backlog.app.ui.tasks
 
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -38,13 +37,20 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.backlog.app.R
+import com.backlog.app.ui.common.LocalReducedMotion
+import com.backlog.app.ui.common.Motion
 import com.backlog.app.ui.common.PreviewSurface
+import com.backlog.app.ui.common.animateMotionColor
+import com.backlog.app.ui.common.animateMotionDp
+import com.backlog.app.ui.common.animateSwitch
+import com.backlog.app.ui.common.animatedShape
 import com.backlog.app.ui.common.ReorderState
 import com.backlog.app.ui.common.SegmentPosition
 import com.backlog.app.ui.common.SwipeAction
@@ -83,6 +89,9 @@ class RowReorder(
 
 /** What a task row can do. [TaskActionsViewModel] does it; previews do nothing. */
 interface TaskRowActions {
+    /** Tasks closed from a row, which stay in place a moment (5.4). */
+    val closing: ClosingTasks get() = ClosingTasks.NONE
+
     fun toggle(summary: TaskSummary)
     fun askReschedule(task: TaskItem)
     fun askStatus(summary: TaskSummary)
@@ -131,8 +140,20 @@ fun TaskRow(
     val colors = MaterialTheme.colorScheme
     var menuOpen by remember { mutableStateOf(false) }
     val lifted = reorder?.state?.draggedKey == task.id
-    val lift by animateDpAsState(if (lifted) 6.dp else 0.dp, label = "lift")
-    val shape = position.shape
+    val lift = animateMotionDp(if (lifted) 6.dp else 0.dp)
+    // The corners follow the row's place as rows join and leave the group (5.4).
+    val shape = position.animatedShape()
+    val reduced = LocalReducedMotion.current
+    // With "Remove animations" on, a row closed from here fades out before it moves, then back in (ClosingTasks).
+    val shown by animateSwitch(!actions.closing.isLeaving(task.id), Motion.crossfade())
+    // The strike-through sweeps across once the tick has started, and the title greys.
+    val struck by animateSwitch(
+        task.isCompleted,
+        enter = Motion.fade(Motion.STRIKE_MILLIS, Motion.STRIKE_DELAY_MILLIS),
+        exit = Motion.fade(Motion.UNCHECK_MILLIS),
+    )
+    val titleColor = animateMotionColor(if (task.isCompleted) colors.onSurfaceVariant else colors.onSurface)
+    var titleLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     // The content takes the presses, and the whole row shows them.
     val presses = remember { MutableInteractionSource() }
     val details = remember(summary, context.today, list, showsList, showsDate, formats) {
@@ -141,7 +162,12 @@ fun TaskRow(
     // A row with chips has more air above its title, as in the handoff.
     val top = if (details == null) 4.dp else 8.dp
 
-    Surface(shape = shape, shadowElevation = lift, color = Color.Transparent, modifier = modifier.segmentGap(position)) {
+    Surface(
+        shape = shape,
+        shadowElevation = lift,
+        color = Color.Transparent,
+        modifier = modifier.segmentGap(position).graphicsLayer { alpha = shown },
+    ) {
         SwipeActions(
             right = SwipeAction(
                 if (task.isCompleted) R.drawable.ic_undo else R.drawable.ic_check_circle,
@@ -197,13 +223,15 @@ fun TaskRow(
                                 .weight(1f)
                                 .padding(start = 6.dp, top = 13.dp, bottom = if (details == null) 13.dp else 12.dp),
                         ) {
+                            val titleStyle = MaterialTheme.typography.bodyLarge
                             Text(
                                 task.title,
-                                style = MaterialTheme.typography.bodyLarge,
-                                textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
-                                color = if (task.isCompleted) colors.onSurfaceVariant else colors.onSurface,
+                                style = titleStyle,
+                                color = titleColor,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { titleLayout = it },
+                                modifier = Modifier.strikeThrough({ titleLayout }, { struck }, reduced, { titleColor }, titleStyle.fontSize),
                             )
                             if (details != null) Details(details, task, summary, formats)
                         }
@@ -326,6 +354,7 @@ private fun Details(details: RowDetails, task: TaskItem, summary: TaskSummary, f
             MetaChip(
                 "${progress.done}/${progress.total}",
                 icon = R.drawable.ic_checklist,
+                rolls = true,
                 modifier = Modifier.semantics(mergeDescendants = true) {
                     contentDescription = "${progress.done} of ${progress.total} sub-tasks done"
                 },

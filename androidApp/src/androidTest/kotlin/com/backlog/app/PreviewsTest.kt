@@ -48,6 +48,7 @@ import com.backlog.app.ui.lists.FilterSheetLargeText
 import com.backlog.app.ui.lists.FilterSheetLight
 import com.backlog.app.ui.lists.ListBlack
 import com.backlog.app.ui.lists.ListDark
+import com.backlog.app.ui.lists.AllClearPreview
 import com.backlog.app.ui.lists.ListEmpty
 import com.backlog.app.ui.lists.ListFiltered
 import com.backlog.app.ui.lists.ListFilteredToNothing
@@ -103,6 +104,7 @@ class PreviewsTest {
         Shown("list-black", 1000.dp) { ListBlack() },
         Shown("list-large-text", 1300.dp) { ListLargeText() },
         Shown("list-empty", 600.dp) { ListEmpty() },
+        Shown("all-clear", null) { AllClearPreview() },
         Shown("list-300", 800.dp) { ListThreeHundred() },
         Shown("list-filtered", 700.dp) { ListFiltered() },
         Shown("list-filtered-to-nothing", 700.dp) { ListFilteredToNothing() },
@@ -177,6 +179,7 @@ class PreviewsTest {
                     assertEquals(preview.name == "list-light", isShown("Sync from Mac"))
                 }
                 "list-empty" -> for (text in listOf("Inbox", "0 open · 0 done", "No open tasks")) assertTrue(text, isShown(text))
+                "all-clear" -> assertEquals("one in each tone", 3, compose.onAllNodesWithText("All clear").fetchSemanticsNodes().size)
                 "list-300" -> {
                     assertTrue(isShown("300 open · 1 done"))
                     assertTrue(isShown("Task 1: Hello Test Task."))
