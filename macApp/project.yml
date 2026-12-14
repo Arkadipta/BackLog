@@ -4,13 +4,14 @@ name: BackLog
 options:
   bundleIdPrefix: com.backlog
   deploymentTarget:
-    macOS: "14.0"
+    macOS: "26.0"
   createIntermediateGroups: true
 
+# macOS 26 and later (D43), for the Liquid Glass APIs with no fallbacks.
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
     # The shared framework is built for macosArm64 only.
     ARCHS: arm64
     DEVELOPMENT_TEAM: 8WUD8HUYH5 # Personal Team

@@ -3,19 +3,24 @@ import BackLogCore
 import SwiftUI
 
 extension ListColor {
-    /// Light and dark values from the asset catalog. Sync stores the name only.
+    /// The system colour for the synced name (D43), so a list has the same
+    /// hue here as on Android, and follows light and dark. Sync stores the
+    /// name only. Violet takes indigo because contexts are purple.
     var color: Color {
         switch self {
-        case .sky: Color(.ListColors.sky)
-        case .mint: Color(.ListColors.mint)
-        case .amber: Color(.ListColors.amber)
-        case .coral: Color(.ListColors.coral)
-        case .violet: Color(.ListColors.violet)
-        case .slate: Color(.ListColors.slate)
-        case .rose: Color(.ListColors.rose)
-        case .teal: Color(.ListColors.teal)
+        case .sky: .blue
+        case .mint: .green
+        case .amber: .yellow
+        case .coral: .orange
+        case .violet: .indigo
+        case .slate: .gray
+        case .rose: .pink
+        case .teal: .teal
         }
     }
+
+    /// A tinted fill in the list's colour, for a tile or a chip (D43: 0.2–0.28).
+    static let fillOpacity = 0.22
 
     /// For tooltips and VoiceOver.
     var label: String { token.capitalized }

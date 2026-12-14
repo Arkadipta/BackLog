@@ -435,6 +435,11 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - **Sidebar.** Today and Planned become the two tiles. The Calendar row leaves the sidebar for the toolbar's Calendar button (⌘3 is unchanged), as Android opens it from Home's top bar. The sync line uses the Mac's words ("Up to date") and amber for a failure (5.9's refinement), not the handoff's "Synced" and red.
 - **Left out**, as on Android (D41): the toolbar's Group/Sort button, and Duplicate in the inspector's "…" menu. Either can return later as its own task for both platforms.
 - **Screens the handoff doesn't cover.** Search, the calendar, context views and the menu bar window take the new rows, chips and glyphs (5.10, 5.11). Settings and the palette are unchanged.
+- *Refined in 5.10:*
+  - Done and Cancelled glyphs are D41's filled discs, with the tick or cross cut out; rows draw them in the list's colour, the filter in the category's. Cancelled's category colour is red, as the handoff has it.
+  - A tinted chip's text is lightened toward white in dark mode, as the mockup draws it. An Open status's chip is plain, as its colour is grey.
+  - The priority chip shows quick-add's marks and the name ("!!! High"), not the handoff's "!! High": `!!` is Medium.
+  - Quick-add's repeat token moves from purple to cyan, so purple means a context.
 
 ## Later phases
 

@@ -84,6 +84,9 @@ During macOS linking, Kotlin/Native prints many `warning: could not open …/std
   - UI tests extend `AppHarness`, which opens an in-memory database on a clock the test can move (`clockOffset`). It blocks the on-screen keyboard, because Compose doesn't wait for its animation and taps then miss.
 - `macApp/`: `project.yml` is the source of truth, and the generated `.xcodeproj` is gitignored (D3). Never edit `.pbxproj`. Rerun `xcodegen generate` after adding or removing Swift files.
   - The redesign (5.10–5.14) follows `docs/design/mac-redesign/HANDOFF.md`, with its screenshots and HTML mockups. D43 overrides it where they disagree.
+  - The deployment target is macOS 26 (D43), so use the Liquid Glass APIs directly, with no `#available` checks.
+  - Shared components are in `BackLog/Components/` (5.10): `StatusGlyph`, `MetaChip`, `ListIcon`, `FlowLayout`, `PropertyTile`. List colours are system colours (`ListColor.color`), contexts are `Color.context` (purple); no hex.
+  - Previews use `BackLog/Previews/` (Debug only): `PreviewData` for values, `PreviewAppearances` for light and dark side by side, and `WithPreviewModels { models in … }` for a screen on a seeded database. `ComponentsTests` renders the component previews; `TEST_RUNNER_BACKLOG_PREVIEWS=1` saves them as PNGs in `~/Library/Containers/com.backlog.app/Data/tmp/BackLogPreviews/`. 5.10's Notes explain.
 - `worker/`: TypeScript Worker on D1, the sync relay. `API.md` is the wire contract that clients implement. Migrations are in `migrations/`; never edit an applied one, add the next number.
   - Run `npm ci` once after cloning. Versions are pinned exactly in `package.json`. npm only runs the install scripts that `allowScripts` approves. After an upgrade, `npm install-scripts ls` lists new ones to approve.
   - The test plugin is `@cloudflare/vitest-plugin`, which replaced the deprecated `@cloudflare/vitest-pool-workers`.

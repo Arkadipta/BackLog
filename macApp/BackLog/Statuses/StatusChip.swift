@@ -23,23 +23,26 @@ extension StatusCategory {
         }
     }
 
+    /// The SF Symbol closest to `StatusGlyph`'s shape, for menus, which
+    /// take only images.
     var symbol: String {
         switch self {
         case .open: "circle"
-        case .active: "circle.lefthalf.filled"
+        case .active: "circle.righthalf.filled"
         case .stalled: "pause.circle"
-        case .done: "checkmark.circle"
-        case .cancelled: "xmark.circle"
+        case .done: "checkmark.circle.fill"
+        case .cancelled: "xmark.circle.fill"
         }
     }
 
+    /// The handoff's colours (D43).
     var tint: Color {
         switch self {
         case .open: .secondary
         case .active: .blue
         case .stalled: .orange
         case .done: .green
-        case .cancelled: .secondary
+        case .cancelled: .red
         }
     }
 }

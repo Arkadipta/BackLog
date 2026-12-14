@@ -520,7 +520,35 @@ The Mac redesign tasks (5.10–5.14) share these rules:
 - The shared rules above hold. Previews show every glyph and chip tint, in both appearances.
 - The app builds and runs on macOS 26 as before; the Release copy in `/Applications` is updated at the end.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are:** `macApp/BackLog/`.
+
+  | Item | File |
+  | --- | --- |
+  | `StatusGlyph(category:size:tint:)`, sizes `.chip` 12, `.row` 16, `.inspector` 20; its shapes `GlyphRing`, `GlyphHalf`, `GlyphPause`, `GlyphDisc`, `GlyphTick`, `GlyphCross` | `Components/StatusGlyph.swift` |
+  | `MetaChip` and its kinds (`.status`, `.due`, `.context`, `.reminder`, `.progress`, `.priority`, `.list`), `Color.context`, `Color.chipText` | `Components/MetaChip.swift` |
+  | `ListIcon(colorKey:symbol:)` and `ListIcon(list:)` | `Components/ListIcon.swift` |
+  | `FlowLayout` and its pure `arrange`, now also quick-add's and the context editor's | `Components/FlowLayout.swift` |
+  | `PropertyTile(icon:value:label:tint:onClear:action:)` | `Components/PropertyTile.swift` |
+  | `ListColor.color` (system colours) and `ListColor.fillOpacity` (0.22) | `Lists/ListStyle.swift` |
+  | `PreviewData` (values), `PreviewAppearances` (light and dark side by side) | `Previews/PreviewData.swift` |
+  | `PreviewModels.make()` and `WithPreviewModels { models in … }` (a seeded database behind real `ReadyModels`) | `Previews/PreviewModels.swift` |
+
+- **Platform.** `project.yml` targets macOS 26.0. The three `#available` checks went (the title icon's glass, the hard scroll edge, Writing Tools in the quick-add field). The bump surfaced one deprecation, `Text + Text` in Sync settings, now an interpolation. The asset catalog held only the list colours, so it went with them.
+- **Colours.** `ListColor.color` returns the D43 system colours, so every place that already drew a list's colour (sidebar, rows, checkboxes, calendar, quick-add's chips and tokens, menu bar window, palette, search, list editor) follows without further edits. `Color.context` is `.purple` and replaces quick-add's indigo everywhere a context is drawn. Quick-add's repeat token was purple, so it's now cyan; 5.14 restyles the tokens anyway.
+- **Status categories** (`StatusChip.swift`): Cancelled's tint is red, as the handoff has it (it was grey). Menus can't show SwiftUI shapes, so `StatusCategory.symbol` stays for them, now the SF Symbols closest to the glyphs: `circle.righthalf.filled` (the glyph fills the right half, like Android's) and the filled check and cross.
+- **`StatusGlyph`** draws on a 24-unit grid: the ring is 2.4 units (1.6 pt in a row, 2 pt in the inspector, as the mockup). Done and Cancelled are D41's filled discs, not the handoff's outlined check, with the tick or cross cut out (`destinationOut` in a compositing group), so on a selected row the accent shows through. Rows pass the list's colour as `tint` (the spec's checkbox); the filter passes none and gets the category's colour. The tick is drawn left to right, so 5.3 can `trim` it in.
+- **`MetaChip`**: 20 pt, 6 pt corners, 11 pt tabular figures. A tinted chip's fill is the tint at 0.22. In dark mode its text is the tint mixed 40 % toward white, as the mockup's `#8EC5FF` on blue is; without that, blue on dark blue was hard to read. An Open status, whose colour is grey, gets a plain chip, as does any status on a closed task. Priority shows quick-add's marks as the icon and the name as text ("!!! High" in orange; Medium and Low plain), not the handoff's "!! High", because `!!` is Medium in quick-add.
+- **`FlowLayout`**: quick-add already had one. They're merged, keeping its behaviour (it takes the offered width, and offers each chip the whole width so a long one truncates), plus `lineSpacing` and vertical centring on a line. `ContextEditor` and `QuickAddView` use it unchanged.
+- **`PropertyTile`**: a nil `tint` means unset (quinary fill, secondary text). The × is a separate button over the tile, not inside its label, so both are keyboard stops. 5.12 wires the actions.
+- **Preview harness.** `PreviewData` has a list in each of the eight colours (Inbox first), 12 statuses in category order (the nine seeds plus SOMEDAY, REVIEW, PARKED) with `twoStatuses` and `defaultStatuses` subsets, 12 contexts, and the mockup's Inbox rows. `PreviewModels.make()` writes the same into a new database in the temporary directory: Work uses all 12 statuses, Personal only TODO and DONE, the Inbox the default set plus WAITING; it opens on the Inbox. Use `#Preview { WithPreviewModels { MainView(models: $0) } }` for screens (5.11 onwards). All of it is `#if DEBUG`.
+- **Each `#Preview` shows a named gallery view** (`StatusGlyphGallery`, …), so `ComponentsTests.previewsDrawInBothAppearances` can render them with `ImageRenderer`. To look at them: `TEST_RUNNER_BACKLOG_PREVIEWS=1 xcodebuild … test -only-testing:BackLogTests/ComponentsTests` saves PNGs to `~/Library/Containers/com.backlog.app/Data/tmp/BackLogPreviews/` (xcodebuild passes only `TEST_RUNNER_`-prefixed variables, and the sandboxed host can write only in its container).
+- **Evidence, 14 Dec 2026.**
+  - `xcodebuild … test`: 209 pass in 27 suites. New: `ComponentsTests` (9, with 5 preview cases): the colour mapping and context purple, the category tints and symbols, each glyph's shape read from its pixels (the tick and cross are cut out), three `FlowLayout.arrange` cases, the previews drawing light on the left and dark on the right, the fake data's coverage, and `PreviewModels` seeding (12 and 2 statuses, contexts, fields, sub-tasks, a cancelled task).
+  - The five previews' PNGs, checked by eye in both appearances: every glyph at 12, 16, 20 and 48 pt, in a list colour and on a selected row; every chip tint (today, overdue, plain, context, High, Active, Stalled, Open, closed, selected); the eight list colours and purple with their fills; the status chips wrapping with 12 statuses; the tiles set and unset.
+  - The Debug build launches on macOS 26.2 in the scratch profile and looks as before, with the Inbox in system blue.
+  - Not done: opening the previews in Xcode's canvas (no CLI). They compile in the Debug build; `ImageRenderer` draws the same views.
+  - The shared module, sync and quick-add parsing are untouched.
 
 ---
 

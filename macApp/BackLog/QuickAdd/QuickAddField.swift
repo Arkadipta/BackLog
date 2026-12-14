@@ -119,7 +119,7 @@ struct QuickAddField: NSViewRepresentable {
         textView.isGrammarCheckingEnabled = false
         textView.smartInsertDeleteEnabled = false
         textView.inlinePredictionType = .no
-        if #available(macOS 15.0, *) { textView.writingToolsBehavior = .none }
+        textView.writingToolsBehavior = .none
         textView.textContainerInset = .zero
         textView.textContainer?.lineFragmentPadding = 0
         textView.textContainer?.widthTracksTextView = true
@@ -370,12 +370,13 @@ extension QuickAddChip.Tint {
         case .list(let color): color.color
         case .date: .blue
         case .priority: .red
-        case .repeats: .purple
+        // Not purple, which is the contexts' (D43).
+        case .repeats: .cyan
         case .reminder: .pink
         case .notes: .secondary
         case .subtask: .teal
         case .warning: .orange
-        case .context: .indigo
+        case .context: Color.context
         case .field: .brown
         }
     }

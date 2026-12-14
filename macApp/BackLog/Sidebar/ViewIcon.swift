@@ -10,7 +10,7 @@ struct ViewIcon: Equatable {
     static let today = ViewIcon(symbol: "sun.max", color: .accentColor)
     static let planned = ViewIcon(symbol: "calendar.badge.clock", color: .accentColor)
     static let calendar = ViewIcon(symbol: "calendar", color: .accentColor)
-    static let context = ViewIcon(symbol: "at", color: QuickAddChip.Tint.context.color)
+    static let context = ViewIcon(symbol: "at", color: Color.context)
     static let search = ViewIcon(symbol: "magnifyingglass", color: .secondary)
 
     static func list(_ list: TaskList) -> ViewIcon {

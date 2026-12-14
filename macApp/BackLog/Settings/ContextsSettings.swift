@@ -67,7 +67,7 @@ private struct ContextSettingsRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "at").foregroundStyle(QuickAddChip.Tint.context.color)
+            Image(systemName: "at").foregroundStyle(Color.context)
             TextField("Name", text: $name, prompt: Text("Name"))
                 .labelsHidden()
                 .textFieldStyle(.plain)
