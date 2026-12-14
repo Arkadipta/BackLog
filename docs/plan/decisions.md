@@ -446,6 +446,11 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
   - The selected row is drawn by the row, not the system: the table's highlight is turned off, since SwiftUI can't restyle it.
   - The toolbar's search is a plain field, not `.searchable`, so Up and Down still move through the results.
   - The sidebar gets New Context (with File › New Context…), as Android's Home has; a taken name opens that context.
+- *Refined in 5.12:*
+  - Each tile's popover has the field's quick-add words at the top, focused (D, R, E and P's), above the inspector's earlier editor for it, so a tile is set and cleared from the keyboard: type `fri 5pm` or `none`, Return.
+  - Fields are added and edited as one `key:value` line, split at the first colon, as quick-add writes them; an existing field with its value emptied is removed (D32).
+  - Notes are Edit or Preview, not side by side; the choice stays from task to task. Mark Done and ⌘↩ act as Space does in the list: on the selected row the selection moves on.
+  - The inspector's menus have no keys of their own: ⌘⌫ and ⌘↩ are the menu bar's, which leave text fields their own meaning (quick-add's ⌘↩ is still Add and Show).
 
 ## Later phases
 
