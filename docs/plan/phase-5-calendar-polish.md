@@ -4,6 +4,8 @@ This phase adds the calendar views, the spec's animated moments, and a dark-mode
 
 Tasks 5.5–5.9 (added 13 Dec 2026) build your Android redesign ([handoff](../design/android-redesign/HANDOFF.md), D41) before 5.4 animates it. Order: 5.5, 5.6, 5.7, 5.8, 5.9, then 5.4.
 
+Tasks 5.10–5.14 (added 14 Dec 2026) build your Mac redesign ([handoff](../design/mac-redesign/HANDOFF.md), D43) the same way, before 5.3 animates it. Order: 5.10, 5.11, 5.12, 5.13, 5.14, then 5.3. They come after the Android tasks in this file.
+
 ---
 
 ### 5.1 Calendar data and Mac calendar
@@ -150,7 +152,9 @@ Tasks 5.5–5.9 (added 13 Dec 2026) build your Android redesign ([handoff](../de
 ---
 
 ### 5.3 Motion and polish: Mac
-**Depends on:** 5.1 · **Spec:** Visual design and animation (whole section)
+**Depends on:** 5.1, 5.11, 5.12, 5.13, 5.14 · **Spec:** Visual design and animation (whole section) · **Decisions:** D42, D43
+
+The moments follow D42's timings and rules, which Android built first, on the redesigned screens (5.10–5.14).
 
 **Build**
 - Every row of the Animated moments table:
@@ -487,3 +491,105 @@ The redesign tasks share these rules:
   - No `Color(0x…)` outside `ui/theme/`. The shared module, sync and quick-add parsing are untouched.
   - **Screenshots** on the API 36 emulator at 390 dp (density 443), BackLog's own colours, seeded with the handoff's lists and context through a throwaway instrumented class (not committed), app data cleared afterwards: both tabs in dark, light and black, Lists at 1.3× text, landscape, and wallpaper colours. Dark Lists next to the handoff's `home-lists-tab.png` matches its layout, sizes and colours: header, 128 dp tiles, the 56 dp toggle, the search row, 60 dp rows with 3 dp gaps, the 80 dp button. What differs: no sync line on the emulator, which isn't paired (the previews show it, "Up to date"). Contexts matches `home-contexts-tab.png`, hint included. At 1.3× nothing clips.
   - Not tried on your phone, and not on API 31.
+
+---
+
+The Mac redesign tasks (5.10–5.14) share these rules:
+- Read [HANDOFF.md](../design/mac-redesign/HANDOFF.md), and the screen's `designs/*.html` for exact sizes. D43 overrides the handoff where they disagree. The mockups draw glass by hand; use the system's materials instead.
+- Check every Liquid Glass API against the SDK in Xcode 27.2 before using it, and say in the commit where one didn't fit.
+- Don't change the data layer, sync or quick-add parsing. The exception is 5.13's move of `TaskFilter` into `shared`. A value a screen needs that its model doesn't expose yet goes in the model, and the Notes say so.
+- Keep every behaviour the screen has today: the main window keys, the palette, drag to reorder, context menus, Undo, the menu bar window. Every action has a menu item with its key (D43), and works with Full Keyboard Access on. Change tests only where text or structure changed, never to drop a check.
+- Every **Done when** includes:
+  - screenshots in a scratch profile (`BACKLOG_PROFILE=uitest`) next to the handoff's screenshot, in dark and light, with sample data like the handoff's;
+  - SwiftUI previews with fake data. If Xcode's canvas can't load the static Kotlin framework, the Notes say so, and a hosted test renders each preview to a PNG in both appearances instead;
+  - the Mac app tests passing, and `:shared:allTests :shared:testAndroidHostTest` when `shared` changed;
+  - no hex colours outside the list colour mapping.
+
+---
+
+### 5.10 Mac redesign A: platform, colours and shared components
+**Depends on:** 5.1 · **Spec:** Mac app; Visual design and animation › Shared tokens · **Decisions:** D43, D33 · **Design:** Ground rules; Shared visual language; Shared components
+
+**Build**
+- The deployment target goes to macOS 26 in `project.yml` (D43). Remove any `#available` checks it makes dead.
+- The list colour mapping and the purple for contexts (D43), wherever the app draws a list or context colour today: sidebar, rows, chips, calendar, quick-add, menu bar window.
+- The shared components, each with previews: `StatusGlyph(category, size)` (16 pt in rows, 20 pt in the inspector), `MetaChip`, `ListIcon`, a `FlowLayout` that wraps, and `PropertyTile`.
+- The preview harness: fake lists, statuses (2 and 10+), contexts and tasks, for this and later tasks.
+
+**Done when**
+- The shared rules above hold. Previews show every glyph and chip tint, in both appearances.
+- The app builds and runs on macOS 26 as before; the Release copy in `/Applications` is updated at the end.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+### 5.11 Mac redesign B: main window
+**Depends on:** 5.10 · **Spec:** Mac app › Main window · **Decisions:** D43, D31, D33 · **Design:** Screen specs › 1. Main window (sidebar, toolbar, content)
+
+**Build**
+- Sidebar: the Today and Planned tiles (count, selected state), the Lists | Contexts picker, a search field once a section has more than 15 rows, rows with icon, name and count, and a bottom bar with New List or New Context and the sync line. The Calendar row moves to the toolbar (D43).
+- Toolbar: one glass group with Filter (disabled until 5.13) and Calendar, the search field (⌘F) and the inspector toggle (⌘I).
+- Content: the title (list icon and name, 28 pt bold) with "N open · M done", 40 pt rows rebuilt on 5.10's components (chips right-aligned, in the handoff's order), the selected row's style, the add row with its muted syntax hint (⌘N focuses it), and the Completed disclosure.
+- Planned and Today: date sections with counts, and each row's list as an icon and name under its title. Context views, search and the menu bar window take the new rows.
+
+**Done when**
+- The shared rules above hold. The sidebar stays usable with 300 lists and 50 contexts.
+- Previews cover the window with a list, with Planned, and with an empty list.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+### 5.12 Mac redesign C: inspector
+**Depends on:** 5.10 · **Spec:** Mac app › Inspector · **Decisions:** D43, D31, D32, D33 · **Design:** Screen specs › 1. Main window (Inspector)
+
+**Build**
+- 340 pt wide. Header: the status pop-up button (glyph and name, the list's statuses grouped by category; hidden for sub-tasks and lists that use only TODO and DONE), the list pop-up button and a "…" menu (Move to List, Delete ⌘⌫; no Duplicate, D43).
+- The title with its 20 pt glyph as the checkbox, 20 pt bold and editable.
+- The 2×2 `PropertyTile`s: Due, Reminder, Priority, Repeat. A click opens a popover with today's editor for that field; × clears it.
+- Contexts and Fields: chips, then dashed "+ @context" and "+ key:value" tokens. Top-level tasks only (D31).
+- Sub-tasks with the inline add field, and Notes with Edit / Preview.
+- A prominent glass "Mark Done ⌘↩" button, which reads "Mark Not Done" for a closed task.
+
+**Done when**
+- The shared rules above hold. Previews cover a task with every property set, a task with nothing set, a sub-task, and a list with 10+ statuses.
+- Each tile sets and clears its value from the keyboard alone.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+### 5.13 Mac redesign D: filter
+**Depends on:** 5.11 · **Spec:** none (new) · **Decisions:** D43, D41, D10, D33 · **Design:** Screen specs › 2. Smart list + filter popover
+
+**Build**
+- Move `TaskFilter` from `androidApp` into `shared`, with its unit tests, and add the Priority group (D43). Android uses the shared one and its filter sheet gets a Priority group; its tests pass unchanged apart from that.
+- The Filter toolbar button (⇧⌘F) opens a glass `.popover` on list screens: Reset; Status, Priority, Due and Context groups (D43); Cancel and "Show N tasks" with a live count. The popover edits a copy.
+- The quick status chips beside the title (D41's rule), the removable capsules for active groups, and the filled Filter button. A filter that matches nothing says so and offers to clear it.
+- The filter is kept per list in UserDefaults (per profile).
+
+**Done when**
+- The shared rules above hold. The Status group works with 2 statuses, with 10+, and is absent for a TODO + DONE list.
+- Shared unit tests cover the rules on all three targets, Priority included. A Mac test sets a filter, checks the count against the rows shown, leaves the list and comes back to the same filter, then resets it.
+- Android's unit and connected tests pass, and its sheet's screenshot shows the Priority group.
+
+**Notes:** _(filled in by the session)_
+
+---
+
+### 5.14 Mac redesign E: quick-add panel
+**Depends on:** 5.10 · **Spec:** Mac app › Quick-add panel · **Decisions:** D43, D30, D33 · **Design:** Screen specs › 3. Quick add panel
+
+**Build**
+- The panel restyled: 26 pt corners, glass, centred on the active screen as now, a 22 pt field with an Open glyph before it.
+- Live token colours: `+list` in the list's colour, `due:` in the accent, `!` in orange, `@context` in purple.
+- The chips under the field: list, the date with its weekday, priority, and "Status: Todo" only when the list uses more than TODO and DONE (D43). They keep 2.8's behaviour.
+- The footer: the syntax hints on the left; ↩ Add, ⌘↩ Add and Show, ⌥↩ Add Another, ⇧↩ New Line and esc on the right. ⌘↩ now also opens the inspector on the new task.
+- The add fields in the main window share the editor (2.8), so check they still look right in rows.
+
+**Done when**
+- The shared rules above hold. The panel opens and saves as fast as before, from another app.
+- Previews cover an empty panel and one with every chip.
+
+**Notes:** _(filled in by the session)_

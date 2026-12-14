@@ -6,7 +6,7 @@ The phases follow the spec's roadmap (phases 1–7), plus a phase 0 for tooling 
 
 The Mac trial added tasks on 11 Dec 2026: 1.10–1.12 and 2.8–2.12, with 2.7 widened ([dogfood.md](dogfood.md) items 6–15, decisions D30–D35). They bring contexts, fields and task statuses from v2 into v1. Suggested order: 2.7, 1.10, 1.11, 2.8, 2.9, 1.12, 2.10, 2.11, 2.12.
 
-Your Android redesign added tasks 5.5–5.9 on 13 Dec 2026 ([handoff](../design/android-redesign/HANDOFF.md), D41). Order: 5.5, 5.6, 5.7, 5.8, 5.9, then 5.4, which animates what they build. 5.3 (Mac motion) waits until you decide whether the Mac gets a redesign too. If it does, those tasks go before 5.3, as 5.5–5.9 go before 5.4.
+Your Android redesign added tasks 5.5–5.9 on 13 Dec 2026 ([handoff](../design/android-redesign/HANDOFF.md), D41). Order: 5.5, 5.6, 5.7, 5.8, 5.9, then 5.4, which animates what they build. Your Mac redesign added tasks 5.10–5.14 on 14 Dec 2026 ([handoff](../design/mac-redesign/HANDOFF.md), D43). Order: 5.10, 5.11, 5.12, 5.13, 5.14, then 5.3, which animates what they build, as 5.4 does on Android.
 
 ## Running a session
 
@@ -26,7 +26,7 @@ Tasks whose dependencies are all done can run at the same time in separate workt
 - 3.1 any time after 1.1, for example during the week you trial the Mac app.
 - 7.1 any time after 1.6, 1.10 and 1.12.
 
-To run tasks one at a time instead, go down the tables in order; that order respects every dependency, except in phase 5, where 5.5–5.9 come before 5.4.
+To run tasks one at a time instead, go down the tables in order; that order respects every dependency, except in phase 5, where 5.5–5.9 come before 5.4 and 5.10–5.14 before 5.3.
 
 ## Environment (checked 20 Nov 2026)
 
@@ -126,13 +126,18 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | --- | --- | --- | --- |
 | 5.1 | Calendar data and Mac calendar | 2.4, 1.6 | done |
 | 5.2 | Android calendar | 5.1, 4.3 | done |
-| 5.3 | Motion and polish: Mac | 5.1 | todo |
+| 5.3 | Motion and polish: Mac | 5.1, 5.11, 5.12, 5.13, 5.14 | todo |
 | 5.4 | Motion and polish: Android | 5.2, 5.6, 5.8, 5.9 | doing |
 | 5.5 | Android redesign A: theme and shared components | 5.2 | done |
 | 5.6 | Android redesign B: task details | 5.5 | done |
 | 5.7 | Android redesign C: task list | 5.5 | done |
 | 5.8 | Android redesign D: filter sheet | 5.7 | done |
 | 5.9 | Android redesign E: Home | 5.5 | done |
+| 5.10 | Mac redesign A: platform, colours and shared components | 5.1 | todo |
+| 5.11 | Mac redesign B: main window | 5.10 | todo |
+| 5.12 | Mac redesign C: inspector | 5.10 | todo |
+| 5.13 | Mac redesign D: filter | 5.11 | todo |
+| 5.14 | Mac redesign E: quick-add panel | 5.10 | todo |
 
 ### Phase 6: hardening and Syncthing ([phase-6-hardening-syncthing.md](phase-6-hardening-syncthing.md))
 
