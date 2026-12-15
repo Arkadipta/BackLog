@@ -265,9 +265,8 @@ struct StatusesTests {
         try await eventually { dateViews.today.flatMap(\.tasks).first?.status.name == "ONGOING" }
         #expect(selectedTitle == "First")
         models.perform(.status(forward: true))
-        // The task list moves the selection once the row has gone, as it does for Space.
-        let second = try #require(dateViews.today.flatMap(\.tasks).last?.task.id)
-        #expect(models.navigation.selectionAfterRemoval?.next == second)
+        // The selection moves on at once, as it does for Space, while the row waits (D42).
+        #expect(selectedTitle == "Second")
         try await eventually { dateViews.today.flatMap(\.tasks).map(\.task.title) == ["Second"] }
     }
 

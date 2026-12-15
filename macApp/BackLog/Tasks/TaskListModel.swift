@@ -11,6 +11,8 @@ final class TaskListModel {
     var showsCompleted = false
 
     @ObservationIgnored private var listId: String?
+    /// The open rows last shown, to put a closing one back where it was (D42).
+    @ObservationIgnored private var previousOpen: [TaskSummary] = []
     /// A task to make visible once the list has been read: see `reveal`.
     @ObservationIgnored private var pendingReveal: Set<String> = []
     private let repository: TaskRepository
@@ -94,6 +96,8 @@ final class TaskListModel {
     }
 
     private func receive(_ contents: ListContents?) {
+        // What was shown, even if nothing drew it, so a closing row keeps its place (D42).
+        _ = lingered
         self.contents = contents
         applyReveal()
     }
@@ -120,12 +124,25 @@ final class TaskListModel {
         listId = nil
         contents = nil
         pendingReveal = []
+        previousOpen = []
+    }
+
+    /// `shown`'s open and completed tasks, with each task closed from its
+    /// row still where it was among the open ones until its time is up (D42).
+    var lingered: (open: [TaskSummary], completed: [TaskSummary])? {
+        guard let shown else { return nil }
+        let closing = tasks.closing.ids(on: .main, screen: .list(shown.list.id))
+        let rows = Lingering.rows(open: shown.open, closed: shown.completed, previous: previousOpen, closing: closing) {
+            $0.task.id
+        }
+        previousOpen = rows.open
+        return (rows.open, rows.closed)
     }
 
     var openRows: [TaskRow] {
-        guard let contents = shown else { return [] }
+        guard let open = lingered?.open else { return [] }
         let cursor = tasks.adding == .cursor ? tasks.cursorAnchor : nil
-        let rows = TaskRow.rows(for: contents.open, in: tasks, cursor: cursor)
+        let rows = TaskRow.rows(for: open, in: tasks, cursor: cursor)
         // An anchor that's gone (undone, or deleted elsewhere) leaves the
         // field at the end, where the next task then goes.
         if cursor != nil, !rows.contains(.addTask) { return rows + [.addTask] }
@@ -133,8 +150,8 @@ final class TaskListModel {
     }
 
     var completedRows: [TaskRow] {
-        guard let contents = shown, showsCompleted else { return [] }
-        return TaskRow.rows(for: contents.completed, in: tasks)
+        guard showsCompleted, let completed = lingered?.completed else { return [] }
+        return TaskRow.rows(for: completed, in: tasks)
     }
 
     /// Moves a dragged row of the open or the Completed group, with

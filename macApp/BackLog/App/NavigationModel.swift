@@ -24,8 +24,15 @@ struct FieldEditor: Identifiable, Equatable {
 final class NavigationModel {
     /// Nil only while the sidebar has no selection.
     var selection: SidebarItem? = .today {
-        didSet { if selection != oldValue { selectedTaskId = nil } }
+        didSet {
+            if selection != oldValue {
+                selectedTaskId = nil
+                allClear = nil
+            }
+        }
     }
+    /// The view showing the all clear (D42), until it's left or gets a task.
+    var allClear: SidebarItem?
     /// The selected row of the middle column: a task or a sub-task.
     var selectedTaskId: String?
     var showsInspector = false

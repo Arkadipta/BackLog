@@ -172,7 +172,7 @@ struct ComponentsTests {
 }
 
 /// A rendered image's pixels, to check what was drawn.
-private struct Pixels {
+struct Pixels {
     let width: Int
     let height: Int
     private let bytes: [UInt8]

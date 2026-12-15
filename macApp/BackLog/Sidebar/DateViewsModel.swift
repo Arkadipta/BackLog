@@ -20,6 +20,26 @@ final class DateViewsModel {
         return FilterDays.companion.of(today: currentDate, firstDayOfWeek: firstDayOfWeek)
     }
 
+    /// Tasks closed from a row of Today or Planned wait there (D42).
+    @ObservationIgnored var closing: ClosingTasks?
+    @ObservationIgnored private var previous: [SidebarItem: [ShownSection]] = [:]
+
+    /// A date group and its tasks, as the view shows them.
+    typealias ShownSection = (key: DueGroup, items: [TaskSummary])
+
+    /// Today's sections as shown: a task closed from its row stays in its
+    /// section, where it was, until its time is up (D42).
+    var shownToday: [ShownSection] { lingered(today, as: .today) }
+    var shownPlanned: [ShownSection] { lingered(planned, as: .planned) }
+
+    private func lingered(_ sections: [DueSection], as item: SidebarItem) -> [ShownSection] {
+        let current = sections.map { (key: $0.group, items: $0.tasks) }
+        let ids = closing?.ids(on: .main, screen: item) ?? []
+        let shown = Lingering.sections(current, previous: previous[item] ?? [], closing: ids) { $0.task.id }
+        previous[item] = shown
+        return shown
+    }
+
     /// Derived, so a badge always matches its view.
     var todayCount: Int { today.reduce(0) { $0 + $1.tasks.count } }
     var plannedCount: Int { planned.reduce(0) { $0 + $1.tasks.count } }
@@ -37,8 +57,9 @@ final class DateViewsModel {
         observations = [
             observe(repository.currentDate, for: self) { $0.currentDate = $1 },
             observe(repository.firstDayOfWeek, for: self) { $0.firstDayOfWeek = $1 },
-            observe(repository.today(), for: self) { $0.today = $1 },
-            observe(repository.planned(), for: self) { $0.planned = $1 },
+            // Each keeps what it showed, even if nothing drew it, so a closing row keeps its place (D42).
+            observe(repository.today(), for: self) { _ = $0.shownToday; $0.today = $1 },
+            observe(repository.planned(), for: self) { _ = $0.shownPlanned; $0.planned = $1 },
         ]
         forwardTimeChanges()
     }

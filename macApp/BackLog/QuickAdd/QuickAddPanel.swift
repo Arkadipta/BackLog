@@ -114,24 +114,26 @@ final class QuickAddPanelController: NSObject, NSWindowDelegate {
     /// a new panel first shows never ran, which left the panel invisible.
     private func animateOpen(_ panel: NSPanel) {
         let timing = CAMediaTimingFunction(name: .easeOut)
+        // With Reduce Motion, the fade alone, as long as every crossfade (D42).
+        let reduced = Motion.isReduced
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
+            context.duration = reduced ? Motion.crossfadeSeconds : Motion.panelSeconds
             context.timingFunction = timing
             panel.animator().alphaValue = 1
         }
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer = panel.contentView?.layer else { return }
+        guard !reduced, let layer = panel.contentView?.layer else { return }
         // Scale about the centre, whatever the layer's anchor point.
         let bounds = layer.bounds
         let pivot = CGPoint(
             x: bounds.midX - layer.anchorPoint.x * bounds.width, y: bounds.midY - layer.anchorPoint.y * bounds.height
         )
         var from = CATransform3DMakeTranslation(pivot.x, pivot.y, 0)
-        from = CATransform3DScale(from, 0.96, 0.96, 1)
+        from = CATransform3DScale(from, Motion.panelScale, Motion.panelScale, 1)
         from = CATransform3DTranslate(from, -pivot.x, -pivot.y, 0)
         let animation = CABasicAnimation(keyPath: "transform")
         animation.fromValue = NSValue(caTransform3D: from)
         animation.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-        animation.duration = 0.12
+        animation.duration = Motion.panelSeconds
         animation.timingFunction = timing
         layer.add(animation, forKey: "open")
     }
@@ -187,6 +189,7 @@ final class QuickAddPanelController: NSObject, NSWindowDelegate {
         let panel = QuickAddPanel()
         panel.delegate = self
         let root = QuickAddView(model: model) { [weak self] key in self?.handle(key) }
+            .followsReduceMotion()
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self] height in
                 self?.fit(height: height)
             }

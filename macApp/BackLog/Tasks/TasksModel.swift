@@ -1,6 +1,7 @@
 import BackLogCore
 import Foundation
 import Observation
+import SwiftUI
 
 /// Everything that changes a task, and the state of task rows that isn't
 /// stored: which are expanded, and which title is being edited. Lists, Today
@@ -69,6 +70,9 @@ final class TasksModel {
         case inspectorSubtask(of: String)
     }
 
+    /// Tasks closed from a row, whose rows wait before they move (D42).
+    let closing = ClosingTasks()
+
     /// The sub-tasks of every expanded task. Missing until they've been read.
     private(set) var checklists: [String: Checklist] = [:]
     /// One per expanded task.
@@ -92,7 +96,14 @@ final class TasksModel {
 
     func expand(_ id: String) {
         guard expansions[id] == nil else { return }
-        expansions[id] = observe(repository.checklist(parentId: id), for: self) { $0.checklists[id] = $1 }
+        expansions[id] = observe(repository.checklist(parentId: id), for: self) { model, checklist in
+            // The sub-tasks open on a spring once they're read (5.3); later changes are the list's own.
+            if model.checklists[id] == nil {
+                withAnimation(Motion.rowChange) { model.checklists[id] = checklist }
+            } else {
+                model.checklists[id] = checklist
+            }
+        }
     }
 
     func collapse(_ id: String) {
@@ -101,8 +112,12 @@ final class TasksModel {
         if adding == .subtask(of: id) { adding = nil }
     }
 
+    /// The disclosure triangle: sub-tasks open and close on a spring, or
+    /// crossfade with Reduce Motion (spec, Animated moments).
     func toggleExpanded(_ id: String) {
-        if isExpanded(id) { collapse(id) } else { expand(id) }
+        withAnimation(Motion.rowChange) {
+            if isExpanded(id) { collapse(id) } else { expand(id) }
+        }
     }
 
     /// Opens the task and puts the cursor in its "Add a sub-task" field.
@@ -188,8 +203,23 @@ final class TasksModel {
         await write("Rename") { try await self.repository.setTitle(taskId: task.id, title: title) }
     }
 
-    func setCompleted(_ task: TaskItem, _ completed: Bool, on surface: Surface = .main) async {
-        if completed { await complete(task, on: surface) } else { await uncomplete(task) }
+    /// - Parameter row: the view whose row closed it, if a row did: the row
+    ///   then waits before it moves (D42). Nil for the inspector, a
+    ///   notification or the calendar, whose task moves at once.
+    func setCompleted(_ task: TaskItem, _ completed: Bool, on surface: Surface = .main, row: RowOrigin? = nil) async {
+        if completed {
+            if let row, !task.isCompleted { closing.close(task.id, as: .done, on: surface, screen: row.screen) }
+            await complete(task, on: surface)
+        } else {
+            closing.release(task.id)
+            await uncomplete(task)
+        }
+    }
+
+    /// Where a row that closed a task is: the main window's view, or the
+    /// menu bar's window.
+    struct RowOrigin: Equatable {
+        var screen: SidebarItem?
     }
 
     private func complete(_ task: TaskItem, on surface: Surface) async {
@@ -202,7 +232,12 @@ final class TasksModel {
     /// Sets the task's status (D33): the inspector's picker, and S and
     /// Shift+S. A closed status completes the task, as ticking it does, and
     /// asks about open sub-tasks the same way; an open one reopens it.
-    func setStatus(_ task: TaskItem, to status: TaskStatus, on surface: Surface = .main) async {
+    func setStatus(_ task: TaskItem, to status: TaskStatus, on surface: Surface = .main, row: RowOrigin? = nil) async {
+        if !status.category.isClosed {
+            closing.release(task.id)
+        } else if let row, !task.isCompleted {
+            closing.close(task.id, as: status.category, on: surface, screen: row.screen)
+        }
         await write("Set Status") {
             let completion = try await self.repository.setStatus(taskId: task.id, statusId: status.id)
             return self.offerSubtasks(

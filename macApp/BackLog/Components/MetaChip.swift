@@ -24,6 +24,8 @@ struct MetaChip: View {
     /// Semibold, for a status or a due date that needs attention.
     var strong = false
     var maxWidth: CGFloat = 160
+    /// Its numbers roll as they change (5.3), as a sub-task count's do.
+    var rolls = false
     @Environment(\.backgroundProminence) private var prominence
     @Environment(\.colorScheme) private var scheme
 
@@ -38,7 +40,10 @@ struct MetaChip: View {
                         .foregroundStyle(selected ? .white : iconTint ?? foreground)
                 }
                 // Empty for an icon alone, such as the repeat mark.
-                if !text.isEmpty {
+                if rolls {
+                    RollingText(text)
+                        .font(.system(size: 11, weight: strong ? .semibold : .regular).monospacedDigit())
+                } else if !text.isEmpty {
                     Text(text)
                         .font(.system(size: 11, weight: strong ? .semibold : .regular).monospacedDigit())
                         .lineLimit(1)
@@ -94,7 +99,7 @@ extension MetaChip {
     }
 
     static func progress(_ progress: SubtaskProgress) -> MetaChip {
-        MetaChip(text: "\(progress.done)/\(progress.total)", icon: "checklist")
+        MetaChip(text: "\(progress.done)/\(progress.total)", icon: "checklist", rolls: true)
     }
 
     /// High in orange (the handoff); Medium and Low plain. The marks are

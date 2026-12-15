@@ -132,12 +132,12 @@ extension ReadyModels {
             guard taskList.contents?.list.id == id else { return [] }
             return taskList.openRows + taskList.completedRows
         case .today:
-            return TaskRow.rows(for: dateViews.today.flatMap(\.tasks), in: tasks)
+            return TaskRow.rows(for: dateViews.shownToday.flatMap(\.items), in: tasks)
         case .planned:
-            return TaskRow.rows(for: dateViews.planned.flatMap(\.tasks), in: tasks)
+            return TaskRow.rows(for: dateViews.shownPlanned.flatMap(\.items), in: tasks)
         case .context(let id):
-            guard let contents = contexts.contents, contents.context.id == id else { return [] }
-            return TaskRow.rows(for: contents.tasks, in: tasks)
+            guard contexts.contents?.context.id == id, let shown = contexts.shownTasks else { return [] }
+            return TaskRow.rows(for: shown, in: tasks)
         case .calendar:
             // The selected day's tasks; its ghosts have no row (D26).
             guard let day = calendar.selectedDay, let tasks = calendar.day(day) else { return [] }
@@ -335,11 +335,27 @@ extension ReadyModels {
         }
     }
 
-    /// Space.
+    /// Space, ⌘↩ and the inspector's Mark Done on the selected row. A task
+    /// closed from its row waits there, drawn done, before it moves (D42),
+    /// and the selection moves on at once, so the next Space closes the
+    /// next task. Reopening a row that waits keeps it where it is.
     private func toggleComplete() {
         guard let task = currentTask else { return }
-        if !task.isCompleted { selectNeighbourWhenGone(task.id) }
-        Task { await tasks.setCompleted(task, !task.isCompleted) }
+        let closed = task.isCompleted || tasks.closing.closing(task.id) != nil
+        guard !closed else {
+            Task { await tasks.setCompleted(task, false) }
+            return
+        }
+        let row = rowOrigin
+        if row != nil { selectNeighbourNow(task.id) } else { selectNeighbourWhenGone(task.id) }
+        Task { await tasks.setCompleted(task, true, row: row) }
+    }
+
+    /// The row a key or a row's control acts on: the main window's view,
+    /// unless search shows its results, which don't wait (D42).
+    var rowOrigin: TasksModel.RowOrigin? {
+        guard !search.isActive, let selection = navigation.selection, selection != .calendar else { return nil }
+        return TasksModel.RowOrigin(screen: selection)
     }
 
     /// The status S (or Shift+S) would set on the row's task: the next (or
@@ -363,15 +379,17 @@ extension ReadyModels {
             let name = lists.list(item.listId)?.name ?? "This list"
             return navigation.show(notice: "“\(name)” uses only TODO and DONE. Choose more statuses in Edit List.")
         }
+        let origin = rowOrigin
         if target.category.isClosed != item.isCompleted {
             if isShowingList {
                 if target.category.isClosed { taskList.showsCompleted = true }
                 navigation.revealTaskId = item.id
             } else if target.category.isClosed {
-                selectNeighbourWhenGone(item.id)
+                // The row waits (D42), and the selection goes on, as Space's does.
+                if origin != nil { selectNeighbourNow(item.id) } else { selectNeighbourWhenGone(item.id) }
             }
         }
-        Task { await tasks.setStatus(item, to: target) }
+        Task { await tasks.setStatus(item, to: target, row: origin) }
     }
 
     /// Tab, in a list. Today and Planned have no "task above" to go under.
@@ -493,12 +511,35 @@ extension ReadyModels {
     /// The selection moves to the next row (or the one before) once the task
     /// leaves the list: completed, deleted or moved. Keys can go on from there.
     private func selectNeighbourWhenGone(_ id: String) {
-        guard !search.isActive else { return }
+        guard !search.isActive, let next = neighbour(of: id, preferringOpen: false) else { return }
+        navigation.selectionAfterRemoval = (removed: id, next: next)
+    }
+
+    /// The same, now: the task's row waits where it is for a moment (D42),
+    /// and the keys go on from the next one meanwhile.
+    private func selectNeighbourNow(_ id: String) {
+        guard !search.isActive, navigation.selectedTaskId == id, let next = neighbour(of: id, preferringOpen: true) else {
+            return
+        }
+        navigation.selectedTaskId = next
+    }
+
+    /// The next row that isn't the task's own sub-task, or else the one
+    /// before. `preferringOpen` skips rows that are closed or closing, so
+    /// Space after Space goes down the open tasks.
+    private func neighbour(of id: String, preferringOpen: Bool) -> String? {
         let rows = visibleRows.filter { $0.item != nil }
-        guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
-        // Not its own sub-tasks, which go with it.
-        let after = rows[(index + 1)...].first { if case .subtask(_, id) = $0 { false } else { true } }
-        let before = rows[..<index].last
-        navigation.selectionAfterRemoval = (after ?? before).map { (removed: id, next: $0.id) }
+        guard let index = rows.firstIndex(where: { $0.id == id }) else { return nil }
+        let closing = tasks.closing.tasks
+        func other(_ row: TaskRow) -> Bool {
+            if case .subtask(_, id) = row { false } else { true }
+        }
+        func open(_ row: TaskRow) -> Bool {
+            other(row) && closing[row.id] == nil && row.item?.isCompleted == false
+        }
+        let after = rows[(index + 1)...]
+        let before = rows[..<index]
+        if preferringOpen, let row = after.first(where: open) ?? before.last(where: open) { return row.id }
+        return (after.first(where: other) ?? before.last)?.id
     }
 }

@@ -1,6 +1,7 @@
 import BackLogCore
 import Foundation
 import Observation
+import SwiftUI
 
 /// Which of the sidebar's views the menu bar's window shows, its open tasks,
 /// and which of them are expanded (2.12). All of it is apart from the main
@@ -19,6 +20,12 @@ final class MenuBarModel {
         init(group: DueGroup?, tasks: [TaskSummary]) {
             title = group?.title
             self.tasks = tasks
+        }
+
+        init(title: String?, tasks: [TaskSummary], ghostIds: Set<String>) {
+            self.title = title
+            self.tasks = tasks
+            self.ghostIds = ghostIds
         }
 
         /// A day of the calendar: its open tasks and ghosts, all-day first.
@@ -98,8 +105,34 @@ final class MenuBarModel {
         }
     }
 
-    /// The view's tasks. Nil while a list or a context hasn't been read yet.
+    /// Tasks closed from a row here wait in place (D42), as in the main window.
+    @ObservationIgnored var closing: ClosingTasks?
+    @ObservationIgnored private var previous: (view: SidebarItem, sections: [Section])?
+
+    /// The view's tasks, with a task closed from its row here still where
+    /// it was until its time is up (D42). Nil while a list or a context
+    /// hasn't been read yet.
     var sections: [Section]? {
+        guard let current = loadedSections else { return nil }
+        let view = shown
+        let ids = closing?.ids(on: .menuBar, screen: view) ?? []
+        let before = previous?.view == view ? previous?.sections ?? [] : []
+        // Each day's ghosts stay its own: a ghost's id is its series and date.
+        var ghosts: [String: Set<String>] = [:]
+        for section in before + current { ghosts[section.title ?? "", default: []].formUnion(section.ghostIds) }
+        let placed = Lingering.sections(
+            current.map { (key: $0.title ?? "", items: $0.tasks) },
+            previous: before.map { (key: $0.title ?? "", items: $0.tasks) }, closing: ids
+        ) { $0.task.id }
+        let titled = Set(current.compactMap(\.title) + before.compactMap(\.title))
+        let sections = placed.map {
+            Section(title: titled.contains($0.key) ? $0.key : nil, tasks: $0.items, ghostIds: ghosts[$0.key] ?? [])
+        }
+        previous = (view, sections)
+        return sections
+    }
+
+    private var loadedSections: [Section]? {
         switch shown {
         case .today: dateViews.today.map { Section(group: $0.group, tasks: $0.tasks) }
         case .planned: dateViews.planned.map { Section(group: $0.group, tasks: $0.tasks) }
@@ -141,13 +174,14 @@ final class MenuBarModel {
         switch item {
         case .list(let id):
             quickAdd.defaults = .init(listId: id)
-            observation = observe(tasks.listContents(listId: id), for: self) { $0.loaded = $1?.open }
+            observation = observe(tasks.listContents(listId: id), for: self) { _ = $0.sections; $0.loaded = $1?.open }
         case .context(let id):
             quickAdd.defaults = .init(contextId: id)
-            observation = observe(contextTasks.contents(contextId: id), for: self) { $0.loaded = $1?.tasks }
+            observation = observe(contextTasks.contents(contextId: id), for: self) { _ = $0.sections; $0.loaded = $1?.tasks }
         case .calendar:
             quickAdd.defaults = .quickAdd
             observation = observe(dates.upcoming(days: Int32(Self.upcomingDays), showCompleted: false), for: self) {
+                _ = $0.sections
                 $0.calendarDays = $1
             }
         case .today, .planned:
@@ -160,11 +194,19 @@ final class MenuBarModel {
     func isExpanded(_ id: String) -> Bool { expansions[id] != nil }
 
     func toggleExpanded(_ id: String) {
-        if isExpanded(id) { collapse(id) } else { expand(id) }
+        withAnimation(Motion.rowChange) {
+            if isExpanded(id) { collapse(id) } else { expand(id) }
+        }
     }
 
     private func expand(_ id: String) {
-        expansions[id] = observe(tasks.checklist(parentId: id), for: self) { $0.checklists[id] = $1 }
+        expansions[id] = observe(tasks.checklist(parentId: id), for: self) { model, checklist in
+            if model.checklists[id] == nil {
+                withAnimation(Motion.rowChange) { model.checklists[id] = checklist }
+            } else {
+                model.checklists[id] = checklist
+            }
+        }
     }
 
     private func collapse(_ id: String) {

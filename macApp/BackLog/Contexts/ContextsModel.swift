@@ -81,6 +81,20 @@ final class ContextsModel {
 
     // MARK: - The context view
 
+    /// Tasks closed from a row of the context's view wait there (D42).
+    @ObservationIgnored var closing: ClosingTasks?
+    @ObservationIgnored private var previousTasks: [TaskSummary] = []
+
+    /// The context's open tasks as shown: one closed from its row stays
+    /// where it was until its time is up (D42). Nil until read.
+    var shownTasks: [TaskSummary]? {
+        guard let contents else { return nil }
+        let ids = closing?.ids(on: .main, screen: .context(contents.context.id)) ?? []
+        let shown = Lingering.rows(open: contents.tasks, closed: [], previous: previousTasks, closing: ids) { $0.task.id }.open
+        previousTasks = shown
+        return shown
+    }
+
     /// A context view went away. Only its own context stops: the next
     /// view, of another context, may have started before this one left.
     func stopShowing(_ id: String) {
@@ -94,9 +108,12 @@ final class ContextsModel {
         contentsObservation = nil
         shownId = id
         contents = nil
+        previousTasks = []
         guard let id else { return }
         contentsObservation = observe(repository.contents(contextId: id), for: self) { model, contents in
             guard contents == nil || contents?.context.id == model.shownId else { return }
+            // What was shown, even if nothing drew it, so a closing row keeps its place (D42).
+            _ = model.shownTasks
             model.contents = contents
         }
     }

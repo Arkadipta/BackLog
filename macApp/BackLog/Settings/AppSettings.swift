@@ -11,6 +11,7 @@ final class AppSettings {
         static let syncWorkerUrl = "syncWorkerUrl"
         static let dockIcon = "dockIcon"
         static let listFilters = "listFilters"
+        static let allClear = "allClear"
     }
 
     /// Where these live; the calendar keeps its month or week there too (5.1).
@@ -53,6 +54,16 @@ final class AppSettings {
     /// Keeps `filter` for the list; one that's off is removed.
     func setFilter(_ filter: TaskFilter, forList id: String) {
         listFilters[id] = filter.isOn ? filter.encode() : nil
+    }
+
+    /// Whether `screen` may show the all clear now (D42): once a day for
+    /// each view, counted on this Mac. Claiming it uses today's turn.
+    func claimAllClear(screen: String, today: Kotlinx_datetimeLocalDate) -> Bool {
+        guard let record = AllClearRecord.claim(
+            defaults.string(forKey: Key.allClear), screen: screen, today: today.description()
+        ) else { return false }
+        defaults.set(record, forKey: Key.allClear)
+        return true
     }
 
     init(defaults: UserDefaults) {

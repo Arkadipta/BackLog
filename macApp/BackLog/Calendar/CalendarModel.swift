@@ -43,6 +43,15 @@ final class CalendarModel {
     /// The days on screen, once read. They can lag a step behind `range` for
     /// an instant after it moves.
     private(set) var days: [CalendarDay] = []
+    /// The days read before `days`, so a month sliding out keeps its tasks (5.3).
+    @ObservationIgnored private var previousDays: [CalendarDay] = []
+
+    /// The days `days` covers, once read: the month grid shows these, so a
+    /// new month slides in with its tasks already there (5.3).
+    var loadedRange: ClosedRange<Int64>? {
+        guard let first = days.first?.date.toEpochDays(), let last = days.last?.date.toEpochDays() else { return nil }
+        return first...last
+    }
 
     private let repository: DateViewRepository
     private let dateViews: DateViewsModel
@@ -88,6 +97,10 @@ final class CalendarModel {
 
     /// The day's tasks, if it's on screen.
     func day(_ epochDay: Int64) -> CalendarDay? {
+        Self.day(epochDay, in: days) ?? Self.day(epochDay, in: previousDays)
+    }
+
+    private static func day(_ epochDay: Int64, in days: [CalendarDay]) -> CalendarDay? {
         guard let first = days.first?.date.toEpochDays() else { return nil }
         let index = Int(epochDay - first)
         return days.indices.contains(index) ? days[index] : nil
@@ -148,6 +161,7 @@ final class CalendarModel {
 
     private func receive(_ days: [CalendarDay]) {
         let index = selectedIndex
+        previousDays = self.days
         self.days = days
         keepSelection(near: index)
     }
