@@ -477,13 +477,15 @@ Items 16–26 in [dogfood.md](dogfood.md), after a few days on both apps.
 
 **D44. Undo after adding (Android).** Quick-add in the app no longer shows a snackbar after it saves: the new row is there to see, and deleting it puts it back. When the task lands somewhere the screen behind the sheet doesn't show (from Home, another list's `+name`, or the fallback list for an unknown `+name`), a short message without Undo says where it went. The quick-add window (widget, tile, share) keeps its toast, since it closes at once. Every other snackbar keeps its Undo: complete and cancel, reschedule, move, delete (task, sub-task, list, status, context), merge contexts and remove a field (your call). This is within the spec, which asks for the snackbar after complete, delete and move.
 
-**D45. Editing a turned-back token.** Backspace on a chip still turns it into plain title text, as one key. What happens to that text next changes:
+**D45. Editing a turned-back token (revised 16 Dec 2026, your call).** Backspace on a chip still turns it into plain title text, as one key. What happens to that text next changes. The rule: no parsing after a deletion, parsing again after typing.
 - Deleting from it (Backspace, Delete, a cut) keeps the rest plain: its range shrinks with the text, and each further Backspace deletes one character. The range goes once it's empty.
-- Once you've deleted from it, typing in it or at its end lets the parser read the word again. So "+Personal", Backspace, then deleting back to `+` and typing `Work` gives a `+Work` chip, and one more Backspace turns that back too.
-- Typing at the end of a turned-back word you haven't deleted from keeps it plain, as now, so `+Per`, Backspace, `sonal stuff` stays text.
-- Replacing a selection that overlaps one drops it, as now.
+- Typing a character other than whitespace in it or at its end lets the parser read the word again, whether or not you deleted from it first. So `+Persomal`, Backspace, three more to `+Perso`, then `n` gives a `+Personal` chip (5 keys); "+Personal", Backspace, deleting back to `+` and typing `Work` gives a `+Work` chip, and one more Backspace turns that back too; and `+Per`, Backspace, `sonal` is a `+Personal` chip.
+- Whitespace typed at its end keeps it plain, so a word can stay in the title: `Email +Personal`, Backspace, ` about rent` stays text. (`\+Personal` still works too.) Punctuation isn't whitespace: `+work,` is the list "work," (D30).
+- Replacing a selection that overlaps one drops it, as before.
 
-The rules (now `LiteralRanges.shift` on the Mac and `shifted` on Android) move into `shared` (`com.backlog.parse`), with the "deleted from" mark, and both apps call them. The parser's contract (D30, `QuickAddContext.literalRanges`) doesn't change.
+*First version (15 Dec), replaced:* typing at the end of a turned-back word you hadn't deleted from kept it plain, so `+Per`, Backspace, `sonal` stayed text. That needed a "deleted from" mark on each range; the revised rule doesn't.
+
+The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are in `shared` as `com.backlog.parse.LiteralRanges.edited`, and both apps call them. A shared title (Android's share target, 4.6) is plain text word by word (`LiteralRanges.words`), so typing on one word lets only that word be read. The parser's contract (D30, `QuickAddContext.literalRanges`) doesn't change.
 
 **D46. Sorting a list (your calls, 15 Dec 2026).** This brings back the Sort button that D41 and D43 left out, and departs from the spec's manual-only order.
 - Sorts: Manual (the default, the list's `sort_key` order), Created, Modified, Status changed, Title and Due date. Each but Manual has a direction; the newest first is the default for the three dates, A–Z for Title, the soonest first for Due date.

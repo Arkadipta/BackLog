@@ -142,7 +142,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.12 | Mac redesign C: inspector | 5.10 | done |
 | 5.13 | Mac redesign D: filter | 5.11 | done |
 | 5.14 | Mac redesign E: quick-add panel | 5.10 | done |
-| 5.15 | Quick-add: Backspace through a turned-back token | 5.14 | todo |
+| 5.15 | Quick-add: Backspace through a turned-back token | 5.14 | done |
 | 5.16 | Android: Undo only where it helps, and swipe to delete a completed task | 4.3 | todo |
 | 5.17 | Mac motion fixes: menu-bar sub-tasks and the strike-through | 5.3 | todo |
 | 5.18 | Android: expand sub-tasks in task rows | 5.7, 5.4 | todo |
