@@ -106,7 +106,8 @@ interface TaskRowActions {
  * progress and contexts, and the status pill on the right. At least 56 dp
  * high (spec, Visual design).
  *
- * A tap opens it. Swipe right to complete, left to reschedule. A long press
+ * A tap opens it. Swipe right to complete, left to reschedule; a completed
+ * task swipes right to reopen and left to delete (D48). A long press
  * lifts it to reorder, or without moving opens its menu; on the checkbox it
  * picks a status, in a list that has more than TODO and DONE. TalkBack gets
  * the same as actions.
@@ -175,8 +176,9 @@ fun TaskRow(
                 colors.primary,
                 colors.onPrimary,
             ) { actions.toggle(summary) },
+            // A done task has no date to move: its left swipe deletes it, sub-tasks and all, with Undo (D48).
             left = if (task.isCompleted) {
-                null
+                SwipeAction(R.drawable.ic_delete, "Delete", colors.error, colors.onError) { actions.delete(task) }
             } else {
                 SwipeAction(R.drawable.ic_calendar_month, "Reschedule", colors.tertiary, colors.onTertiary) {
                     actions.askReschedule(task)

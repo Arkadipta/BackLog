@@ -91,6 +91,7 @@ import com.backlog.app.ui.lists.ListActionsHost
 import com.backlog.app.ui.lists.ListActionsViewModel
 import com.backlog.app.ui.quickadd.NewTaskButton
 import com.backlog.app.ui.quickadd.QuickAddButton
+import com.backlog.app.ui.quickadd.QuickAddScreen
 import com.backlog.app.ui.theme.BackLogShapes
 import com.backlog.app.ui.theme.Tone
 import com.backlog.app.ui.theme.tabular
@@ -139,7 +140,7 @@ fun HomeScreen(open: (Route) -> Unit) {
         override fun editList(list: TaskList) = listActions.startEditing(list)
         override fun deleteList(id: String) = listActions.requestDeletion(id)
     }
-    HomePage(state, sync, actions, button = { if (state != null) QuickAddButton(medium = true) })
+    HomePage(state, sync, actions, button = { if (state != null) QuickAddButton(QuickAddScreen.Home, medium = true) })
     ListActionsHost(listActions, onCreated = { open(ListRoute(it)) })
     if (namingContext) {
         NameDialog(

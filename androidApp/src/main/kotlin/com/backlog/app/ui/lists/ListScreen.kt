@@ -54,6 +54,7 @@ import com.backlog.app.ui.common.reorderable
 import com.backlog.app.ui.common.segmentedItems
 import com.backlog.app.ui.quickadd.QuickAddButton
 import com.backlog.app.ui.quickadd.QuickAddDefaults
+import com.backlog.app.ui.quickadd.QuickAddScreen
 import com.backlog.app.ui.quickadd.NewTaskButton
 import com.backlog.app.ui.tasks.DateFormats
 import com.backlog.app.ui.tasks.PreviewTasks
@@ -110,7 +111,7 @@ fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
                 ListMenu(list, listActions)
             }
         },
-        button = { if (list != null) QuickAddButton(QuickAddDefaults(listId = listId), medium = true) },
+        button = { if (list != null) QuickAddButton(QuickAddScreen.OfList(listId), QuickAddDefaults(listId = listId), medium = true) },
         filter = filter,
         unfiltered = contents,
         setFilter = model::setFilter,

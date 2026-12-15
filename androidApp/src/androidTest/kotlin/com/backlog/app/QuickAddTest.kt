@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -33,6 +34,7 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -77,6 +79,20 @@ class QuickAddTest : AppHarness() {
         field.performTextInput(text)
         shown("Add").performClick()
         sheetCloses()
+    }
+
+    /** Saving said where the task went, with no Undo (D44). */
+    private fun says(message: String, substring: Boolean = false) {
+        eventually { compose.onAllNodesWithText(message, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+        assertFalse("no Undo after adding", isShown("Undo"))
+    }
+
+    /** The new row is in front of us, so saving said nothing (D44). */
+    private fun saysNothing(title: String) {
+        task(title)
+        compose.waitForIdle()
+        assertTrue("no message", compose.onAllNodesWithText("Added", substring = true).fetchSemanticsNodes().isEmpty())
+        assertFalse(isShown("Undo"))
     }
 
     private fun backspace(times: Int = 1) = repeat(times) {
@@ -245,7 +261,8 @@ class QuickAddTest : AppHarness() {
         eventually { compose.onAllNodesWithContentDescription("Goes to Travel").fetchSemanticsNodes().isNotEmpty() }
         gone("Create list “Travel”")
         shown("Add").performClick()
-        shown("Added “Renew passport” to Travel").assertIsDisplayed()
+        // From Home, which shows no tasks.
+        says("Added “Renew passport” to Travel")
         assertEquals("Travel", task("Renew passport").list!!.name)
     }
 
@@ -288,6 +305,7 @@ class QuickAddTest : AppHarness() {
             assertEquals(work, listId)
             assertNull(dueDate)
         }
+        saysNothing("Email Sam")
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithContentDescription("Today, 0 tasks").performClick()
         shown("Nothing due today")
@@ -295,20 +313,47 @@ class QuickAddTest : AppHarness() {
         assertEquals(LocalDate(2026, 11, 25), task("Stretch").task.dueDate)
         // It's in front of us, and a typed date wins.
         shown("Stretch").assertIsDisplayed()
+        saysNothing("Stretch")
         add("Swim fri")
         assertEquals(LocalDate(2026, 11, 27), task("Swim").task.dueDate)
+        // Today doesn't show Friday's tasks, so it says when.
+        says("Added “Swim” to Inbox, due ", substring = true)
         compose.onNodeWithContentDescription("Back").performClick()
 
         // Contexts have their own page on Home (5.9).
         shown("Contexts").performClick()
         shown("errands").performClick()
         shown("No open tasks")
+        eventually { compose.onAllNodesWithText("Added “Swim”", substring = true).fetchSemanticsNodes().isEmpty() }
         add("Buy milk")
         assertEquals(listOf("errands"), task("Buy milk").contexts.map { it.name })
-        // One Undo takes back the task and its context.
-        shown("Added “Buy milk” to Inbox").assertIsDisplayed()
-        compose.onNodeWithText("Undo").performClick()
-        eventually { tasks().none { it.task.title == "Buy milk" } }
+        shown("Buy milk").assertIsDisplayed()
+        saysNothing("Buy milk")
+    }
+
+    @Test fun addingSaysWhereOnlyWhenTheScreenDoesNotShowTheTask() {
+        runBlocking { data.lists.create("Work") }
+        launch()
+        // Home shows no tasks.
+        add("Buy milk")
+        says("Added “Buy milk” to Inbox")
+        shown("Work").performClick()
+        eventually { !onHome() }
+        gone("Added “Buy milk” to Inbox")
+
+        // The list's own task needs no word: the row is there.
+        add("Email Sam")
+        shown("Email Sam").assertIsDisplayed()
+        saysNothing("Email Sam")
+        // Another list's.
+        add("Call Pat +inbox")
+        says("Added “Call Pat” to Inbox")
+        assertEquals("Inbox", task("Call Pat").list!!.name)
+        gone("Added “Call Pat” to Inbox")
+        // An unknown list's falls back to this one, but says so.
+        add("Renew passport +travel")
+        says("Added “Renew passport” to Work. No list starts with “travel”")
+        assertEquals("Work", task("Renew passport").list!!.name)
     }
 
     @Test fun nothingButTokensAsksForATitle() {
