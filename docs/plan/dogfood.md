@@ -1,6 +1,6 @@
 # Trial log
 
-Findings from using the apps day to day: items 1–15 from the week-long Mac trial (phase 2's gate), items 16–23 from both apps after the redesigns (15 Dec 2026). Each item gets a triage: **blocks** (fix before 3.5 as a 2.x task), **fix** (worth doing, doesn't block daily use), **later** (an idea, for phase 5's polish or after v1), **works as built** (already there, and the answer is below), or **feature** (a new request, scheduled as a task, with the priority you gave it).
+Findings from using the apps day to day: items 1–15 from the week-long Mac trial (phase 2's gate), items 16–26 from both apps after the redesigns (15 Dec 2026). Each item gets a triage: **blocks** (fix before 3.5 as a 2.x task), **fix** (worth doing, doesn't block daily use), **later** (an idea, for phase 5's polish or after v1), **works as built** (already there, and the answer is below), or **feature** (a new request, scheduled as a task, with the priority you gave it).
 
 | # | Reported | Finding | Triage | Goes to |
 | --- | --- | --- | --- | --- |
@@ -27,8 +27,11 @@ Findings from using the apps day to day: items 1–15 from the week-long Mac tri
 | 21 | 15 Dec 2026 | Sort a list by created, modified, status changed, title or due date | Feature (high) | 1.13, 5.20, 5.21 |
 | 22 | 15 Dec 2026 | Android, dark mode: Planned's icon is white on lavender | Fix | 5.4 (its phone check) |
 | 23 | 15 Dec 2026 | Mac menu bar: expanding sub-tasks jitters, the scroller flickering | Fix | 5.17 |
+| 24 | 15 Dec 2026 | Mac: a completed task's strike-through is brighter than its greyed text | Fix (low) | 5.17 |
+| 25 | 15 Dec 2026 | Android: swipe left on a completed task to delete it | Feature (low) | 5.16 |
+| 26 | 15 Dec 2026 | A list setting that deletes completed tasks after a day, week, month or year | Feature (low) | 1.14, 5.22 |
 
-None of these blocks daily use. Items 6–15 came in on 11 Dec 2026, and 16–23 on 15 Dec 2026 (decisions D44–D47). Their source notes are in the wiki (`Projects/BackLog`), and decisions D30–D35 settle the design questions they raised.
+None of these blocks daily use. Items 6–15 came in on 11 Dec 2026, and 16–26 on 15 Dec 2026 (decisions D44–D49). Their source notes are in the wiki (`Projects/BackLog`), and decisions D30–D35 settle the design questions they raised.
 
 ## 1. Creating a list from quick-add
 
@@ -182,3 +185,28 @@ None of these blocks daily use. Items 6–15 came in on 11 Dec 2026, and 16–23
 **Finding.** Likely cause, to confirm with a recording. `MenuBarModel.toggleExpanded` runs inside `withAnimation(Motion.rowChange)` (5.3), and `MenuBarView.list` sets the `ScrollView`'s height from the rows (`listHeight`). The new rows arrive at full height at once, while the frame's height animates, so during the animation the content is taller than the frame and the scroller shows; the `MenuBarExtra` window also resizes with the content on every frame.
 
 **Decision (15 Dec 2026).** Fix, task 5.17.
+
+## 24. The strike-through on the Mac
+
+**Report.** A completed task's strike-through looks slightly jarring, perhaps because the text is low contrast and the line bright white.
+
+**Finding.** Confirmed in the code. 5.3 replaced the system's `strikethrough` with a drawn line so it can sweep (`StruckThrough` and `StrikeLine` in `macApp/BackLog/Components/Motion.swift`). The text is greyed with `.foregroundStyle(Color.primary.opacity(0.5))`, but the line is an overlay added after that, filled with `.foreground`, so it gets the full primary colour: white in dark mode over 50% text. The system's strike-through, still used in the inspector, search and the calendar, takes the text's colour.
+
+**Decision (15 Dec 2026).** Fix (low), in 5.17 with the menu bar's other 5.3 follow-up: draw the line in the text's greyed colour. It's used by the task rows and the menu bar.
+
+## 25. Swiping a completed task on Android
+
+**Report.** A completed task has no right-to-left swipe (left to right reopens it). Swiping right to left could delete it.
+
+**Finding.** `TaskRow` passes `left = null` for a completed task (`androidApp/…/ui/tasks/TaskRow.kt`); an open task's left swipe is Reschedule, which means nothing for a done task.
+
+**Decision (15 Dec 2026).** Feature (low), as D48, in 5.16 with the other snackbar change: the deletion's Undo snackbar is what makes a one-swipe delete safe.
+
+## 26. Deleting completed tasks after a while
+
+**Report.** A list setting that deletes its completed tasks after a period: daily, weekly, monthly or yearly. Daily means a completed task is deleted a day (24 hours) after it was completed. It would stop completed recurring tasks piling up. A long shot; skip it if it's hard.
+
+**Finding.** Not hard. It needs a synced setting on the list (a new column) and a sweep that tombstones the old completed tasks. Every device can run the sweep and still agree, if the deletion time is worked out from the completion rather than the clock, as the context repair does (D31): both devices then write the same `deleted_at`.
+
+**Decision (15 Dec 2026).** Feature (low), as D49: the data and the sweep in `shared` (1.14), the setting in both apps (5.22).
+

@@ -897,3 +897,21 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
 
 **Notes:**
 
+---
+
+### 1.14 Deleting completed tasks after a while: data and sweep
+**Depends on:** 1.12 · **Source:** [dogfood.md](dogfood.md) item 26 · **Decisions:** D49, D14, D34
+
+**Build**
+- The next `.sqm` adds `list.clear_completed`; a `FieldRegistry` entry, the list model's field, and a repository write with its inverse.
+- `sweepCompleted(now)`: tombstones each completed top-level task (and its sub-tasks) whose list's period has passed since `completed_at`, with `deleted_at = completed_at + period` (D49). A count query for the apps' confirmation.
+- Export and import carry the field (D34).
+- Decide whether a reopened-and-swept task needs a D14 repair, and record it in D49.
+
+**Done when** shared tests are green on all targets, with tests for:
+- each period's boundary (just before and just after), closed statuses, completed sub-tasks of an open task left alone, and a recurring task's next instance left alone;
+- two `SyncDevice`s that both sweep the same task converging on the same `deleted_at`;
+- the setting syncing, and an export round trip.
+
+**Notes:**
+
