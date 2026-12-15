@@ -233,6 +233,37 @@ struct MotionTests {
         #expect(abs(system - drawn) <= 0.5, "system \(system) pt, drawn \(drawn) pt")
     }
 
+    /// The line is in the text's grey, as the system's strikethrough is,
+    /// not the full foreground (5.17).
+    @Test(arguments: [ColorScheme.light, .dark])
+    func theStrikeLineIsTheTextsGrey(scheme: ColorScheme) throws {
+        let background: Color = scheme == .light ? .white : .black
+        let paper = scheme == .light ? 1.0 : 0.0
+        func render(_ view: some View) throws -> Pixels {
+            let renderer = ImageRenderer(content: view.padding(2).background(background).environment(\.colorScheme, scheme))
+            renderer.scale = 4
+            return Pixels(try #require(renderer.cgImage))
+        }
+        // Between the two letters only the line has ink: its colour is the
+        // pixel down the middle that's furthest from the paper.
+        func line(_ pixels: Pixels) -> Double {
+            (0..<pixels.height).map { pixels.luminance(x: pixels.width / 2, y: $0) }.max { abs($0 - paper) < abs($1 - paper) } ?? paper
+        }
+        // The text's own grey: the inkiest pixel of the first letter's stem.
+        func stem(_ pixels: Pixels) -> Double {
+            let column = (0..<pixels.width / 4).flatMap { x in (0..<pixels.height).map { pixels.luminance(x: x, y: $0) } }
+            return column.max { abs($0 - paper) < abs($1 - paper) } ?? paper
+        }
+        let text = "l          l"
+        let grey = Color.primary.opacity(0.5)
+        let drawn = try render(Text(text).struckThrough(true))
+        let system = try render(Text(text).strikethrough().foregroundStyle(grey))
+        let plain = try render(Text(text).foregroundStyle(grey))
+        #expect(abs(line(drawn) - line(system)) < 0.03, "drawn \(line(drawn)), system \(line(system))")
+        #expect(abs(line(drawn) - stem(plain)) < 0.03, "line \(line(drawn)), text \(stem(plain))")
+        #expect(abs(line(drawn) - paper) > 0.2, "the line is there")
+    }
+
     /// A contact sheet of every drawn moment, frame by frame, in light and
     /// dark: the checkbox closing and reopening, Cancelled's cross, the
     /// Reduce Motion crossfade, the strike's sweep and the all clear. With

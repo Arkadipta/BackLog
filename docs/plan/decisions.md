@@ -428,6 +428,7 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
   - With Reduce Motion a table's rows never slide: sub-tasks and the Completed group open and close at once, and a closed row fades out, moves at once and fades in. A drag still draws its card, but the gap doesn't open.
   - The month slides with the weekday names still above it.
   - No haptics.
+  - *(5.17)* The menu bar's window changes height in one step, never animated: at once when its list grows, and once the rows have moved out when it shrinks. Its sub-tasks unfold from their task's row and fold back up.
 
 **D43. Mac redesign (14 Dec 2026).** Your handoff in [docs/design/mac-redesign/](../design/mac-redesign/HANDOFF.md) restyles the Mac's main window, inspector, a new filter popover and the quick-add panel in Liquid Glass, as a Mac sibling of the Android redesign (D41). Tasks 5.10–5.14 build it, before 5.3 animates it. Where the handoff and this entry disagree, this entry wins.
 - **Platform (your call, 14 Dec 2026).** The deployment target goes from macOS 14 to 26, so the screens use the SDK's Liquid Glass APIs (`.glassEffect`, `GlassEffectContainer`, `.buttonStyle(.glass)` and `.glassProminent`) with no `#available` fallbacks. The app no longer runs on a Mac older than 26.

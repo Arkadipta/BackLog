@@ -154,6 +154,49 @@ struct MenuBarViewsTests {
         try await eventually { menuBar.sections?.first?.tasks.first?.progress?.done == 1 }
 
         menuBar.toggleExpanded(trip.taskId)
-        #expect(!menuBar.isExpanded(trip.taskId) && menuBar.checklists.isEmpty)
+        // The rows fold away, then go (5.17); the list's height leaves them out at once.
+        #expect(!menuBar.isExpanded(trip.taskId) && menuBar.collapsing == [trip.taskId])
+        #expect(menuBar.openSubtasks(trip.taskId).isEmpty && menuBar.checklists[trip.taskId] != nil)
+        try await eventually { menuBar.checklists.isEmpty && menuBar.collapsing.isEmpty }
+    }
+
+    /// Expanding again while the rows fold keeps them; with Reduce Motion
+    /// they go at once (5.17).
+    @Test func rowsFoldingAwayCanBeExpandedAgain() async throws {
+        let trip = try await add("Trip +work\n- Flights\n- Hotel")
+        try show(.list(work))
+        try await eventually { titles == ["Trip"] }
+        menuBar.toggleExpanded(trip.taskId)
+        try await eventually { menuBar.openSubtasks(trip.taskId).count == 2 }
+
+        menuBar.toggleExpanded(trip.taskId)
+        menuBar.toggleExpanded(trip.taskId)
+        #expect(menuBar.isExpanded(trip.taskId) && menuBar.collapsing.isEmpty)
+        // The first collapse's time comes and goes.
+        try await Task.sleep(for: Motion.placementSettle + .milliseconds(300))
+        #expect(menuBar.openSubtasks(trip.taskId).count == 2)
+
+        Motion.forcedReduced = true
+        defer { Motion.forcedReduced = false }
+        menuBar.toggleExpanded(trip.taskId)
+        #expect(menuBar.checklists.isEmpty && menuBar.collapsing.isEmpty)
+    }
+
+    /// The window changes height in one step, never animated: at once to
+    /// make room, and only after the rows have moved out to shrink, unless
+    /// it's another view or Reduce Motion is on (5.17).
+    @Test func theListGrowsAtOnceAndShrinksOnceTheRowsHaveMoved() {
+        typealias Height = MenuBarListHeight
+        #expect(Height.change(from: nil, to: 120, sameView: false, reduced: false) == .now)
+        #expect(Height.change(from: 120, to: 420, sameView: true, reduced: false) == .now)
+        #expect(Height.change(from: 420, to: 120, sameView: true, reduced: false) == .afterRowsSettle)
+        #expect(Height.change(from: 420, to: 420, sameView: true, reduced: false) == .none)
+        // Another view replaces the rows rather than moving them.
+        #expect(Height.change(from: 420, to: 120, sameView: false, reduced: false) == .now)
+        // Reduce Motion: rows change at once, and so does the window.
+        #expect(Height.change(from: 420, to: 120, sameView: true, reduced: true) == .now)
+        // The spring has come to rest by then (within half a point over 300).
+        let settle = Motion.placementSettle / .seconds(1)
+        #expect(300 * (1 + 20 * settle) * exp(-20 * settle) < 0.5)
     }
 }
