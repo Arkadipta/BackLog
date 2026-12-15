@@ -473,7 +473,7 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 
 ## Second trial (15 Dec 2026)
 
-Items 16–23 in [dogfood.md](dogfood.md), after a few days on both apps.
+Items 16–26 in [dogfood.md](dogfood.md), after a few days on both apps.
 
 **D44. Undo after adding (Android).** Quick-add in the app no longer shows a snackbar after it saves: the new row is there to see, and deleting it puts it back. When the task lands somewhere the screen behind the sheet doesn't show (from Home, another list's `+name`, or the fallback list for an unknown `+name`), a short message without Undo says where it went. The quick-add window (widget, tile, share) keeps its toast, since it closes at once. Every other snackbar keeps its Undo: complete and cancel, reschedule, move, delete (task, sub-task, list, status, context), merge contexts and remove a field (your call). This is within the spec, which asks for the snackbar after complete, delete and move.
 
@@ -502,6 +502,17 @@ The rules (now `LiteralRanges.shift` on the Mac and `shifted` on Android) move i
 **D47. What rows show: sub-tasks on Android, notes and fields on both.**
 - *Android sub-tasks.* A row whose task has sub-tasks can be expanded, wherever rows show the `2/5` chip: lists, Today, Planned, context views, search. The progress chip is the control, with a chevron that turns, since the checkbox has the row's left edge and the handoff has no chevron. Sub-task rows go under the task, indented to its title, with a checkbox and the title; ticking one works as in the task's details, and tapping one opens the parent's details. They can't be swiped or dragged in the list. Which tasks are open is kept per screen while the app runs, as on the Mac.
 - *Notes and fields.* A row whose task has notes shows a notes mark (an icon chip, no text): Material Symbols `notes` on Android, SF Symbol `note.text` on the Mac. A task with `key:value` fields shows a chip with a tag icon and the number of fields. On the Mac the chip's help tag lists them, on Android TalkBack reads them. They go after the contexts, before the due date on the Mac (D43's order) and last on Android. Notes that are only white space don't count.
+
+**D48. Swipe to delete a completed task (Android).** On a completed task, a right-to-left swipe deletes it, with its sub-tasks, and the Undo snackbar (D44 keeps it). The action uses the error colours and the delete icon; an open task's left swipe stays Reschedule. It's on every screen whose rows swipe. A completed sub-task in the task's details doesn't swipe.
+
+**D49. Deleting completed tasks after a while (schema delta).**
+- A new synced field on `list`: `clear_completed` (`day`, `week`, `month`, `year`, or NULL for never, the default), in `5.sqm` or `6.sqm`, whichever is next when 1.14 runs (1.13 may take `5.sqm`). It joins the export with the rest of `list` (D34).
+- A day is 24 hours, a week 7 days, a month 30 days and a year 365 days, counted from `completed_at`. Closed statuses count, since they set `completed_at` (D33).
+- The sweep tombstones a completed top-level task, and its sub-tasks, once that time has passed. Completed sub-tasks of an open task stay: they're its checklist. Next instances of a recurring task are unaffected, because they're open.
+- Every device sweeps: when it opens the database, after each sync, at midnight with the date ticker (D10), and in Android's background sync. The `deleted_at` it writes is `completed_at` plus the period, not the time of the sweep, so two devices that sweep the same task write the same value.
+- A task reopened on one device while another sweeps it can end up deleted and open after a merge. That's acceptable: it was old and done on the device that swept it. 1.14 says whether a repair is needed.
+- No Undo snackbar, since the sweep runs on its own. Turning the setting on asks first, with the number of completed tasks it would delete now.
+- The setting is in each app's list menu (the Mac's sidebar context menu for a list, Android's More menu in a list's top bar), as "Delete completed tasks: Never, After a day, After a week, After a month, After a year".
 
 ## Later phases
 

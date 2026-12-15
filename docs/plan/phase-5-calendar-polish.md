@@ -6,7 +6,7 @@ Tasks 5.5–5.9 (added 13 Dec 2026) build your Android redesign ([handoff](../de
 
 Tasks 5.10–5.14 (added 14 Dec 2026) build your Mac redesign ([handoff](../design/mac-redesign/HANDOFF.md), D43) the same way, before 5.3 animates it. Order: 5.10, 5.11, 5.12, 5.13, 5.14, then 5.3. They come after the Android tasks in this file.
 
-Tasks 5.15–5.21 (added 15 Dec 2026) come from using both apps ([dogfood.md](dogfood.md) items 16–23, D44–D47). Fixes first: 5.15, 5.16, 5.17; then sorting, 1.13, 5.20, 5.21; then 5.18 and 5.19. Item 22 is part of 5.4's phone check.
+Tasks 5.15–5.22 (added 15 Dec 2026) come from using both apps ([dogfood.md](dogfood.md) items 16–26, D44–D49). Fixes first: 5.15, 5.16, 5.17; then sorting, 1.13, 5.20, 5.21; then 5.18 and 5.19; last, 1.14 and 5.22. Item 22 is part of 5.4's phone check.
 
 ---
 
@@ -793,30 +793,34 @@ The Mac redesign tasks (5.10–5.14) share these rules:
 
 ---
 
-### 5.16 Android: Undo only where it helps
-**Depends on:** 4.3 · **Source:** [dogfood.md](dogfood.md) item 17 · **Decisions:** D44, D15
+### 5.16 Android: Undo only where it helps, and swipe to delete a completed task
+**Depends on:** 4.3 · **Source:** [dogfood.md](dogfood.md) items 17 and 25 · **Decisions:** D44, D48, D15
 
 **Build**
 - Quick-add in the app saves without a snackbar. When the new task lands where the screen behind the sheet doesn't show it, a message without Undo says where (D44).
 - The quick-add window's toast stays as it is.
+- A completed task's right-to-left swipe deletes it, with the Undo snackbar (D48).
 
 **Done when**
 - Connected tests: adding in a list shows no snackbar; adding from Home, or with `+other` from a list, shows the message with no Undo; deleting a task still offers Undo.
+- A connected test swipes a completed task left, sees it and its sub-tasks gone, taps Undo and sees them back; an open task's left swipe still asks to reschedule.
 - Existing tests pass.
 
 **Notes:**
 
 ---
 
-### 5.17 Mac menu bar: smooth sub-task expansion
-**Depends on:** 5.3 · **Source:** [dogfood.md](dogfood.md) item 23 · **Decisions:** D42
+### 5.17 Mac motion fixes: menu-bar sub-tasks and the strike-through
+**Depends on:** 5.3 · **Source:** [dogfood.md](dogfood.md) items 23 and 24 · **Decisions:** D42
 
 **Build**
 - Record the jitter first (5.3's Notes say how to stream a window), with a short list and with one at the 420 pt cap, and confirm the cause in item 23's finding.
 - Make expanding and collapsing smooth. Likely: change the window's height at once, not animated, and animate only the rows inside it (on collapse, the rows go first, then the window shrinks); hide the scroller unless the list is at its cap.
 - Reduce Motion stays instant.
+- The strike-through (`StrikeLine` in `Components/Motion.swift`) in the text's greyed colour, not the full foreground (item 24), on task rows and the menu bar. Its sweep is unchanged.
 
 **Done when**
+- Screenshots, light and dark, of a completed row before and after: the line is the same grey as its text, as the inspector's system strike-through is.
 - A recording, before and after, of expanding and collapsing a task with 3 and with 10 sub-tasks, in a short list and at the cap: the scroller doesn't flicker and the rows don't jump.
 - Existing tests pass.
 
@@ -883,6 +887,22 @@ The Mac redesign tasks (5.10–5.14) share these rules:
 **Done when**
 - Connected tests: each sort orders a seeded list, the sort survives leaving the list, and drag is off under a sort.
 - Screenshots in light and dark.
+
+**Notes:**
+
+---
+
+### 5.22 The list setting to delete completed tasks
+**Depends on:** 1.14 · **Source:** [dogfood.md](dogfood.md) item 26 · **Decisions:** D49
+
+**Build**
+- "Delete completed tasks" in the Mac's sidebar context menu for a list and in Android's list More menu: Never, After a day, After a week, After a month, After a year. A checkmark on the current one.
+- Turning it on, or shortening it, asks first when it would delete tasks now, with the count (D49).
+- The sweep runs where D49 says: at launch, after a sync, at midnight, and in Android's `SyncWorker` (`AppContainer.syncInBackground()`), followed by a reminder re-plan and a widget refresh there, as CLAUDE.md asks of background work.
+
+**Done when**
+- A Mac test and an Android connected test set the setting on a list with old and new completed tasks, move the clock (`clockOffset` on Android), and see only the old ones go.
+- The setting syncs: set on the Mac, seen on the phone (or between two `synctest device`s, against `wrangler dev`).
 
 **Notes:**
 
