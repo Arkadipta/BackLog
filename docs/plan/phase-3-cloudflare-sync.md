@@ -366,3 +366,4 @@ Gate (spec): every scripted scenario converges, and a 7-day soak stays under 5% 
   | 12 Dec | 851 | 15 | 0.02% / 0.02% | Ordinary use on the Mac; 453 read and 15 write queries |
   | 13 Dec | 3,517 | 335 | 0.07% / 0.34% | Read at 01:04, just after the phone was paired (4.5): its bootstrap and first full push. From here the phone is a daily device too, and both apps pull every 30 s while in front (D38). 1,018 read and 182 write queries |
   | 14 Dec | 1,334 | 168 | 0.03% / 0.17% | Read at 12:05, the first full day with the Mac and the phone both in daily use; 975 read and 114 write queries |
+  | 15 Dec | 2,793 | 552 | 0.06% / 0.55% | Read at 20:07, with the Mac and the phone in daily use; 1,602 read and 351 write queries. Writes are the highest since setup day, still about a ninth of the gate |
