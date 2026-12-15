@@ -154,7 +154,7 @@ final class MenuBarModel {
     /// The window is opening: on Today, with everything collapsed.
     func willShow() {
         show(.today)
-        for id in expansions.keys { collapse(id) }
+        for id in Set(expansions.keys).union(collapsing) { collapse(id, animated: false) }
     }
 
     /// The next view in the sidebar's order, or the one before, wrapping at either end.
@@ -191,15 +191,32 @@ final class MenuBarModel {
 
     // MARK: - Sub-tasks
 
+    /// Tasks whose sub-tasks are folding away (5.17). Their rows stay, drawn
+    /// folding, until the spring has settled; they no longer count towards
+    /// the list's height, so the window shrinks as they finish.
+    private(set) var collapsing: Set<String> = []
+    /// Each collapse's turn, so one undone by expanding again doesn't take
+    /// the rows away when its time is up.
+    @ObservationIgnored private var collapseTurns: [String: Int] = [:]
+
     func isExpanded(_ id: String) -> Bool { expansions[id] != nil }
 
+    /// The sub-tasks the list shows open: an expanded task's, once read.
+    func openSubtasks(_ id: String) -> [TaskItem] {
+        collapsing.contains(id) ? [] : checklists[id]?.items ?? []
+    }
+
     func toggleExpanded(_ id: String) {
-        withAnimation(Motion.rowChange) {
-            if isExpanded(id) { collapse(id) } else { expand(id) }
+        if isExpanded(id) {
+            collapse(id, animated: true)
+        } else {
+            withAnimation(Motion.rowChange) { expand(id) }
         }
     }
 
     private func expand(_ id: String) {
+        collapsing.remove(id)
+        collapseTurns[id, default: 0] += 1
         expansions[id] = observe(tasks.checklist(parentId: id), for: self) { model, checklist in
             if model.checklists[id] == nil {
                 withAnimation(Motion.rowChange) { model.checklists[id] = checklist }
@@ -209,8 +226,28 @@ final class MenuBarModel {
         }
     }
 
-    private func collapse(_ id: String) {
-        expansions.removeValue(forKey: id)?.cancel()
-        checklists[id] = nil
+    /// Animated, the rows fold away and go once the spring has settled;
+    /// otherwise, and with Reduce Motion, they go at once.
+    private func collapse(_ id: String, animated: Bool) {
+        collapseTurns[id, default: 0] += 1
+        guard animated, checklists[id] != nil, let animation = Motion.rowChange else {
+            withAnimation(animated ? Motion.rowChange : nil) {
+                expansions.removeValue(forKey: id)?.cancel()
+                collapsing.remove(id)
+                checklists[id] = nil
+            }
+            return
+        }
+        let turn = collapseTurns[id]
+        withAnimation(animation) {
+            expansions.removeValue(forKey: id)?.cancel()
+            _ = collapsing.insert(id)
+        }
+        Task { [weak self] in
+            try? await Task.sleep(for: Motion.placementSettle)
+            guard let self, collapseTurns[id] == turn else { return }
+            collapsing.remove(id)
+            checklists[id] = nil
+        }
     }
 }

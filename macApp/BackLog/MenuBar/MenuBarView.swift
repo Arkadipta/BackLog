@@ -41,6 +41,12 @@ private struct MenuBarContent: View {
     /// The last view's height, kept while the next one is read, so the window
     /// doesn't shrink and grow again on every step.
     @State private var lastListHeight: CGFloat = 0
+    /// The list's height, set apart from the rows' own changes so that it
+    /// never animates (5.17); the view it was set for; and a smaller height
+    /// waiting for the rows to finish moving.
+    @State private var listHeight: CGFloat?
+    @State private var listHeightView: SidebarItem?
+    @State private var shrinking: Task<Void, Never>?
     @Environment(\.openSettings) private var openSettings
 
     static let width: CGFloat = 360
@@ -158,9 +164,8 @@ private struct MenuBarContent: View {
                             open(summary.task)
                         }
                         .frame(height: Self.rowHeight)
-                        ForEach(menuBar.checklists[summary.task.id]?.items ?? [], id: \.id) { item in
-                            MenuBarSubtaskRow(item: item, models: models) { open(item) }
-                                .frame(height: Self.subtaskHeight)
+                        if let items = menuBar.checklists[summary.task.id]?.items, !items.isEmpty {
+                            subtasks(items, of: summary.task.id)
                         }
                     }
                 }
@@ -168,19 +173,74 @@ private struct MenuBarContent: View {
             .padding(.bottom, 6)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: listHeight(sections))
+        // A scroller only where the list can scroll, so it doesn't flash
+        // while sub-tasks open in a short list (5.17).
+        .scrollIndicators(rowsHeight(sections) > Self.maxListHeight ? .visible : .never)
+        // The window changes height in one step, and only the rows inside it
+        // move (5.17): a window resized on every frame of the spring
+        // stutters, and the rows outgrow the list while it does, so the
+        // scroller flashes.
+        .frame(height: listHeight ?? min(rowsHeight(sections), Self.maxListHeight))
+        .onChange(of: min(rowsHeight(sections), Self.maxListHeight), initial: true) { _, height in
+            setListHeight(height)
+        }
         // Each view starts at its top.
         .id(menuBar.shown)
     }
 
-    /// Tall enough for every row, up to a limit; then it scrolls.
-    private func listHeight(_ sections: [MenuBarModel.Section]) -> CGFloat {
+    /// Grows the list at once, so rows have room to move into; shrinks it
+    /// once they've moved out (`MenuBarListHeight`). The window animates a
+    /// size change made in an animated transaction, so the height is set in
+    /// one of its own.
+    private func setListHeight(_ height: CGFloat) {
+        shrinking?.cancel()
+        shrinking = nil
+        let view = models.menuBar.shown
+        let change = MenuBarListHeight.change(
+            // As `Motion.rowChange` reads it, so the rows and the window agree.
+            from: listHeight, to: height, sameView: listHeightView == view, reduced: Motion.isReduced
+        )
+        listHeightView = view
+        func apply() {
+            var instant = Transaction(animation: nil)
+            instant.disablesAnimations = true
+            withTransaction(instant) { listHeight = height }
+        }
+        switch change {
+        case .none: break
+        case .now: apply()
+        case .afterRowsSettle:
+            shrinking = Task {
+                try? await Task.sleep(for: Motion.placementSettle)
+                if !Task.isCancelled { apply() }
+            }
+        }
+    }
+
+    /// An expanded task's sub-tasks, opening and closing on the height
+    /// spring (D42): their block unfolds from the task's row and pushes the
+    /// rows under it down, rather than fading in under them, and folds back
+    /// up while `MenuBarModel.collapsing` keeps it.
+    private func subtasks(_ items: [TaskItem], of id: String) -> some View {
+        let height = CGFloat(items.count) * Self.subtaskHeight
+        return VStack(spacing: 0) {
+            ForEach(items, id: \.id) { item in
+                MenuBarSubtaskRow(item: item, models: models) { open(item) }
+                    .frame(height: Self.subtaskHeight)
+            }
+        }
+        .modifier(Unfolding(fraction: models.menuBar.collapsing.contains(id) ? 0 : 1, height: height))
+        .transition(.modifier(active: Unfolding(fraction: 0, height: height), identity: Unfolding(fraction: 1, height: height)))
+    }
+
+    /// Every row's height: the list's height until it reaches the limit,
+    /// then it scrolls.
+    private func rowsHeight(_ sections: [MenuBarModel.Section]) -> CGFloat {
         let tasks = sections.flatMap(\.tasks)
-        let subtasks = tasks.reduce(0) { $0 + (models.menuBar.checklists[$1.task.id]?.items.count ?? 0) }
+        let subtasks = tasks.reduce(0) { $0 + models.menuBar.openSubtasks($1.task.id).count }
         let headers = sections.count { $0.title != nil }
-        let height = CGFloat(tasks.count) * Self.rowHeight + CGFloat(subtasks) * Self.subtaskHeight
+        return CGFloat(tasks.count) * Self.rowHeight + CGFloat(subtasks) * Self.subtaskHeight
             + CGFloat(headers) * Self.headerHeight + 6
-        return min(height, Self.maxListHeight)
     }
 
     private var footer: some View {
@@ -377,6 +437,40 @@ private struct MenuBarSubtaskRow: View {
         }
         .padding(.leading, MenuBarRowBackground.disclosureWidth + 26)
         .modifier(MenuBarRowBackground())
+    }
+}
+
+/// When the menu bar's list takes a new height (5.17). Rows move on the
+/// placement spring, so a list that grows does it at once, giving them room,
+/// and one that shrinks waits until they've moved out (a task's sub-tasks
+/// folded away, a closed task gone), or the rows under them would be cut
+/// off. Stepping to another view, and Reduce Motion, change it at once.
+enum MenuBarListHeight: Equatable {
+    case none, now, afterRowsSettle
+
+    static func change(from old: CGFloat?, to new: CGFloat, sameView: Bool, reduced: Bool) -> Self {
+        guard let old, sameView, !reduced else { return old == new ? .none : .now }
+        if new == old { return .none }
+        return new > old ? .now : .afterRowsSettle
+    }
+}
+
+/// Rows shown `fraction` of their `height` from the top, the rest cut off.
+/// Fully open it sets no height, so the transition's resting state doesn't
+/// hold the rows open while they fold.
+private struct Unfolding: ViewModifier, Animatable {
+    var fraction: Double
+    let height: CGFloat
+
+    nonisolated var animatableData: Double {
+        get { fraction }
+        set { fraction = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .frame(height: fraction < 1 ? height * max(0, fraction) : nil, alignment: .top)
+            .clipped()
     }
 }
 

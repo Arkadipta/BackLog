@@ -36,6 +36,10 @@ enum Motion {
     /// A row moving to its new place, or sub-tasks opening: Android's
     /// no-bounce spring at medium-low stiffness (400).
     static var placement: Animation { .interpolatingSpring(mass: 1, stiffness: 400, damping: 40) }
+    /// How long `placement` takes to come within half a point over 300 pt:
+    /// it's critically damped at 20 rad/s, so (1 + 20t)e^(-20t) < 0.002 by
+    /// then. What waits for rows to finish moving waits this long.
+    static let placementSettle: Duration = .milliseconds(450)
 
     /// Something small popping in: a quick-add chip, the checkbox's bump.
     /// Android's 0.55 damping ratio at medium stiffness (1500).
@@ -114,8 +118,10 @@ private struct StruckThrough: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .foregroundStyle(Color.primary.opacity(struck ? 0.5 : 1))
             .modifier(StrikeLine(progress: struck ? 1 : 0, reduced: reduced, size: size))
+            // Outside the line, so the line is in the text's grey, as the
+            // system's strikethrough is (5.17).
+            .foregroundStyle(Color.primary.opacity(struck ? 0.5 : 1))
             .animation(animation, value: struck)
     }
 
@@ -129,7 +135,8 @@ private struct StruckThrough: ViewModifier {
 
 /// The line, drawn `progress` of the way across, where the system's
 /// strikethrough sits: centred half an x-height above the baseline
-/// (measured against `strikethrough` on SF Pro).
+/// (measured against `strikethrough` on SF Pro). It's in the foreground
+/// style around it, which `StruckThrough` greys with the text.
 private struct StrikeLine: ViewModifier, Animatable {
     var progress: Double
     let reduced: Bool
@@ -241,8 +248,8 @@ struct StrikePreview: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .foregroundStyle(Color.primary.opacity(1 - 0.5 * progress))
             .modifier(StrikeLine(progress: progress, reduced: false, size: NSFont.systemFontSize))
+            .foregroundStyle(Color.primary.opacity(1 - 0.5 * progress))
     }
 }
 #endif
