@@ -258,18 +258,44 @@ class TaskScreensTest : AppHarness() {
         shown("29 open · 1 done")
     }
 
-    @Test fun aCompletedTaskSwipesBackToOpen() {
+    @Test fun aCompletedTaskSwipesLeftToDeleteWithItsSubtasksAndRightToOpen() {
         val id = add("Call bank")
-        runBlocking { data.tasks.complete(id) }
+        val pay = add("Pay rent")
+        val subtasks = runBlocking {
+            val open = data.tasks.createSubtask(id, "Find the number").id
+            val done = data.tasks.createSubtask(id, "Ask about fees").id
+            data.tasks.complete(done)
+            data.tasks.complete(id)
+            listOf(open, done)
+        }
+        val before = values()
         launchInbox()
         shown("Completed").performClick()
         shown("Call bank")
         compose.waitForIdle()
+
+        // Left deletes it, sub-tasks and all, and Undo brings them back (D48).
         swipe("Call bank", -200)
+        shown("Deleted “Call bank”").assertIsDisplayed()
+        eventually { completed().isEmpty() }
+        assertTrue((subtasks + id).all { task(it) == null })
+        gone("Call bank")
+        compose.onNodeWithText("Undo").performClick()
+        eventually { values() == before }
+        assertTrue((subtasks + id).all { task(it) != null })
         compose.waitForIdle()
-        assertFalse("nothing to reschedule", isShown("Tomorrow"))
+        shown("Call bank").assertIsDisplayed()
+
+        // Right reopens it.
         swipe("Call bank", 200)
-        eventually { open() == listOf("Call bank") }
+        eventually { open().toSet() == setOf("Pay rent", "Call bank") }
+
+        // An open task's left swipe still reschedules.
+        compose.waitForIdle()
+        swipe("Pay rent", -200)
+        shown("Tomorrow").performClick()
+        eventually { task(pay)!!.dueDate == today.plus(1, DateTimeUnit.DAY) }
+        assertTrue("both still there", task(id) != null && task(pay) != null)
     }
 
     @Test fun picksAStatusFromTheMenuAndTheChip() {

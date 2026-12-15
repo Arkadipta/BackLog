@@ -32,18 +32,19 @@ class Messages {
 class Writes(private val scope: CoroutineScope, private val show: (Message) -> Unit) {
     /**
      * Runs [block], which returns the write's inverse. With [done], a snackbar
-     * then says so and offers Undo, unless nothing changed. The result is
-     * false if the write failed; [onFailure] gets the message instead of a
-     * snackbar, for a sheet that would cover one.
+     * then says so and offers Undo, unless nothing changed; without [undo] it
+     * only says so (D44). The result is false if the write failed; [onFailure]
+     * gets the message instead of a snackbar, for a sheet that would cover one.
      */
     fun launch(
         done: String? = null,
+        undo: Boolean = true,
         onFailure: ((String) -> Unit)? = null,
         block: suspend () -> UndoSet,
     ): Deferred<Boolean> = scope.async {
         try {
             val inverse = block()
-            if (done != null && !inverse.isEmpty) show(Message(done, inverse))
+            if (done != null && !inverse.isEmpty) show(Message(done, inverse.takeIf { undo }))
             true
         } catch (e: CancellationException) {
             throw e

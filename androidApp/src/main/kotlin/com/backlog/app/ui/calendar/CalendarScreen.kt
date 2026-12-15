@@ -97,6 +97,7 @@ import com.backlog.app.ui.common.motionSpeed
 import com.backlog.app.ui.common.segmentedItems
 import com.backlog.app.ui.quickadd.QuickAddButton
 import com.backlog.app.ui.quickadd.QuickAddDefaults
+import com.backlog.app.ui.quickadd.QuickAddScreen
 import com.backlog.app.ui.tasks.DateFormats
 import com.backlog.app.ui.tasks.MetaChip
 import com.backlog.app.ui.tasks.RowContext
@@ -147,7 +148,7 @@ fun CalendarScreen(open: (Route) -> Unit, onBack: () -> Unit) {
                     CalendarMenu(current.showsCompleted, model::setShowsCompleted)
                 }
             },
-            button = { state?.let { QuickAddButton(QuickAddDefaults(dueDate = it.selected)) } },
+            button = { state?.let { QuickAddButton(QuickAddScreen.Calendar(it.selected), QuickAddDefaults(dueDate = it.selected)) } },
         ) { padding ->
             state?.let { CalendarContent(it, model, actions, drag, formats, open, padding) }
         }

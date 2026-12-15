@@ -20,6 +20,7 @@ import com.backlog.app.ui.common.graphViewModel
 import com.backlog.app.ui.common.segmentedItems
 import com.backlog.app.ui.quickadd.QuickAddButton
 import com.backlog.app.ui.quickadd.QuickAddDefaults
+import com.backlog.app.ui.quickadd.QuickAddScreen
 import com.backlog.app.ui.tasks.RowContext
 import com.backlog.app.ui.tasks.TaskActionsViewModel
 import com.backlog.app.ui.tasks.TaskPrompts
@@ -72,7 +73,7 @@ fun ContextScreen(contextId: String, open: (Route) -> Unit, onBack: () -> Unit) 
     }
     TaskScreen(
         header, onBack,
-        button = { if (contents != null) QuickAddButton(QuickAddDefaults(contextId = contextId), medium = true) },
+        button = { if (contents != null) QuickAddButton(QuickAddScreen.OfContext, QuickAddDefaults(contextId = contextId), medium = true) },
     ) {
         val context = state?.context
         if (contents == null || context == null) return@TaskScreen

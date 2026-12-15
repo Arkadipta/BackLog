@@ -22,6 +22,7 @@ import com.backlog.app.ui.common.graphViewModel
 import com.backlog.app.ui.common.segmentedItems
 import com.backlog.app.ui.quickadd.QuickAddButton
 import com.backlog.app.ui.quickadd.QuickAddDefaults
+import com.backlog.app.ui.quickadd.QuickAddScreen
 import com.backlog.app.ui.tasks.RowContext
 import com.backlog.app.ui.tasks.TaskActionsViewModel
 import com.backlog.app.ui.tasks.TaskPrompts
@@ -84,7 +85,7 @@ fun DateScreen(planned: Boolean, open: (Route) -> Unit, onBack: () -> Unit) {
             }
         }
     }
-    TaskScreen(header, onBack, button = { QuickAddButton(QuickAddDefaults(dueToday = true), medium = true) }) {
+    TaskScreen(header, onBack, button = { QuickAddButton(if (planned) QuickAddScreen.Planned else QuickAddScreen.Today, QuickAddDefaults(dueToday = true), medium = true) }) {
         val context = state?.context ?: return@TaskScreen
         if (sections.isEmpty() && allClear) {
             item("all-clear") {

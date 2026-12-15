@@ -37,6 +37,50 @@ data class QuickAddDefaults(
 )
 
 /**
+ * The screen behind the add sheet, and which new tasks it shows. A typed
+ * `+name` or date can send a task where the screen doesn't show it; saving
+ * then says where it went (D44).
+ */
+sealed interface QuickAddScreen {
+    /** Whether a task saved to [listId], due on [dueDate], shows here when it's [today]. */
+    fun shows(listId: String, dueDate: LocalDate?, today: LocalDate): Boolean
+
+    /** The due day decides what this screen shows, so the message says it. */
+    val showsByDate: Boolean get() = false
+
+    /** Home shows tiles and lists, not tasks. */
+    data object Home : QuickAddScreen {
+        override fun shows(listId: String, dueDate: LocalDate?, today: LocalDate) = false
+    }
+
+    data class OfList(val id: String) : QuickAddScreen {
+        override fun shows(listId: String, dueDate: LocalDate?, today: LocalDate) = listId == id
+    }
+
+    /** A context's screen gives every task it adds its context. */
+    data object OfContext : QuickAddScreen {
+        override fun shows(listId: String, dueDate: LocalDate?, today: LocalDate) = true
+    }
+
+    /** Overdue and today (D10). */
+    data object Today : QuickAddScreen {
+        override val showsByDate get() = true
+        override fun shows(listId: String, dueDate: LocalDate?, today: LocalDate) = dueDate != null && dueDate <= today
+    }
+
+    data object Planned : QuickAddScreen {
+        override fun shows(listId: String, dueDate: LocalDate?, today: LocalDate) = dueDate != null
+    }
+
+    /** The month grid around [selected]. */
+    data class Calendar(val selected: LocalDate) : QuickAddScreen {
+        override val showsByDate get() = true
+        override fun shows(listId: String, dueDate: LocalDate?, today: LocalDate) =
+            dueDate != null && dueDate.year == selected.year && dueDate.month == selected.month
+    }
+}
+
+/**
  * The quick-add field's text and what it means (spec, Quick-add syntax),
  * wherever the field is: the sheet now, the widget's window in 4.6. The shared
  * parser reads the text on every change, and its tokens become chips.
@@ -56,6 +100,15 @@ class QuickAddModel(
 ) {
     /** What the text doesn't say. A screen whose defaults change, such as the calendar's selected day, updates it. */
     var defaults by mutableStateOf(defaults)
+
+    /**
+     * The screen behind the sheet. Null is the quick-add window (4.6), which
+     * closes as it saves, so it always says where the task went.
+     */
+    var screen: QuickAddScreen? = null
+
+    /** How a message says a due day: "Fri 27 Nov". */
+    var dayLabel: (LocalDate) -> String = LocalDate::toString
 
     var value by mutableStateOf(TextFieldValue())
         private set
@@ -256,8 +309,10 @@ class QuickAddModel(
     // Saving ---------------------------------------------------------------------
 
     /**
-     * Saves the task and clears the field; a snackbar says where it went.
-     * False when nothing was saved, and [problem] then says why.
+     * Saves the task and clears the field. The new row is there to see, so
+     * there's no Undo (D44): only when the [screen] behind doesn't show it, or
+     * a `+name` matched no list, does a message say where it went. False when
+     * nothing was saved, and [problem] then says why.
      */
     suspend fun save(): Boolean {
         if (isSaving) return false
@@ -275,15 +330,14 @@ class QuickAddModel(
                 return false
             }
             val list = destination(result, lists)
-            val dueDate = defaults.dueDate ?: if (defaults.dueToday) graph.data.dates.currentDate.first() else null
-            // An unknown `+name` files the task in the fallback list. Saying so
-            // is the flag the spec asks of the widget, where no chip is left to see.
-            val unknown = (result.list as? ListMatch.Unknown)?.let { ". No list starts with ${quoted(it.name)}" }.orEmpty()
+            val today = graph.data.dates.currentDate.first()
+            val fallbackDue = defaults.dueDate ?: if (defaults.dueToday) today else null
             val saved = writes.launch(
-                done = "Added ${quoted(title)}" + (if (list == null) "" else " to ${list.name}") + unknown,
+                done = message(title, result, list, result.dueDate ?: fallbackDue, today),
+                undo = false,
                 onFailure = { problem = it },
             ) {
-                val created = graph.data.tasks.createFromQuickAdd(result, list?.id, dueDate)
+                val created = graph.data.tasks.createFromQuickAdd(result, list?.id, fallbackDue)
                 // The context may have gone since its screen showed; then the task has only what was typed.
                 val attached = defaults.contextId?.let { id ->
                     try {
@@ -300,6 +354,19 @@ class QuickAddModel(
         } finally {
             isSaving = false
         }
+    }
+
+    /** What saving says, or null when the screen behind shows the new task as it was typed (D44). */
+    private fun message(title: String, result: ParseResult, list: TaskList?, dueDate: LocalDate?, today: LocalDate): String? {
+        // An unknown `+name` files the task in the fallback list. Saying so is
+        // the flag the spec asks of the widget, where no chip is left to see.
+        val unknown = (result.list as? ListMatch.Unknown)?.name
+        val screen = screen
+        val shown = screen != null && list != null && screen.shows(list.id, dueDate, today)
+        if (shown && unknown == null) return null
+        val due = if (screen?.showsByDate == true && !shown && dueDate != null) ", due ${dayLabel(dueDate)}" else ""
+        return "Added ${quoted(title)}" + (if (list == null) "" else " to ${list.name}") + due +
+            (if (unknown == null) "" else ". No list starts with ${quoted(unknown)}")
     }
 
     /**
