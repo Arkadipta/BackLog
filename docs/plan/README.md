@@ -137,7 +137,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.11 | Mac redesign B: main window | 5.10 | done |
 | 5.12 | Mac redesign C: inspector | 5.10 | done |
 | 5.13 | Mac redesign D: filter | 5.11 | done |
-| 5.14 | Mac redesign E: quick-add panel | 5.10 | todo |
+| 5.14 | Mac redesign E: quick-add panel | 5.10 | done |
 
 ### Phase 6: hardening and Syncthing ([phase-6-hardening-syncthing.md](phase-6-hardening-syncthing.md))
 

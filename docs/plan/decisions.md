@@ -457,6 +457,11 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
   - The quick chips are capsules, not the handoff's segmented picker, which can't hold 10+ statuses. They and the capsules sit right of the title when they fit, else under it, where the chips scroll sideways.
   - Every group that's on gets a capsule, Status included ("Status: 3 chosen" past two).
   - A task opened from search or quick-add that the filter hides stays selected in the inspector, and a notice says the filter hides its row. The filter isn't cleared.
+- *Refined in 5.14:*
+  - The handoff's `due:` isn't quick-add syntax (`due:fri` is a field named due, D32), and parsing doesn't change, so the panel's footer teaches `fri` for a date, and the add row's hint says `@context +list fri !high`.
+  - Tokens are coloured text with no fill, in every quick-add field. Dates take the accent and priority orange, as their chips do.
+  - The "Status:" chip shows in the panel and the menu bar, not the add rows, and names the list's TODO, which every new task starts as.
+  - The footer has all nine hints; they take two lines at 680 pt, the keys right-aligned under the syntax.
 
 ## Later phases
 
