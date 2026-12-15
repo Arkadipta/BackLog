@@ -1,6 +1,6 @@
-# Phase 2 trial log
+# Trial log
 
-Findings from the week-long Mac trial (phase 2's gate). Each item gets a triage: **blocks** (fix before 3.5 as a 2.x task), **fix** (worth doing, doesn't block daily use), **later** (an idea, for phase 5's polish or after v1), **works as built** (already there, and the answer is below), or **feature** (a new request, scheduled as a task, with the priority you gave it).
+Findings from using the apps day to day: items 1–15 from the week-long Mac trial (phase 2's gate), items 16–23 from both apps after the redesigns (15 Dec 2026). Each item gets a triage: **blocks** (fix before 3.5 as a 2.x task), **fix** (worth doing, doesn't block daily use), **later** (an idea, for phase 5's polish or after v1), **works as built** (already there, and the answer is below), or **feature** (a new request, scheduled as a task, with the priority you gave it).
 
 | # | Reported | Finding | Triage | Goes to |
 | --- | --- | --- | --- | --- |
@@ -19,8 +19,16 @@ Findings from the week-long Mac trial (phase 2's gate). Each item gets a triage:
 | 13 | 11 Dec 2026 | Rotate the quick-add hint | Feature (low) | 2.9 |
 | 14 | 11 Dec 2026 | The view's icon in the title bar | Feature (low) | 2.11 |
 | 15 | 11 Dec 2026 | Menu bar: switch views, expand sub-tasks | Feature (medium) | 2.12 |
+| 16 | 15 Dec 2026 | Quick-add: Backspace through a turned-back token takes two presses per character (Mac and Android) | Fix | 5.15 |
+| 17 | 15 Dec 2026 | Android: an Undo snackbar after adding a task in a list | Fix | 5.16 |
+| 18 | 15 Dec 2026 | A "Someday" due date | Feature (low) | Later: not scheduled |
+| 19 | 15 Dec 2026 | Android: expand a task to show its sub-tasks | Feature (high) | 5.18 |
+| 20 | 15 Dec 2026 | A hint on rows that have notes or `key:value` fields | Feature (high) | 5.19 |
+| 21 | 15 Dec 2026 | Sort a list by created, modified, status changed, title or due date | Feature (high) | 1.13, 5.20, 5.21 |
+| 22 | 15 Dec 2026 | Android, dark mode: Planned's icon is white on lavender | Fix | 5.4 (its phone check) |
+| 23 | 15 Dec 2026 | Mac menu bar: expanding sub-tasks jitters, the scroller flickering | Fix | 5.17 |
 
-None of these blocks daily use. Items 6–15 came in on 11 Dec 2026. Their source notes are in the wiki (`Projects/BackLog`), and decisions D30–D35 settle the design questions they raised.
+None of these blocks daily use. Items 6–15 came in on 11 Dec 2026, and 16–23 on 15 Dec 2026 (decisions D44–D47). Their source notes are in the wiki (`Projects/BackLog`), and decisions D30–D35 settle the design questions they raised.
 
 ## 1. Creating a list from quick-add
 
@@ -109,3 +117,68 @@ None of these blocks daily use. Items 6–15 came in on 11 Dec 2026. Their sourc
 - **13.** 12–15 hint examples in the new syntax, one picked each time the field opens (2.9).
 - **14.** Each view's icon left of its title (2.11).
 - **15.** The menu bar steps through the sidebar's views, starting on Today each time, and can expand sub-tasks (2.12). The Calendar joins once 5.1 builds it.
+
+## 16. Backspace through a turned-back token
+
+**Report.** In "Something +Personal", the first Backspace turns the list chip into text. The second deletes the `l`, and the chip comes back. The third turns it into text again, the fourth deletes the `a`. Changing the list to `+Work` takes twice the key presses. Seen on the Mac and on Android.
+
+**Finding.** Confirmed in the code, on both platforms. A chip turned back into text becomes a *literal range* that the parser skips. When the text changes, the ranges move with it (`LiteralRanges.shift` in `macApp/BackLog/QuickAdd/QuickAddModel.swift`, `shifted` in `androidApp/…/ui/quickadd/QuickAddText.kt`, the same rules). Their rule is "an edit that removes or replaces any of it drops it, and the parser reads that text afresh". So deleting the `l` drops the range, `+Persona` is read again as a prefix of Personal, and it's a chip again.
+
+**Decision (15 Dec 2026).** Fix, as D45: deleting from a turned-back word keeps the rest plain, so each Backspace deletes one character. Once you've deleted from it, typing in it or at its end lets the parser read it again, so deleting back to `+` and typing `Work` gives a `+Work` chip. The rules move into `shared`, so both apps keep using one set.
+
+## 17. The Undo snackbar after adding a task
+
+**Report.** Adding a task inside a list shows the Undo snackbar. Undo should be for changes that are hard to put back, such as deleting tasks or lists, and perhaps moving a task.
+
+**Finding.** Quick-add's save passes `done = "Added …"` to `Writes.launch` (`QuickAddModel.save`, `androidApp/…/ui/quickadd/QuickAddModel.kt`), so every add shows one. The spec asks for the snackbar after complete, delete and move only. The others that show one: complete and cancel, reschedule (swipe, picker, calendar drag), move, delete (task, sub-task, list, status, context), merge contexts and remove a field.
+
+**Decision (15 Dec 2026, your call).** Fix, as D44: the add's snackbar goes. Every other one stays, completing and rescheduling included, since completing a recurring task also creates the next instance and a reschedule loses the old date.
+
+## 18. A "Someday" due date
+
+**Report.** A due date of "Someday", for tasks that aren't planned but that you want to do some day, so they surface somewhere. Low priority; it can wait.
+
+**Decision (15 Dec 2026).** Later, not scheduled. Open questions for when it is:
+- What it is in the data: a status (statuses are already user-defined, and a "Someday" status in the Open category can be made today in Settings), a flag, or a special value of `due_date`. A `due_date` value would reach the calendar, the planner, recurrence and CalDAV (D29), so a status or a flag is cheaper.
+- Where it surfaces: a smart view next to Today and Planned, a group at the end of Planned, or a periodic nudge.
+- Its quick-add word (`someday`) and whether it syncs to CalDAV as anything.
+
+## 19. Expanding sub-tasks on Android
+
+**Report.** A way to expand a task in an Android list to show its sub-tasks.
+
+**Finding.** Android rows show the `2/5` progress chip only; sub-tasks are seen in the task's details. The Mac's rows have a chevron (5.11), and so does the Mac's menu bar (2.12). 5.4's Notes record that Android has no such control.
+
+**Decision (15 Dec 2026).** Feature (high), task 5.18, as D47.
+
+## 20. Hints for notes and fields
+
+**Report.** A row doesn't show whether its task has notes or `key:value` fields, so you have to open the task's details or the inspector to find out.
+
+**Finding.** Rows on both platforms show due, reminder, repeat, progress, list and contexts. The row's data already has the notes (`TaskItem.notesMd`) and fields (`TaskSummary.fields`), so this is UI only.
+
+**Decision (15 Dec 2026).** Feature (high), task 5.19, as D47.
+
+## 21. Sorting a list
+
+**Report.** Sort a list by creation date, modified date, status update date, title or due date.
+
+**Finding.** Lists use manual order only (spec); both redesigns left their handoff's Sort button out "to return later as its own task for both platforms" (D41, D43). There's no creation time column: the task's id is a UUIDv7, which holds one, except for a recurring task's next instance (UUIDv5, D21). `updated_at` is local, so it can differ between devices; the per-field HLCs (`field_clock`) are the same everywhere after a sync.
+
+**Decision (15 Dec 2026).** Feature (high), as D46: the rules and timestamps in `shared` (1.13), then the Mac (5.20) and Android (5.21). The sort is kept per list on each device, like the filter (your call).
+
+## 22. Planned's icon in dark mode
+
+**Report.** On Android's Planned page in dark mode, the icon is white on lavender, with very low contrast.
+
+**Finding.** Not reproduced. Planned's badges use the tertiary roles: on the Planned page the icon is `tertiary` on `tertiaryContainer`, on Home's tile `onTertiary` on `tertiary`, and the all clear uses `tertiary` too. In the app's own dark scheme those pairs contrast well. "Use wallpaper colours" is on by default, though, and then the roles come from the phone's dynamic palette, which One UI makes itself; the colours on your phone probably differ from the emulator's. A screenshot from the phone would show which badge it is.
+
+**Decision (15 Dec 2026).** Fix, in 5.4, which is still open for its dark-mode check on your phone. Check Planned's badges with wallpaper colours on and off, and choose a pair that keeps contrast in both.
+
+## 23. The menu bar's sub-task animation
+
+**Report.** In the menu bar, clicking a task's chevron to expand or collapse its sub-tasks animates very jerkily, possibly because the scroller appears and disappears in a loop until the list is fully open.
+
+**Finding.** Likely cause, to confirm with a recording. `MenuBarModel.toggleExpanded` runs inside `withAnimation(Motion.rowChange)` (5.3), and `MenuBarView.list` sets the `ScrollView`'s height from the rows (`listHeight`). The new rows arrive at full height at once, while the frame's height animates, so during the animation the content is taller than the frame and the scroller shows; the `MenuBarExtra` window also resizes with the content on every frame.
+
+**Decision (15 Dec 2026).** Fix, task 5.17.

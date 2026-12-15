@@ -8,6 +8,8 @@ The Mac trial added tasks on 11 Dec 2026: 1.10–1.12 and 2.8–2.12, with 2.7 w
 
 Your Android redesign added tasks 5.5–5.9 on 13 Dec 2026 ([handoff](../design/android-redesign/HANDOFF.md), D41). Order: 5.5, 5.6, 5.7, 5.8, 5.9, then 5.4, which animates what they build. Your Mac redesign added tasks 5.10–5.14 on 14 Dec 2026 ([handoff](../design/mac-redesign/HANDOFF.md), D43). Order: 5.10, 5.11, 5.12, 5.13, 5.14, then 5.3, which animates what they build, as 5.4 does on Android.
 
+Using both apps added tasks 1.13 and 5.15–5.21 on 15 Dec 2026 ([dogfood.md](dogfood.md) items 16–23, decisions D44–D47), and a dark-mode check to 5.4. Order: the fixes 5.15, 5.16 and 5.17; then sorting, 1.13, 5.20 and 5.21; then 5.18 and 5.19. Someday (item 18) waits.
+
 ## Running a session
 
 1. Start a fresh session with: `Read CLAUDE.md and docs/plan/README.md, then do task 1.3.`
@@ -26,7 +28,7 @@ Tasks whose dependencies are all done can run at the same time in separate workt
 - 3.1 any time after 1.1, for example during the week you trial the Mac app.
 - 7.1 any time after 1.6, 1.10 and 1.12.
 
-To run tasks one at a time instead, go down the tables in order; that order respects every dependency, except in phase 5, where 5.5–5.9 come before 5.4 and 5.10–5.14 before 5.3.
+To run tasks one at a time instead, go down the tables in order; that order respects every dependency, except in phase 5, where 5.5–5.9 come before 5.4 and 5.10–5.14 before 5.3, and 1.13 (sorting's shared part, added later) comes after 5.13.
 
 ## Environment (checked 20 Nov 2026)
 
@@ -71,6 +73,7 @@ Gate: the spike proves that the SQLDelight → `Flow` → SKIE → SwiftUI chain
 | 1.10 | Contexts and key:value fields: data and sync | 1.9b | done |
 | 1.11 | Quick-add parser C: `+list`, `@context`, `key:value` | 1.10 | done |
 | 1.12 | Task statuses: data and sync | 1.10 | done |
+| 1.13 | Sorting: rules and timestamps | 1.12, 5.13 | todo |
 
 Gate (spec): `commonTest` is green, including 100+ parser cases, recurrence cases across month ends and DST changes, and merge tests for every rule in the spec's Sync section. **Result (1.9, 1 Dec 2026): met.** 263 tests pass on each of jvm, macosArm64 and the Android host (270 after 1.9b). Counts: 295 parser cases; 35 recurrence tests (`RecurrenceTest` 16, `RepeatRuleTest` 5, `RecurringTaskTest` 14), covering month ends and DST; 41 merge tests (`ChangeEngineTest` 11, `MergeTest` 7, `NotesConflictTest` 9, `RepairsTest` 14). 1.9's Notes map each Sync rule to its test.
 
@@ -138,6 +141,13 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.12 | Mac redesign C: inspector | 5.10 | done |
 | 5.13 | Mac redesign D: filter | 5.11 | done |
 | 5.14 | Mac redesign E: quick-add panel | 5.10 | done |
+| 5.15 | Quick-add: Backspace through a turned-back token | 5.14 | todo |
+| 5.16 | Android: Undo only where it helps | 4.3 | todo |
+| 5.17 | Mac menu bar: smooth sub-task expansion | 5.3 | todo |
+| 5.18 | Android: expand sub-tasks in task rows | 5.7, 5.4 | todo |
+| 5.19 | Notes and fields on task rows | 5.7, 5.11 | todo |
+| 5.20 | Sorting on the Mac | 1.13, 5.13 | todo |
+| 5.21 | Sorting on Android | 1.13, 5.8 | todo |
 
 ### Phase 6: hardening and Syncthing ([phase-6-hardening-syncthing.md](phase-6-hardening-syncthing.md))
 

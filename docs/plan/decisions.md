@@ -471,6 +471,38 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
   - The footer has all nine hints; they take two lines at 680 pt, the keys right-aligned under the syntax.
 - *Refined in 5.3:* the strike-through is drawn (to sweep), at the system's place and weight. A dragged row lifts as a card with the handoff's soft shadow, by a subclass of the `List`'s table, since SwiftUI has no hook for the drag image.
 
+## Second trial (15 Dec 2026)
+
+Items 16–23 in [dogfood.md](dogfood.md), after a few days on both apps.
+
+**D44. Undo after adding (Android).** Quick-add in the app no longer shows a snackbar after it saves: the new row is there to see, and deleting it puts it back. When the task lands somewhere the screen behind the sheet doesn't show (from Home, another list's `+name`, or the fallback list for an unknown `+name`), a short message without Undo says where it went. The quick-add window (widget, tile, share) keeps its toast, since it closes at once. Every other snackbar keeps its Undo: complete and cancel, reschedule, move, delete (task, sub-task, list, status, context), merge contexts and remove a field (your call). This is within the spec, which asks for the snackbar after complete, delete and move.
+
+**D45. Editing a turned-back token.** Backspace on a chip still turns it into plain title text, as one key. What happens to that text next changes:
+- Deleting from it (Backspace, Delete, a cut) keeps the rest plain: its range shrinks with the text, and each further Backspace deletes one character. The range goes once it's empty.
+- Once you've deleted from it, typing in it or at its end lets the parser read the word again. So "+Personal", Backspace, then deleting back to `+` and typing `Work` gives a `+Work` chip, and one more Backspace turns that back too.
+- Typing at the end of a turned-back word you haven't deleted from keeps it plain, as now, so `+Per`, Backspace, `sonal stuff` stays text.
+- Replacing a selection that overlaps one drops it, as now.
+
+The rules (now `LiteralRanges.shift` on the Mac and `shifted` on Android) move into `shared` (`com.backlog.parse`), with the "deleted from" mark, and both apps call them. The parser's contract (D30, `QuickAddContext.literalRanges`) doesn't change.
+
+**D46. Sorting a list (your calls, 15 Dec 2026).** This brings back the Sort button that D41 and D43 left out, and departs from the spec's manual-only order.
+- Sorts: Manual (the default, the list's `sort_key` order), Created, Modified, Status changed, Title and Due date. Each but Manual has a direction; the newest first is the default for the three dates, A–Z for Title, the soonest first for Due date.
+- On list screens only, like the filter, which it follows: the filter picks the rows, then the sort orders them. Today, Planned, context views, search and the calendar keep D10's order. The Completed group is sorted the same way. Sub-tasks stay in manual order.
+- Kept per list on each device, next to the filter (`AppSettings.listFilters` on the Mac, the filter's settings on Android). Not synced.
+- Every device must sort the same rows the same way, so the times come from synced data, never `updated_at`, which is local:
+  - Created: the time in the task's UUIDv7 id. A next instance's id is a UUIDv5 (D21), so it uses the wall time of its `series_id` field's HLC, which is written once, when the instance is made. 1.13 checks that nothing writes it later (undo, import, repairs); if something does, it adds a synced `created_at` in `5.sqm` instead.
+  - Modified: the newest HLC among the task's own fields, its `key:value` fields and its context links. A sub-task's edits don't count.
+  - Status changed: the newer HLC of `status_id` and `completed_at`; a task whose status never changed uses Created.
+  - Title: by title ignoring case and accents, compared in shared Kotlin so both platforms agree.
+  - Due date: D10's order within a day (all-day before timed, then by time). Undated tasks go last in either direction.
+  - Ties go by (`sort_key`, `id`), as D8.
+- With any sort but Manual, rows can't be dragged to reorder, and a new task (the Mac's N, the add row) takes its place in manual order at the list's end and shows where the sort puts it. The Sort control says which sort is on, as the Filter button does.
+- The rules sit next to `TaskFilter` in `com.backlog.model` (`TaskSort`), with their tests, as D43 did for the filter.
+
+**D47. What rows show: sub-tasks on Android, notes and fields on both.**
+- *Android sub-tasks.* A row whose task has sub-tasks can be expanded, wherever rows show the `2/5` chip: lists, Today, Planned, context views, search. The progress chip is the control, with a chevron that turns, since the checkbox has the row's left edge and the handoff has no chevron. Sub-task rows go under the task, indented to its title, with a checkbox and the title; ticking one works as in the task's details, and tapping one opens the parent's details. They can't be swiped or dragged in the list. Which tasks are open is kept per screen while the app runs, as on the Mac.
+- *Notes and fields.* A row whose task has notes shows a notes mark (an icon chip, no text): Material Symbols `notes` on Android, SF Symbol `note.text` on the Mac. A task with `key:value` fields shows a chip with a tag icon and the number of fields. On the Mac the chip's help tag lists them, on Android TalkBack reads them. They go after the contexts, before the due date on the Mac (D43's order) and last on Android. Notes that are only white space don't count.
+
 ## Later phases
 
 **D27. Purging tombstones (task 6.1).** The data model says a tombstone is purged once it's more than 90 days old and every device has synced past it, but the roadmap never schedules this. Task 6.1 owns it:
