@@ -118,6 +118,12 @@ final class AppModel {
             } else if let name = environment.previewScreen?.replacing("inspector-", with: ""),
                       let kind = InspectorPreviewKind(rawValue: name), let ready {
                 Task { await PreviewModels.show(kind, in: ready) }
+            } else if let name = environment.previewScreen?.replacing("quickadd-", with: ""),
+                      let kind = QuickAddPreviewKind(rawValue: name), let ready {
+                Task {
+                    await PreviewModels.show(kind, in: ready)
+                    toggleQuickAdd()
+                }
             }
             #endif
         } catch {

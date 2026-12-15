@@ -52,13 +52,14 @@ struct QuickAddChip: Identifiable, Equatable {
         case .field(let token):
             return ("\(token.field.key): \(token.field.value)", "tag", .field)
         case .priorityLevel(let token):
+            // The marks as the icon and the name as the text, as a row's chip (5.10).
             switch token.priority {
-            case .low: return ("Low priority", "exclamationmark", .priority)
-            case .medium: return ("Medium priority", "exclamationmark.2", .priority)
-            default: return ("High priority", "exclamationmark.3", .priority)
+            case .low: return ("Low", "exclamationmark", .priority)
+            case .medium: return ("Medium", "exclamationmark.2", .priority)
+            default: return ("High", "exclamationmark.3", .priority)
             }
         case .dueDate(let token):
-            return (DueLabel(date: token.date, time: nil, today: today).text, "calendar", .date)
+            return (dateLabel(token.date, today: today), "calendar", .date)
         case .dueTime(let token):
             return (DueLabel.text(token.time), "clock", .date)
         case .notes:
@@ -75,6 +76,19 @@ struct QuickAddChip: Identifiable, Equatable {
             default: return ("A reminder before the due time needs a due date", "exclamationmark.triangle", .warning)
             }
         }
+    }
+
+    /// The date with its weekday (5.14): "Tomorrow · Mon 14 Dec" near
+    /// today, "Fri 18 Dec" further off, with the year when it isn't this one.
+    static func dateLabel(
+        _ date: Kotlinx_datetimeLocalDate, today: Kotlinx_datetimeLocalDate, locale: Locale = .autoupdatingCurrent
+    ) -> String {
+        var style = Date.FormatStyle(locale: locale, timeZone: .gmt).weekday(.abbreviated).day().month(.abbreviated)
+        if date.year != today.year { style = style.year() }
+        let day = date.utc.formatted(style)
+        let days = Int(date.toEpochDays() - today.toEpochDays())
+        guard (-1...1).contains(days) else { return day }
+        return ["Yesterday", "Today", "Tomorrow"][days + 1] + " · " + day
     }
 
     private static func reminderLabel(
