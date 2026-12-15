@@ -118,8 +118,27 @@ final class QuickAddModel {
         QuickAddParser.shared.parse(text: text, ctx: parserContext(literalRanges: literalRanges))
     }
 
+    /// What the editor shows, from one parse (5.14).
+    struct Display {
+        /// The tokens, as chips, in text order.
+        let chips: [QuickAddChip]
+        /// Where the task would go; the panel's glyph takes its colour.
+        let list: TaskList?
+        /// The status it would start in, for the "Status:" chip; nil for a
+        /// list that uses only TODO and DONE (D43).
+        let status: TaskStatus?
+    }
+
+    var display: Display {
+        let result = self.result
+        let list = destination(of: result)
+        return Display(chips: chips(for: result), list: list, status: startingStatus(in: list))
+    }
+
     /// The tokens the parser lifted out, as chips, in text order.
-    var chips: [QuickAddChip] {
+    var chips: [QuickAddChip] { chips(for: result) }
+
+    private func chips(for result: ParseResult) -> [QuickAddChip] {
         // The parser reads "today" from the system clock, so the chips do too.
         let chips = QuickAddChip.chips(for: result, lists: lists.lists, today: PickerDates.localDate(.now))
         // The word a suggestion would finish isn't a new context yet: its
@@ -157,6 +176,20 @@ final class QuickAddModel {
         let all = lists.lists
         if let id = defaults.listId, let list = all.first(where: { $0.id == id }) { return list }
         return settings.defaultList(in: all)
+    }
+
+    /// The list a save would file the task into, as the text stands. Nil
+    /// while a list just made from the offer hasn't reached `lists` yet.
+    func destination(of result: ParseResult) -> TaskList? {
+        guard let target = targetList(for: result) else { return nil }
+        return lists.lists.first { $0.id == target.id }
+    }
+
+    /// A new task's status: TODO, a list's first Open status. Nil when the
+    /// list uses only TODO and DONE, which shows no status UI (D43).
+    func startingStatus(in list: TaskList?) -> TaskStatus? {
+        guard let list, let statuses = lists.statuses, statuses.usesStatuses(list.id) else { return nil }
+        return statuses.set(ofList: list.id).first { $0.isBuiltIn && $0.category == .open }
     }
 
     // MARK: - Editing

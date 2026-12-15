@@ -15,8 +15,9 @@ final class QuickAddPanel: NSPanel {
         hidesOnDeactivate = false
         isOpaque = false
         backgroundColor = .clear
-        // The card draws its own shadow, inside the panel's margin.
-        hasShadow = false
+        // The window's shadow follows the glass card's rounded shape (5.14);
+        // `QuickAddPanelController` refreshes it as the card changes height.
+        hasShadow = true
         isReleasedWhenClosed = false
         animationBehavior = .none
         title = "Quick Add"
@@ -95,7 +96,7 @@ final class QuickAddPanelController: NSObject, NSWindowDelegate {
             // before it's on screen, left its first open drawn but invisible.
             let size = panel.frame.height > 0
                 ? panel.frame.size
-                : NSSize(width: QuickAddView.width + 2 * QuickAddView.margin, height: 168)
+                : NSSize(width: QuickAddView.width, height: 150)
             let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
             let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
             top = (visible.midY + size.height / 2).rounded()
@@ -105,6 +106,7 @@ final class QuickAddPanelController: NSObject, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)
         if let field = panel.initialFirstResponder { panel.makeFirstResponder(field) }
         if opening { animateOpen(panel) }
+        panel.invalidateShadow()
     }
 
     /// Scale 0.96 to 1 with a fade, 120 ms (spec, Animated moments); only the
@@ -205,5 +207,6 @@ final class QuickAddPanelController: NSObject, NSWindowDelegate {
         frame.origin.y = top - height
         frame.size.height = height
         panel.setFrame(frame, display: true)
+        panel.invalidateShadow()
     }
 }

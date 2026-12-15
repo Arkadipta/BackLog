@@ -54,21 +54,26 @@ struct QuickAddField: NSViewRepresentable {
         /// A task add field in a list (2.8): one line of text, no Shift+Return
         /// lines, and the window's own Cmd+W.
         let inRow: Bool
+        /// The chips' size under the field.
+        let chips: QuickAddChipStyle
 
-        @MainActor init(size: CGFloat, maxLines: CGFloat, inRow: Bool = false) {
-            font = .systemFont(ofSize: size)
+        @MainActor init(
+            size: CGFloat, weight: NSFont.Weight = .regular, maxLines: CGFloat, inRow: Bool = false, chips: QuickAddChipStyle
+        ) {
+            font = .systemFont(ofSize: size, weight: weight)
             lineHeight = NSLayoutManager().defaultLineHeight(for: font).rounded(.up)
             self.maxLines = maxLines
             self.inRow = inRow
+            self.chips = chips
         }
 
-        /// The quick-add panel's.
-        @MainActor static let panel = Metrics(size: 20, maxLines: 8)
+        /// The quick-add panel's: 22 pt medium, as the handoff draws it (5.14).
+        @MainActor static let panel = Metrics(size: 22, weight: .medium, maxLines: 8, chips: .panel)
         /// The menu bar window's.
-        @MainActor static let menuBar = Metrics(size: 15, maxLines: 5)
+        @MainActor static let menuBar = Metrics(size: 15, maxLines: 5, chips: .menuBar)
         /// The task add fields', at the rows' size. Long text wraps up to five
         /// lines, then scrolls, so the caret stays in view (dogfood.md item 5).
-        @MainActor static let row = Metrics(size: NSFont.systemFontSize, maxLines: 5, inRow: true)
+        @MainActor static let row = Metrics(size: NSFont.systemFontSize, maxLines: 5, inRow: true, chips: .row)
     }
 
     var metrics: Metrics = .panel
@@ -207,14 +212,13 @@ struct QuickAddField: NSViewRepresentable {
 
         func blurred() { field.onBlur() }
 
-        /// Colours each chip's text in the chip's colour.
+        /// Colours each chip's text in the chip's colour; the text alone, as
+        /// the handoff draws it (5.14), with no fill behind it.
         func paint() {
             guard let textView, let layoutManager = textView.layoutManager else { return }
             let length = (textView.string as NSString).length
             let all = NSRange(location: 0, length: length)
-            for key in [NSAttributedString.Key.foregroundColor, .backgroundColor] {
-                layoutManager.removeTemporaryAttribute(key, forCharacterRange: all)
-            }
+            layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: all)
             // During IME composition the ranges are about to change.
             guard !textView.hasMarkedText() else { return }
             for chip in field.chips {
@@ -223,12 +227,9 @@ struct QuickAddField: NSViewRepresentable {
                 // A warning has its colour, tint and chip, and no underline:
                 // TextKit 1 draws a dotted underline per glyph run, so its
                 // dots don't line up (dogfood.md item 2).
-                let color = NSColor(chip.tint.color)
-                let attributes: [NSAttributedString.Key: Any] = [
-                    .foregroundColor: color,
-                    .backgroundColor: color.withAlphaComponent(0.14),
-                ]
-                layoutManager.addTemporaryAttributes(attributes, forCharacterRange: NSRange(location: start, length: end - start))
+                layoutManager.addTemporaryAttributes(
+                    [.foregroundColor: NSColor(chip.tint.color)], forCharacterRange: NSRange(location: start, length: end - start)
+                )
             }
         }
 
@@ -368,8 +369,9 @@ extension QuickAddChip.Tint {
     var color: Color {
         switch self {
         case .list(let color): color.color
-        case .date: .blue
-        case .priority: .red
+        // The handoff's: dates in the accent, priority in orange (5.14).
+        case .date: .accentColor
+        case .priority: .orange
         // Not purple, which is the contexts' (D43).
         case .repeats: .cyan
         case .reminder: .pink

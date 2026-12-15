@@ -459,7 +459,8 @@ private struct AddButton: View {
                 AddField.icon.frame(width: AddField.iconWidth, height: 28)
                 Text(prompt)
                 if showsHint {
-                    Text("@context +list due:")
+                    // No `due:`: quick-add reads `due:fri` as a field named due (5.14).
+                    Text("@context +list fri !high")
                         .font(.system(size: 12).monospaced())
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
@@ -478,7 +479,7 @@ private struct AddButton: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
-        .help(showsHint ? "New task (⌘N). Type @context, +list or due: in the title." : "")
+        .help(showsHint ? "New task (⌘N). Type @context, +list, a date such as fri, or !high in the title." : "")
     }
 }
 

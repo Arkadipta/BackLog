@@ -1,34 +1,32 @@
 import AppKit
+import BackLogCore
 import SwiftUI
 
-/// The quick-add panel's content: the field, its chips, a status line and the
-/// keys (spec, Quick-add panel keys).
+/// The quick-add panel's content (5.14): the field, its chips, a status
+/// line and the keys, on a glass card with 26 pt corners.
 struct QuickAddView: View {
     let model: QuickAddModel
     let onKey: (QuickAddKey) -> Void
 
-    static let width: CGFloat = 640
-    /// Room around the card for its shadow.
-    static let margin: CGFloat = 28
+    static let width: CGFloat = 680
+    static let cornerRadius: CGFloat = 26
+    private static let inset: CGFloat = 20
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             QuickAddEditor(model: model, metrics: .panel, onKey: onKey)
+            // Edge to edge, as the handoff draws it.
             Divider()
+                .padding(.horizontal, -Self.inset)
+                .padding(.top, 2)
             KeyHints()
         }
-        .padding(16)
+        .padding(.top, 18)
+        .padding(.horizontal, Self.inset)
+        .padding(.bottom, 14)
         .frame(width: Self.width)
-        .background {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.background.opacity(0.35))
-                .background(VisualEffect().clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)))
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.separator)
-        }
-        .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
-        .padding(Self.margin)
+        // The panel draws the shadow, around the glass (`QuickAddPanel`).
+        .glassEffect(.regular, in: .rect(cornerRadius: Self.cornerRadius))
         .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -48,14 +46,19 @@ struct QuickAddEditor: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let chips = model.chips
+        let display = model.display
+        let chips = display.chips
+        // A row's field files into the list it's in, whose rows show their
+        // statuses; the panel and the menu bar say which status a task gets.
+        let status = metrics.inRow || model.text.isEmpty ? nil : display.status
         let size = metrics.font.pointSize
-        let iconWidth = metrics.inRow ? AddField.iconWidth + AddField.spacing : (size * 1.5).rounded()
-        VStack(alignment: .leading, spacing: metrics.inRow ? 6 : (size * 0.6).rounded()) {
+        let gap = (size * 0.64).rounded()
+        let iconWidth = metrics.inRow ? AddField.iconWidth + AddField.spacing : size + gap
+        VStack(alignment: .leading, spacing: metrics.inRow ? 6 : gap) {
             // The field has no baseline SwiftUI can see, so both align at the
             // top, the icon centred on the first line.
             HStack(alignment: .top, spacing: 0) {
-                icon
+                icon(list: display.list)
                     .frame(width: iconWidth, height: metrics.lineHeight, alignment: .leading)
                     .accessibilityHidden(true)
                 QuickAddField(
@@ -75,7 +78,7 @@ struct QuickAddEditor: View {
                 .overlay(alignment: .topLeading) {
                     if model.text.isEmpty {
                         Text(prompt ?? model.hint)
-                            .font(.system(size: metrics.font.pointSize))
+                            .font(Font(metrics.font as CTFont))
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
                             .allowsHitTesting(false)
@@ -83,15 +86,19 @@ struct QuickAddEditor: View {
                     }
                 }
             }
-            if !chips.isEmpty {
+            if !chips.isEmpty || status != nil {
                 FlowLayout(spacing: 6) {
                     ForEach(chips) { chip in
-                        ChipView(chip: chip, small: metrics.inRow)
-                            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                        ChipView(chip: chip, style: metrics.chips)
+                            .transition(chipTransition)
+                    }
+                    if let status {
+                        ChipView(label: "Status: " + status.name, style: metrics.chips)
+                            .transition(chipTransition)
                     }
                 }
                 .padding(.leading, iconWidth)
-                .animation(chipAnimation, value: chips.map(\.id))
+                .animation(chipAnimation, value: chips.map(\.id) + [status?.id ?? ""])
             }
             StatusLine(model: model, onKey: onKey)
                 .font(metrics.inRow ? .caption : .callout)
@@ -99,15 +106,18 @@ struct QuickAddEditor: View {
         }
     }
 
-    /// The panel's filled plus, or a row's plain one under the checkboxes.
-    @ViewBuilder private var icon: some View {
+    /// The panel's and the menu bar's Open glyph, in the colour of the list
+    /// the task would go to (5.14); a row's plain plus, under the checkboxes.
+    @ViewBuilder private func icon(list: TaskList?) -> some View {
         if metrics.inRow {
             AddField.icon.frame(width: AddField.iconWidth, alignment: .center)
         } else {
-            Image(systemName: "plus.circle.fill")
-                .font(.system(size: metrics.font.pointSize))
-                .foregroundStyle(.tint)
+            StatusGlyph(category: .open, size: metrics.font.pointSize, tint: list?.color.color ?? .accentColor)
         }
+    }
+
+    private var chipTransition: AnyTransition {
+        reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity)
     }
 
     /// Chips pop in on a spring as tokens are recognised; a fade with Reduce Motion.
@@ -116,20 +126,61 @@ struct QuickAddEditor: View {
     }
 }
 
+/// A chip's size: the panel's are the handoff's 24 pt with 12 pt text; a
+/// row's are a row's `MetaChip`s (5.10), and the menu bar's sit between.
+struct QuickAddChipStyle {
+    let height: CGFloat
+    let cornerRadius: CGFloat
+    let fontSize: CGFloat
+    let padding: CGFloat
+
+    static let panel = QuickAddChipStyle(height: 24, cornerRadius: 7, fontSize: 12, padding: 9)
+    static let menuBar = QuickAddChipStyle(height: 22, cornerRadius: 6, fontSize: 11.5, padding: 8)
+    static let row = QuickAddChipStyle(height: 20, cornerRadius: 6, fontSize: 11, padding: 7)
+}
+
+/// One chip: a token's value in its colour on a fill of that colour, as a
+/// row's chips are drawn, or a plain one (notes, the status).
 private struct ChipView: View {
-    let chip: QuickAddChip
-    /// In a list's add field, at the rows' due-chip size.
-    var small = false
+    let label: String
+    var symbol: String?
+    /// Nil is plain.
+    var tint: Color?
+    var strong = false
+    let style: QuickAddChipStyle
+    @Environment(\.colorScheme) private var scheme
+
+    init(label: String, symbol: String? = nil, tint: Color? = nil, strong: Bool = false, style: QuickAddChipStyle) {
+        self.label = label
+        self.symbol = symbol
+        self.tint = tint
+        self.strong = strong
+        self.style = style
+    }
+
+    init(chip: QuickAddChip, style: QuickAddChipStyle) {
+        self.init(
+            label: chip.label, symbol: chip.symbol, tint: chip.tint == .notes ? nil : chip.tint.color,
+            strong: chip.tint == .priority, style: style
+        )
+    }
 
     var body: some View {
-        Label(chip.label, systemImage: chip.symbol)
-            .font(small ? .caption : .callout)
-            .monospacedDigit()
-            .lineLimit(1)
-            .padding(.horizontal, small ? 7 : 8)
-            .padding(.vertical, small ? 2 : 3)
-            .foregroundStyle(chip.tint.color)
-            .background(chip.tint.color.opacity(0.14), in: .capsule)
+        HStack(spacing: (style.fontSize * 0.4).rounded()) {
+            if let symbol {
+                Image(systemName: symbol).font(.system(size: style.fontSize - 1, weight: .semibold))
+            }
+            Text(label)
+                .font(.system(size: style.fontSize, weight: strong ? .semibold : .regular).monospacedDigit())
+                .lineLimit(1)
+        }
+        .foregroundStyle(tint.map { AnyShapeStyle($0.chipText(scheme)) } ?? AnyShapeStyle(.secondary))
+        .padding(.horizontal, style.padding)
+        .frame(height: style.height)
+        .background(
+            tint.map { AnyShapeStyle($0.opacity(ListColor.fillOpacity)) } ?? AnyShapeStyle(.quaternary),
+            in: .rect(cornerRadius: style.cornerRadius)
+        )
     }
 }
 
@@ -177,38 +228,119 @@ private struct StatusLine: View {
     }
 }
 
+/// The footer (5.14): the syntax on the left, the keys on the right. When
+/// they don't fit one line, the keys go under the syntax.
 private struct KeyHints: View {
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                syntax
+                Spacer(minLength: 0)
+                keys
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                syntax
+                keys.frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(.secondary)
+    }
+
+    /// The handoff's `due:` is no quick-add word (`due:fri` is a field
+    /// named due), so the date's hint is a date.
+    private var syntax: some View {
+        HStack(spacing: 14) {
+            hint("@", "context")
+            hint("+", "list")
+            hint("fri", "date")
+            hint("!", "priority")
+        }
+    }
+
+    private var keys: some View {
         HStack(spacing: 14) {
             hint("↩", "Add")
             hint("⌘↩", "Add and Show")
             hint("⌥↩", "Add Another")
             hint("⇧↩", "New Line")
-            Spacer(minLength: 0)
-            hint("esc", "Close")
+            hint("esc", nil)
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
     }
 
-    private func hint(_ key: String, _ action: String) -> some View {
-        HStack(spacing: 4) {
-            Text(key).fontWeight(.semibold)
-            Text(action)
+    private func hint(_ key: String, _ action: String?) -> some View {
+        HStack(spacing: 5) {
+            Text(key)
+                .font(.system(size: 11))
+                .foregroundStyle(.primary.opacity(0.75))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(.quaternary, in: .rect(cornerRadius: 5))
+            if let action { Text(action) }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+#if DEBUG
+/// The panel's previews (5.14). `QuickAddViewTests` draws each, and a Debug
+/// build with a scratch profile opens the real panel on one with
+/// `BACKLOG_SHOW=quickadd-<kind>`, on `PreviewData`'s lists and contexts.
+enum QuickAddPreviewKind: String, CaseIterable {
+    /// No text: the rotating hint.
+    case empty
+    /// The handoff's: a list, a date, a priority, and the Inbox's status.
+    case handoff
+    /// A chip of every kind a save can show, with the Work list's status,
+    /// on three lines.
+    case everyChip
+    /// An unknown list: its warning chip and the Create offer.
+    case unknownList
+    /// A list that uses only TODO and DONE: no Status chip (D43).
+    case noStatuses
+
+    var text: String {
+        switch self {
+        case .empty: ""
+        case .handoff: "Exercise +Inbox tomorrow !!!"
+        case .everyChip:
+            "Call the bank +work tomorrow 5pm !high every mon ^30m @phone @garden ref:AC-12\n - bring ID\nAsk about the fees"
+        case .unknownList: "Renew passport +travel sat"
+        case .noStatuses: "Read a book +personal sat"
         }
     }
 }
 
-/// The panel's translucent background. It stays active when BackLog isn't,
-/// which is most of the time the panel is open.
-private struct VisualEffect: NSViewRepresentable {
-    func makeNSView(context: NSViewRepresentableContext<Self>) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .popover
-        view.blendingMode = .behindWindow
-        view.state = .active
-        return view
+extension PreviewModels {
+    /// Types the kind's text into the panel's model, once the lists and
+    /// their statuses have loaded, so its chips are the real ones.
+    static func show(_ kind: QuickAddPreviewKind, in models: ReadyModels) async {
+        for _ in 0..<300 where models.lists.lists.count < PreviewData.lists.count
+            || models.contexts.summaries.isEmpty || models.statuses.sets.isEmpty {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        models.quickAdd.update(text: kind.text)
     }
-
-    func updateNSView(_ view: NSVisualEffectView, context: NSViewRepresentableContext<Self>) {}
 }
+
+/// A preview's panel, light on the left and dark on the right.
+struct QuickAddPreview: View {
+    let kind: QuickAddPreviewKind
+
+    var body: some View {
+        WithPreviewModels { models in
+            PreviewAppearances {
+                QuickAddView(model: models.quickAdd) { _ in }.padding(24)
+            }
+            .task { await PreviewModels.show(kind, in: models) }
+        }
+    }
+}
+
+#Preview("Empty") { QuickAddPreview(kind: .empty) }
+#Preview("Handoff") { QuickAddPreview(kind: .handoff) }
+#Preview("Every chip") { QuickAddPreview(kind: .everyChip) }
+#Preview("Unknown list") { QuickAddPreview(kind: .unknownList) }
+#Preview("No statuses") { QuickAddPreview(kind: .noStatuses) }
+#endif

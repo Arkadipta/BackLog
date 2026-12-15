@@ -210,9 +210,9 @@ struct QuickAddTests {
     @Test func chipsShowWhatEachTokenMeans() throws {
         type("Call bank tomorrow 5pm !high +finance every mon ^30m")
         let labels = quickAdd.chips.map(\.label)
-        #expect(labels.contains("Tomorrow"))
+        #expect(labels.contains { $0.hasPrefix("Tomorrow · ") })
         #expect(labels.contains("Finance"))
-        #expect(labels.contains("High priority"))
+        #expect(labels.contains("High"))
         #expect(labels.contains { $0.hasPrefix("Remind 30") })
         #expect(quickAdd.chips.first { $0.label == "Finance" }?.tint == .list(.mint))
         // Text order, and each chip covers its words in the text.
