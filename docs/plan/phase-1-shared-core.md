@@ -878,3 +878,22 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
     - `BackLog_API_31` (SQLite 3.32.2): `4.sqm` ran on a version 4 database built from the migrations. It and the new queries gave output identical to the host's sqlite3 3.51.2, with `integrity_check` ok and the FTS check passing.
   - `xcodegen generate && xcodebuild -scheme BackLog test`: 153 tests passed.
   - `synctest/run.sh`: all 9 scenarios converged against a local `wrangler dev`.
+
+---
+
+### 1.13 Sorting: rules and timestamps
+**Depends on:** 1.12, 5.13 · **Source:** [dogfood.md](dogfood.md) item 21 · **Decisions:** D46, D8, D10, D11, D21
+
+**Build**
+- `TaskSort` in `com.backlog.model`, next to `TaskFilter`: Manual, Created, Modified, Status changed, Title and Due date, each with its direction and default (D46), and a function that orders a `ListContents`' open and completed rows after the filter.
+- The three times for each row, from synced data only (D46): Created from the UUIDv7 id or, for a next instance, its `series_id` field's HLC; Modified and Status changed from `field_clock`. Read them with the list's rows in one query, not one per task.
+- Check that `series_id` is written once per next instance (undo, import, repairs, `RecurringTaskTest`'s paths). If anything rewrites it, add a synced `created_at` in `5.sqm` with a backfill through `local_meta` and `LocalData.open` (as `StatusBackfill`), and record the change in D46.
+- Title order ignoring case and accents, in Kotlin, so the Mac and Android agree.
+
+**Done when** shared tests are green on all targets, with tests for:
+- each sort in both directions, ties by (`sort_key`, `id`), undated tasks last for Due date, and the Completed group;
+- a next instance's Created, and a task whose status never changed;
+- two `SyncDevice`s that edit a list and sync showing the same order under every sort, though their `updated_at`s differ.
+
+**Notes:**
+
