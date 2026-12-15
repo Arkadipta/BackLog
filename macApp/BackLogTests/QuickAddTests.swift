@@ -265,25 +265,124 @@ struct QuickAddTests {
         #expect(!quickAdd.revertChip(endingAt: end))
     }
 
-    @Test func literalRangesFollowEdits() {
-        func span(_ start: Int, _ end: Int) -> TextSpan { TextSpan(start: Int32(start), end: Int32(end)) }
-        let ranges = [span(4, 12)]
-        // Before it: moves. After it: stays. At its end: stays, not widened.
-        #expect(LiteralRanges.shift(ranges, replacing: span(0, 0), length: 3) == [span(7, 15)])
-        #expect(LiteralRanges.shift(ranges, replacing: span(0, 2), length: 0) == [span(2, 10)])
-        #expect(LiteralRanges.shift(ranges, replacing: span(12, 12), length: 1) == [span(4, 12)])
-        #expect(LiteralRanges.shift(ranges, replacing: span(4, 4), length: 2) == [span(6, 14)])
-        // Typing inside widens it; deleting any of it drops it.
-        #expect(LiteralRanges.shift(ranges, replacing: span(6, 6), length: 2) == [span(4, 14)])
-        #expect(LiteralRanges.shift(ranges, replacing: span(11, 12), length: 0) == [])
-        #expect(LiteralRanges.shift(ranges, replacing: span(2, 5), length: 1) == [])
-
-        let change = LiteralRanges.change(from: "Call bank", to: "Call the bank")
-        #expect(change.range == span(5, 5))
+    @Test func editsAreReadFromTheTexts() {
+        // How turned-back text follows them is shared (`LiteralRangesTest`).
+        let change = TextChange.between("Call bank", "Call the bank")
+        #expect(change.range == TextSpan(start: 5, end: 5))
         #expect(change.length == 4)
-        let paste = LiteralRanges.change(from: "abc", to: "aXYc")
-        #expect(paste.range == span(1, 2))
+        let paste = TextChange.between("abc", "aXYc")
+        #expect(paste.range == TextSpan(start: 1, end: 2))
         #expect(paste.length == 2)
+    }
+
+    /// The real field, in a window, wired to the model as `QuickAddView` wires
+    /// it, taking keys as events.
+    @MainActor private final class KeyedField {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
+        let textView = QuickAddTextView(usingTextLayoutManager: false)
+        let coordinator: QuickAddField.Coordinator
+        /// Keys pressed since the last reset.
+        var presses = 0
+
+        init(_ model: QuickAddModel) {
+            coordinator = QuickAddField(
+                metrics: .panel, text: "", chips: [], height: .constant(30),
+                onChange: { text, edit in model.update(text: text, edit: edit) }, onKey: { _ in },
+                onBackspace: { model.revertChip(endingAt: $0) }
+            ).makeCoordinator()
+            textView.delegate = coordinator
+            textView.coordinator = coordinator
+            coordinator.textView = textView
+            textView.isRichText = false
+            textView.isAutomaticSpellingCorrectionEnabled = false
+            textView.isAutomaticTextReplacementEnabled = false
+            textView.isContinuousSpellCheckingEnabled = false
+            window.contentView = textView
+            window.makeFirstResponder(textView)
+        }
+
+        /// One key, made as a real key event is (CLAUDE.md: a `CGEvent` wrapped in an `NSEvent`).
+        private func press(_ keyCode: CGKeyCode, _ character: String) throws {
+            let cg = try #require(CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true))
+            let units = Array(character.utf16)
+            cg.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+            if character.first?.isUppercase == true || character == "+" { cg.flags = .maskShift }
+            let event = try #require(NSEvent(cgEvent: cg))
+            textView.keyDown(with: event)
+            presses += 1
+        }
+
+        func backspace(_ times: Int = 1) throws {
+            for _ in 0..<times { try press(51, "\u{7f}") }
+        }
+
+        func type(_ text: String) throws {
+            let codes: [Character: CGKeyCode] = [
+                "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13,
+                "e": 14, "r": 15, "y": 16, "t": 17, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40,
+                "n": 45, "m": 46, " ": 49, "+": 24,
+            ]
+            for character in text {
+                let code = try #require(codes[Character(character.lowercased())], "no key for \(character)")
+                try press(code, String(character))
+            }
+        }
+    }
+
+    /// D45 (dogfood item 16): one key turns the chip back, then one key per character.
+    @Test func backspaceThroughATurnedBackListThenTypeAnother() async throws {
+        let personal = try await data.lists.create(name: "Personal", color: .sky, icon: nil).id
+        let work = try await data.lists.create(name: "Work", color: .amber, icon: nil).id
+        let lists = models.lists
+        try await eventually { lists.lists.count == 5 }
+        let field = KeyedField(quickAdd)
+        try field.type("Something +Personal")
+        #expect(quickAdd.text == "Something +Personal")
+        #expect(quickAdd.display.list?.id == personal)
+        field.presses = 0
+
+        try field.backspace()
+        #expect(field.textView.string == "Something +Personal", "the key only undid the guess")
+        #expect(quickAdd.display.list?.name == "Inbox")
+        for _ in 0..<8 {
+            try field.backspace()
+            #expect(quickAdd.display.list?.name == "Inbox", "\(quickAdd.text)")
+        }
+        #expect(quickAdd.text == "Something +")
+        #expect(field.presses == 9)
+
+        try field.type("Work")
+        #expect(quickAdd.display.list?.id == work)
+        #expect(field.presses == 13)
+        let saved = try #require(await quickAdd.save())
+        #expect(try await stored(saved.taskId).task.listId == work)
+        #expect(try await stored(saved.taskId).task.title == "Something")
+    }
+
+    /// Your example: a typo deleted back, then typing on is read again; a space
+    /// after a turned-back word isn't.
+    @Test func typingOnATurnedBackWordReadsItAgain() async throws {
+        let personal = try await data.lists.create(name: "Personal", color: .sky, icon: nil).id
+        let lists = models.lists
+        try await eventually { lists.lists.count == 4 }
+        let field = KeyedField(quickAdd)
+        try field.type("Buy Groceries +Persomal")
+        #expect(quickAdd.unknownListName == "Persomal")
+        field.presses = 0
+        try field.backspace(4)
+        #expect(quickAdd.text == "Buy Groceries +Perso")
+        #expect(quickAdd.result.list == nil)
+        try field.type("n")
+        #expect(quickAdd.display.list?.id == personal)
+        #expect(field.presses == 5)
+
+        quickAdd.reset()
+        field.textView.string = ""
+        try field.type("Email +Personal")
+        try field.backspace()
+        try field.type(" about rent")
+        #expect(quickAdd.result.list == nil)
+        #expect(quickAdd.result.title == "Email +Personal about rent")
     }
 
     // MARK: - Unknown lists

@@ -5,31 +5,16 @@ import androidx.compose.ui.text.input.TextFieldValue
 import com.backlog.app.ui.quickadd.ContextWord
 import com.backlog.app.ui.quickadd.TextChange
 import com.backlog.app.ui.quickadd.contextToken
-import com.backlog.app.ui.quickadd.shifted
-import com.backlog.model.TextSpan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Quick-add's text rules, which are the Mac's (4.3). */
+/** Quick-add's text rules, which are the Mac's (4.3). How turned-back text follows edits is shared (`LiteralRangesTest`). */
 class QuickAddTextTest {
     /** `|` is the caret. */
     private fun field(text: String) = TextFieldValue(text.replace("|", ""), TextRange(text.indexOf('|')))
 
     private fun change(old: String, new: String) = TextChange.between(field(old), field(new))
-
-    @Test fun literalRangesFollowEdits() {
-        val ranges = listOf(TextSpan(4, 12))
-        fun shift(start: Int, end: Int, length: Int) = ranges.shifted(TextChange(start, end, length))
-        assertEquals(listOf(TextSpan(7, 15)), shift(0, 0, 3))
-        assertEquals(listOf(TextSpan(2, 10)), shift(0, 2, 0))
-        assertEquals(ranges, shift(12, 12, 1))
-        assertEquals(listOf(TextSpan(6, 14)), shift(4, 4, 2))
-        // Typing inside widens it; deleting any of it drops it.
-        assertEquals(listOf(TextSpan(4, 14)), shift(6, 6, 2))
-        assertEquals(emptyList<TextSpan>(), shift(11, 12, 0))
-        assertEquals(emptyList<TextSpan>(), shift(2, 5, 1))
-    }
 
     @Test fun editsAreReadFromTheTextsAndCarets() {
         assertEquals(TextChange(5, 5, 4), change("Call |bank", "Call the |bank"))

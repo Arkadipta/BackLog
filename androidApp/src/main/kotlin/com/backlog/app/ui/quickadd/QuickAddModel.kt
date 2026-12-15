@@ -14,6 +14,7 @@ import com.backlog.app.ui.tasks.quoted
 import com.backlog.model.TaskList
 import com.backlog.model.TextSpan
 import com.backlog.parse.ListMatch
+import com.backlog.parse.LiteralRanges
 import com.backlog.parse.ParseResult
 import com.backlog.parse.QuickAddHints
 import com.backlog.parse.QuickAddParser
@@ -151,7 +152,7 @@ class QuickAddModel(
     }
 
     private fun replace(new: TextFieldValue, change: TextChange) {
-        literalRanges = literalRanges.shifted(change)
+        literalRanges = LiteralRanges.edited(literalRanges, change.start, change.end, change.length, new.text)
         value = new
         problem = null
     }
@@ -201,11 +202,12 @@ class QuickAddModel(
     /**
      * Starts afresh with [title] and [notes], from what another app shared
      * (4.6). The title is plain text, so a headline's "today" or "+1" stays in
-     * it; what's typed after it is read as quick-add.
+     * it; what's typed after it is read as quick-add. Each word is plain on
+     * its own, so typing on one lets only that one be read (D45).
      */
     fun prefill(title: String, notes: String?) {
         value = TextFieldValue(title, TextRange(title.length))
-        literalRanges = if (title.isEmpty()) emptyList() else listOf(TextSpan(0, title.length))
+        literalRanges = LiteralRanges.words(title)
         attachedNotes = notes
         problem = null
         keptUntil = null

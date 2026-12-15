@@ -6,8 +6,9 @@ import Observation
 /// app › Quick-add panel keys): the panel's, the menu bar's, and the task
 /// add fields' in the main window (2.8). The shared parser reads the text on
 /// every change. Its tokens become chips. Backspace on a chip turns it back
-/// into title text by adding its range to `literalRanges`, which move with
-/// later edits. AppKit stays out of here, in `QuickAddPanel`.
+/// into title text by adding its range to `literalRanges`, which follow later
+/// edits by the shared `LiteralRanges` rules (D45). AppKit stays out of here,
+/// in `QuickAddPanel`.
 @MainActor @Observable
 final class QuickAddModel {
     /// What Return does, by its modifier.
@@ -199,12 +200,15 @@ final class QuickAddModel {
     /// if it doesn't fit, the change is worked out from the two texts.
     func update(text newText: String, edit: (range: TextSpan, length: Int)? = nil) {
         guard newText != text else { return }
-        var change = LiteralRanges.change(from: text, to: newText)
+        var change = TextChange.between(text, newText)
         if let edit {
             let replaced = Int(edit.range.end) - Int(edit.range.start)
             if text.utf16.count - replaced + edit.length == newText.utf16.count { change = edit }
         }
-        literalRanges = LiteralRanges.shift(literalRanges, replacing: change.range, length: change.length)
+        // D45: deleting from turned-back text keeps the rest plain; typing on it reads it again.
+        literalRanges = LiteralRanges.shared.edited(
+            ranges: literalRanges, start: change.range.start, end: change.range.end, length: Int32(change.length), text: newText
+        )
         // Typing leaves the caret after what it typed; the field confirms it.
         caret = Int(change.range.start) + change.length
         if let at = dismissedSuggestionAt, !newText.utf16.dropFirst(at).starts(with: "@".utf16) {
@@ -386,27 +390,12 @@ final class QuickAddModel {
     }
 }
 
-/// Literal ranges follow the text as it's edited.
-enum LiteralRanges {
-    /// The ranges after `range` (UTF-16, in the old text) is replaced by
-    /// `length` units. One before the edit stays; one after it moves. Typing
-    /// inside one widens it, so it stays plain text. An edit that removes or
-    /// replaces any of it drops it, and the parser reads that text afresh.
-    static func shift(_ ranges: [TextSpan], replacing range: TextSpan, length: Int) -> [TextSpan] {
-        let editStart = Int(range.start), editEnd = Int(range.end)
-        let delta = length - (editEnd - editStart)
-        return ranges.compactMap { span in
-            let start = Int(span.start), end = Int(span.end)
-            if end <= editStart { return span }
-            if start >= editEnd { return TextSpan(start: Int32(start + delta), end: Int32(end + delta)) }
-            if editStart == editEnd { return TextSpan(start: span.start, end: Int32(end + delta)) }
-            return nil
-        }
-    }
-
+/// How a field's text changed, when the field doesn't say.
+enum TextChange {
     /// The smallest single replacement that turns `old` into `new`: what's
-    /// left once their common start and end are taken away.
-    static func change(from old: String, to new: String) -> (range: TextSpan, length: Int) {
+    /// left once their common start and end are taken away. The range is
+    /// UTF-16, in the old text.
+    static func between(_ old: String, _ new: String) -> (range: TextSpan, length: Int) {
         let a = Array(old.utf16), b = Array(new.utf16)
         var prefix = 0
         while prefix < a.count, prefix < b.count, a[prefix] == b[prefix] { prefix += 1 }

@@ -129,6 +129,8 @@ None of these blocks daily use. Items 6–15 came in on 11 Dec 2026, and 16–26
 
 **Decision (15 Dec 2026).** Fix, as D45: deleting from a turned-back word keeps the rest plain, so each Backspace deletes one character. Once you've deleted from it, typing in it or at its end lets the parser read it again, so deleting back to `+` and typing `Work` gives a `+Work` chip. The rules move into `shared`, so both apps keep using one set.
 
+**Revised (16 Dec 2026).** No parsing after a deletion, parsing again after typing: typing a character other than whitespace on a turned-back word reads it again even if you haven't deleted from it, so `Buy Groceries +Persomal`, four Backspaces and `n` gives `+Personal`. Whitespace after it keeps it plain. D45 has the rules; fixed in 5.15.
+
 ## 17. The Undo snackbar after adding a task
 
 **Report.** Adding a task inside a list shows the Undo snackbar. Undo should be for changes that are hard to put back, such as deleting tasks or lists, and perhaps moving a task.

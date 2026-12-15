@@ -170,6 +170,70 @@ class QuickAddTest : AppHarness() {
         assertNull(task("Watch Tomorrow Never Di").task.dueDate)
     }
 
+    private fun goesTo(list: String) =
+        eventually { compose.onAllNodesWithContentDescription("Goes to $list").fetchSemanticsNodes().isNotEmpty() }
+
+    /** Types [text] a character at a time, as keys. */
+    private fun typeKeys(text: String) = text.forEach {
+        field.performTextInput(it.toString())
+        compose.waitForIdle()
+    }
+
+    /** D45 (dogfood item 16): one key turns the chip back, then one key per character. */
+    @Test fun backspaceThroughATurnedBackListThenTypeAnother() {
+        runBlocking {
+            data.lists.create("Personal")
+            data.lists.create("Work")
+        }
+        launch()
+        openSheet()
+        field.performTextInput("Something +Personal")
+        goesTo("Personal")
+        var presses = 0
+        backspace().also { presses++ }
+        assertEquals("the key only undid the guess", "Something +Personal", text())
+        goesTo("Inbox")
+        repeat(8) {
+            backspace().also { presses++ }
+            goesTo("Inbox")
+        }
+        assertEquals("Something +", text())
+        assertEquals(9, presses)
+        typeKeys("Work").also { presses += 4 }
+        goesTo("Work")
+        assertEquals(13, presses)
+        shown("Add").performClick()
+        sheetCloses()
+        assertEquals("Work", task("Something").list!!.name)
+    }
+
+    /** Your example: a typo deleted back, then typing on is read again; a space after a turned-back word isn't. */
+    @Test fun typingOnATurnedBackWordReadsItAgain() {
+        runBlocking { data.lists.create("Personal") }
+        launch()
+        openSheet()
+        field.performTextInput("Buy Groceries +Persomal")
+        shown("No list “Persomal”").assertIsDisplayed()
+        backspace(4)
+        assertEquals("Buy Groceries +Perso", text())
+        goesTo("Inbox")
+        typeKeys("n")
+        goesTo("Personal")
+        shown("Add").performClick()
+        sheetCloses()
+        assertEquals("Personal", task("Buy Groceries").list!!.name)
+
+        openSheet()
+        field.performTextInput("Email +Personal")
+        goesTo("Personal")
+        backspace()
+        typeKeys(" about rent")
+        goesTo("Inbox")
+        shown("Add").performClick()
+        sheetCloses()
+        assertEquals("Inbox", task("Email +Personal about rent").list!!.name)
+    }
+
     @Test fun anUnknownListIsOfferedAndCreated() {
         launch()
         openSheet()

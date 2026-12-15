@@ -167,7 +167,8 @@ struct QuickAddField: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var field: QuickAddField
-        fileprivate weak var textView: QuickAddTextView?
+        /// Set by `makeNSView`, or by a test that hosts the text view itself.
+        weak var textView: QuickAddTextView?
         /// The edit `shouldChangeTextIn` announced, for `textDidChange`.
         private var pendingEdit: (range: TextSpan, length: Int)?
         /// SwiftUI is setting the text; the selection it moves isn't news.

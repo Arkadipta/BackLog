@@ -780,16 +780,33 @@ The Mac redesign tasks (5.10–5.14) share these rules:
 **Depends on:** 5.14 · **Source:** [dogfood.md](dogfood.md) item 16 · **Decisions:** D45, D30
 
 **Build**
-- Move the literal-range rules into `shared` (`com.backlog.parse`): how ranges move with an edit, with D45's "deleted from" mark. Port the cases in Android's `QuickAddTextTest` and the Mac's `QuickAddTests` to `commonTest`.
+- Move the literal-range rules into `shared` (`com.backlog.parse`): how ranges move with an edit, by D45 as revised on 16 Dec. Port the cases in Android's `QuickAddTextTest` and the Mac's `QuickAddTests` to `commonTest`.
 - Android's `QuickAddModel` and the Mac's `QuickAddModel` use them, and drop `shifted` and `LiteralRanges.shift`.
 - The same on every quick-add field: the Mac's panel, the menu bar and the add rows; Android's sheet, the quick-add window and the calendar's.
 
 **Done when**
-- Shared tests cover D45's four rules, including "Something +Personal": Backspace once turns the chip back, then each Backspace deletes one character; deleting back to `+` and typing `Work` gives a `+Work` chip; `+Per`, Backspace, `sonal` stays text.
+- Shared tests cover D45's four rules, including "Something +Personal": Backspace once turns the chip back, then each Backspace deletes one character; deleting back to `+` and typing `Work` gives a `+Work` chip; `+Persomal`, four Backspaces and `n` gives `+Personal`; `+Per`, Backspace, `sonal` gives `+Personal`; `Email +Personal`, Backspace, ` about rent` stays text.
 - A Mac test and an Android connected test type that sequence into the real field and count the key presses.
 - Existing quick-add tests pass on both apps.
 
 **Notes:**
+- **D45 revised before building (16 Dec, your call):** no parsing after a deletion, parsing again after typing. Typing a non-whitespace character on a turned-back word reads it again even if nothing was deleted from it, so `+Per`, Backspace, `sonal` is now a `+Personal` chip, and the "deleted from" mark isn't needed. Whitespace typed at its end keeps it plain, which is how a word such as `+Personal` stays in a title (or `\+Personal`).
+- **Where things are:**
+
+  | What | File |
+  | --- | --- |
+  | `LiteralRanges.edited(ranges, start, end, length, text)` (the rules) and `LiteralRanges.words(text)` | `shared/…/com/backlog/parse/LiteralRanges.kt` |
+  | Their tests, and the key-by-key sequences through the parser (a small field in the test that turns chips back as the apps do) | `shared/src/commonTest/…/parse/LiteralRangesTest.kt` |
+  | Android: `QuickAddModel.replace` and `prefill` call them; `shifted` is gone | `androidApp/…/ui/quickadd/QuickAddModel.kt`, `QuickAddText.kt` |
+  | Mac: `QuickAddModel.update` calls them; `LiteralRanges.shift` is gone, and what's left of the Mac's enum (the text diff) is `TextChange.between` | `macApp/BackLog/QuickAdd/QuickAddModel.swift` |
+
+- **The rules** (`edited`), for each range: an edit at or before its start moves it; one after its end leaves it; a deletion that overlaps shrinks it (dropped when empty); text with a non-whitespace character typed in it, or starting at its end, drops it; whitespace typed at its end leaves it, inside widens it; any other replacement that overlaps drops it. The text after the edit is passed in so the rules can see what was typed. Every quick-add field goes through the two models, so the Mac's panel, menu bar and add rows and Android's sheet, window and calendar all follow them.
+- **Shared titles** (Android's share target): the title was one range, so typing a letter at its end would now have freed the whole headline. `prefill` makes a range per word instead (`LiteralRanges.words`), so typing on the last word frees only that word.
+- **Mac test in the real field:** `QuickAddTests.KeyedField` hosts a `QuickAddTextView` in a window with `QuickAddField`'s coordinator wired to the model as `QuickAddView` wires it, and sends each key as a `CGEvent` wrapped in an `NSEvent` (Backspace is key code 51, through `deleteBackward`). For that, `Coordinator.textView` is internal now (was `fileprivate`).
+- **Checks** (16 Dec 2026):
+  - Shared: 462 pass on jvm and the Android host, 464 on macosArm64. New `LiteralRangesTest` (11): the edit rules one by one, a shared title word by word, and the sequences: "Something +Personal" (1 key turns it back, 8 delete one character each with no chip, `Work` makes a `+Work` chip: 13 keys, and one more Backspace turns that back), "Buy Groceries +Persomal" (4 Backspaces and `n`: `+Personal` in 5 keys), `+Per`, Backspace, `sonal` (a chip at each letter), `Email +Personal`, Backspace, ` about rent` (stays text), and a turned-back date read again after deleting and retyping `ow`.
+  - Mac `xcodebuild … test`: 246 pass in 32 suites (244 before). New in `QuickAddTests`: `backspaceThroughATurnedBackListThenTypeAnother` (the Something sequence as key events, counting 9 then 13 keys, checking the destination list after each, then saving to Work) and `typingOnATurnedBackWordReadsItAgain` (the typo in 5 keys, and the space case). `literalRangesFollowEdits` went to `shared`; `editsAreReadFromTheTexts` keeps the diff's checks.
+  - Android: `testDebugUnitTest` 70 pass (`literalRangesFollowEdits` moved to `shared`); `lintDebug` 0 errors, the 1 known warning. `connectedDebugAndroidTest` on API 36: 135 pass (133 before). New in `QuickAddTest`: `backspaceThroughATurnedBackListThenTypeAnother` (the same sequence with Backspace key presses and one-character inputs, 9 then 13, "Goes to …" after each, saved to Work) and `typingOnATurnedBackWordReadsItAgain`. `backspaceTurnsAChipBackIntoTextThenDeletes` and the share-target tests pass unchanged.
 
 ---
 

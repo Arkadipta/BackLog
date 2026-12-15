@@ -1,7 +1,6 @@
 package com.backlog.app.ui.quickadd
 
 import androidx.compose.ui.text.input.TextFieldValue
-import com.backlog.model.TextSpan
 
 /** One edit of the field: [start] until [end] of the old text became [length] new characters. */
 internal data class TextChange(val start: Int, val end: Int, val length: Int) {
@@ -27,24 +26,6 @@ internal data class TextChange(val start: Int, val end: Int, val length: Int) {
             var suffix = 0
             while (suffix < a.length - prefix && suffix < b.length - prefix && a[a.length - 1 - suffix] == b[b.length - 1 - suffix]) suffix++
             return TextChange(prefix, a.length - suffix, b.length - prefix - suffix)
-        }
-    }
-}
-
-/**
- * Ranges of plain title text, after [change]. One before it stays and one
- * after it moves. Typing inside one widens it, so it stays plain text. An edit
- * that removes or replaces any of it drops it, and the parser reads that text
- * afresh. The Mac's rules (`LiteralRanges`).
- */
-internal fun List<TextSpan>.shifted(change: TextChange): List<TextSpan> {
-    val delta = change.length - (change.end - change.start)
-    return mapNotNull { span ->
-        when {
-            span.end <= change.start -> span
-            span.start >= change.end -> TextSpan(span.start + delta, span.end + delta)
-            change.start == change.end -> TextSpan(span.start, span.end + delta)
-            else -> null
         }
     }
 }
