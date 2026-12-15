@@ -824,6 +824,14 @@ The Mac redesign tasks (5.10–5.14) share these rules:
 - Existing tests pass.
 
 **Notes:**
+- **Which screens show a new task** (`QuickAddScreen` in `ui/quickadd/QuickAddModel.kt`; D44's 5.16 refinement): `Home` none; `OfList(id)` its own; `OfContext` every one, since each gets the context; `Today` due today or before; `Planned` any dated task; `Calendar(selected)` due in the selected day's month. `QuickAddButton(screen, defaults, medium)` sets it on the model with the defaults, and each screen passes its own. The quick-add window has no screen (`screen = null`), so it always says where the task went, as before.
+- **The message:** "Added “Swim” to Inbox"; plus ", due Fri 27 Nov" (`DateFormats.weekdayAndDay`, the calendar drop's wording) when Today or the calendar doesn't show the task because of its date; plus ". No list starts with “travel”" for an unknown `+name`, which always gets the message, even on the list it falls back to. No Undo: `Writes.launch` takes `undo = false`, and the app shows a message without Undo as a short snackbar.
+- **Not counted:** a list's filter (5.8). A new task the filter hides gets no message. Say if that should change.
+- **Swipe to delete (D48):** `TaskRow`'s left action for a completed task is Delete (`ic_delete`, `error`/`onError`), calling `actions.delete`, the menu's Delete, which tombstones the task with its live sub-tasks and shows "Deleted “…”" with Undo. `TaskRow` is the only swiping row, so every screen with swiping rows gets it. Sub-tasks in task details don't swipe. TalkBack already had Delete as an action.
+- **Checks** (16 Dec 2026, API 36 emulator):
+  - `connectedDebugAndroidTest`: 136 pass (135 before). New in `QuickAddTest`: `addingSaysWhereOnlyWhenTheScreenDoesNotShowTheTask` (from Home, "Added “Buy milk” to Inbox" with no Undo; in Work, no message; `+inbox` from Work, the message with no Undo; `+travel` from Work, filed in Work with "… No list starts with “travel”"). `eachScreenSuppliesItsDefaults` now checks no message in a list, in Today for a task due today and in a context, and ", due …" for `Swim fri` from Today. `anUnknownListIsOfferedAndCreated` checks the message has no Undo. In `TaskScreensTest`, `aCompletedTaskSwipesBackToOpen` (which checked that the left swipe did nothing) became `aCompletedTaskSwipesLeftToDeleteWithItsSubtasksAndRightToOpen`: the left swipe deletes the task and its two sub-tasks (one open, one done), "Deleted “Call bank”" offers Undo, which restores every value; then it swipes right to reopen; and an open task's left swipe still opens Reschedule. Deleting still offers Undo in `deletesAndMovesWithUndo`, unchanged.
+  - The no-message checks aren't vacuous: with the old behaviour put back for a run (a message with Undo after every add), 3 `QuickAddTest` tests failed ("no message", "no Undo after adding").
+  - `testDebugUnitTest` 70 pass; `lintDebug` 0 errors, the 1 known warning.
 
 ---
 
