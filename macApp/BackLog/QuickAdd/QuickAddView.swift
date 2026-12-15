@@ -43,7 +43,7 @@ struct QuickAddEditor: View {
     /// A row's field lost the keyboard.
     var onBlur: () -> Void = {}
     @State private var fieldHeight: CGFloat?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotion) private var reduceMotion
 
     var body: some View {
         let display = model.display
@@ -117,12 +117,13 @@ struct QuickAddEditor: View {
     }
 
     private var chipTransition: AnyTransition {
-        reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity)
+        reduceMotion ? .opacity : .scale(scale: 0.7).combined(with: .opacity)
     }
 
-    /// Chips pop in on a spring as tokens are recognised; a fade with Reduce Motion.
+    /// Chips pop in on a spring as tokens are recognised, from 70 % as on
+    /// Android (D42); a crossfade with Reduce Motion.
     private var chipAnimation: Animation {
-        reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.62)
+        Motion.or(Motion.pop, reduced: reduceMotion)
     }
 }
 

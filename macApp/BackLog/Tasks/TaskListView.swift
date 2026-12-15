@@ -20,30 +20,53 @@ struct TaskListView: View {
             TitleHeader(icon: .list(list), title: list.name, subtitle: subtitle(contents, shown, filter)) { beside in
                 if let contents { TitleFilterBar(models: models, contents: contents, beside: beside) }
             }
-            ForEach(openRows) { row in
-                TaskRowView(models: models, row: row).taskListRow(row)
+            // One ForEach for both groups, so a task that closes keeps its
+            // identity and glides into Completed as a move (5.3, D42).
+            let items = ListItem.items(
+                open: openRows, completed: completedRows, empty: emptyState(contents, shown, filter, openRows),
+                completedCount: shown?.completed.count ?? 0
+            )
+            ForEach(items) { item in
+                switch item {
+                case .row(let row, _):
+                    TaskRowView(models: models, row: row).taskListRow(row)
+                case .filteredEmpty(let completedMatch):
+                    FilteredEmptyRow(completedMatch: completedMatch) { model.setFilter(TaskFilter.companion.NONE) }
+                        .plainListRow()
+                case .empty(let isEmpty):
+                    ListEmptyRow(allClear: models.showsAllClear(.list(list.id)), color: list.color.color, isEmpty: isEmpty)
+                        .plainListRow()
+                case .add:
+                    AddTaskRow(prompt: "Add a task", defaults: .init(listId: list.id), models: models)
+                case .completedHeader(let count):
+                    CompletedHeader(count: count, model: model)
+                }
             }
             .onMove { source, destination in
-                Task { await model.move(in: openRows, from: source, to: destination) }
-            }
-            if let contents, let shown, filter.isOn, shown.open.isEmpty,
-               !(filter.asksForClosed(statuses: contents.statuses) && !shown.completed.isEmpty) {
-                FilteredEmptyRow(completedMatch: !shown.completed.isEmpty) { model.setFilter(TaskFilter.companion.NONE) }
-                    .plainListRow()
-            }
-            AddTaskRow(prompt: "Add a task", defaults: .init(listId: list.id), models: models)
-            if let completed = shown?.completed, !completed.isEmpty {
-                CompletedHeader(count: completed.count, model: model)
-                ForEach(completedRows) { row in
-                    TaskRowView(models: models, row: row).taskListRow(row)
-                }
-                .onMove { source, destination in
-                    Task { await model.move(in: completedRows, from: source, to: destination) }
-                }
+                // Within its own group only: open or Completed.
+                guard let (group, from, to) = ListItem.move(in: items, from: source, to: destination) else { return }
+                let rows = group == .open ? openRows : completedRows
+                Task { await model.move(in: rows, from: from, to: to) }
             }
         }
         .navigationTitle(list.name)
         .onChange(of: list.id, initial: true) { model.show(list.id) }
+        .forgetsAllClear(.list(list.id), hasOpenTasks: !openRows.isEmpty, models: models)
+    }
+
+    /// What shows where the open rows would: the filter's or the list's empty state.
+    private func emptyState(
+        _ contents: ListContents?, _ shown: ListContents?, _ filter: TaskFilter, _ openRows: [TaskRow]
+    ) -> ListItem? {
+        guard let contents, let shown else { return nil }
+        if filter.isOn, shown.open.isEmpty,
+           !(filter.asksForClosed(statuses: contents.statuses) && !shown.completed.isEmpty) {
+            return .filteredEmpty(completedMatch: !shown.completed.isEmpty)
+        }
+        if !filter.isOn, openRows.isEmpty, models.tasks.adding != .cursor {
+            return .empty(isEmpty: contents.completed.isEmpty)
+        }
+        return nil
     }
 
     /// "5 open · 1 done": top-level tasks, cancelled ones counted as done.
@@ -63,6 +86,53 @@ struct TaskListView: View {
     }
 }
 
+/// A row of a list's `List` after its title: a task's row in either
+/// group, or one of the rows between them.
+enum ListItem: Identifiable {
+    enum Group { case open, completed }
+
+    case row(TaskRow, Group)
+    case filteredEmpty(completedMatch: Bool)
+    case empty(isEmpty: Bool)
+    case add
+    case completedHeader(count: Int)
+
+    var id: String {
+        switch self {
+        case .row(let row, _): row.id
+        case .filteredEmpty: "list:filtered-empty"
+        case .empty: "list:empty"
+        case .add: "list:add"
+        case .completedHeader: "list:completed"
+        }
+    }
+
+    static func items(open: [TaskRow], completed: [TaskRow], empty: ListItem?, completedCount: Int) -> [ListItem] {
+        var items = open.map { ListItem.row($0, .open) }
+        if let empty { items.append(empty) }
+        items.append(.add)
+        if completedCount > 0 {
+            items.append(.completedHeader(count: completedCount))
+            items += completed.map { .row($0, .completed) }
+        }
+        return items
+    }
+
+    /// `onMove`'s offsets into `items` as offsets into one group's rows, or
+    /// nil if the drop isn't among the dragged row's own group.
+    static func move(
+        in items: [ListItem], from source: IndexSet, to destination: Int
+    ) -> (group: Group, from: IndexSet, to: Int)? {
+        guard source.count == 1, let index = source.first, items.indices.contains(index),
+              case .row(_, let group) = items[index] else { return nil }
+        let members = items.indices.filter { if case .row(_, group) = items[$0] { true } else { false } }
+        guard let first = members.first, let last = members.last, (first...(last + 1)).contains(destination) else {
+            return nil
+        }
+        return (group, [index - first], destination - first)
+    }
+}
+
 /// Today or Planned: tasks grouped by due date (D10).
 struct DateTasksView: View {
     enum Kind {
@@ -77,32 +147,44 @@ struct DateTasksView: View {
     var body: some View {
         let dateViews = models.dateViews
         let sections = kind == .today ? dateViews.today : dateViews.planned
-        let groups = sections.map { (group: $0.group, rows: TaskRow.rows(for: $0.tasks, in: models.tasks)) }
+        // With tasks closed from their rows still in place (D42).
+        let shown = kind == .today ? dateViews.shownToday : dateViews.shownPlanned
+        let groups = shown.map { (group: $0.key, rows: TaskRow.rows(for: $0.items, in: models.tasks)) }
         TaskListContainer(models: models, rows: groups.flatMap(\.rows)) {
             TitleHeader(icon: kind == .today ? .today : .planned, title: kind.title, subtitle: subtitle(sections))
-            ForEach(sections, id: \.group) { section in
+            ForEach(groups, id: \.group) { group in
                 Section {
-                    ForEach(TaskRow.rows(for: section.tasks, in: models.tasks)) { row in
+                    ForEach(group.rows) { row in
                         TaskRowView(models: models, row: row, showsList: true).taskListRow(row)
                     }
                 } header: {
-                    SectionHeading(title: section.group.title, count: section.tasks.count)
+                    SectionHeading(
+                        title: group.group.title,
+                        count: sections.first { $0.group == group.group }?.tasks.count ?? 0
+                    )
                 }
             }
             AddTaskRow(prompt: "Add a task due today", defaults: .init(dueToday: true), models: models)
         }
         .overlay {
-            if sections.isEmpty {
-                ContentUnavailableView(
-                    kind == .today ? "Nothing due today" : "Nothing planned",
-                    systemImage: kind == .today ? "sun.max" : "calendar.badge.clock",
-                    description: Text("Tasks with a due date appear here.")
-                )
-                .allowsHitTesting(false)
+            if shown.isEmpty {
+                if models.showsAllClear(item) {
+                    AllClearView(color: (kind == .today ? ViewIcon.today : .planned).color)
+                } else {
+                    ContentUnavailableView(
+                        kind == .today ? "Nothing due today" : "Nothing planned",
+                        systemImage: kind == .today ? "sun.max" : "calendar.badge.clock",
+                        description: Text("Tasks with a due date appear here.")
+                    )
+                    .allowsHitTesting(false)
+                }
             }
         }
         .navigationTitle(kind.title)
+        .forgetsAllClear(item, hasOpenTasks: !shown.isEmpty, models: models)
     }
+
+    private var item: SidebarItem { kind == .today ? .today : .planned }
 
     /// Today: the date and how many are open. Planned: "5 tasks across 3 lists".
     private func subtitle(_ sections: [DueSection]) -> String {
@@ -130,7 +212,9 @@ struct ContextTasksView: View {
     var body: some View {
         let model = models.contexts
         let contents = model.contents?.context.id == context.id ? model.contents : nil
-        let rows = TaskRow.rows(for: contents?.tasks ?? [], in: models.tasks)
+        // With tasks closed from their rows still in place (D42).
+        let shown = contents == nil ? [] : model.shownTasks ?? []
+        let rows = TaskRow.rows(for: shown, in: models.tasks)
         TaskListContainer(models: models, rows: rows) {
             TitleHeader(
                 icon: .context, title: "@" + context.name,
@@ -142,15 +226,20 @@ struct ContextTasksView: View {
             AddTaskRow(prompt: "Add a task with @\(context.name)", defaults: .init(contextId: context.id), models: models)
         }
         .overlay {
-            if let contents, contents.tasks.isEmpty {
-                ContentUnavailableView(
-                    "No open tasks", systemImage: "at",
-                    description: Text("Tasks with @\(context.name) appear here, from every list.")
-                )
-                .allowsHitTesting(false)
+            if contents != nil, shown.isEmpty {
+                if models.showsAllClear(.context(context.id)) {
+                    AllClearView(color: .context)
+                } else {
+                    ContentUnavailableView(
+                        "No open tasks", systemImage: "at",
+                        description: Text("Tasks with @\(context.name) appear here, from every list.")
+                    )
+                    .allowsHitTesting(false)
+                }
             }
         }
         .navigationTitle("@" + context.name)
+        .forgetsAllClear(.context(context.id), hasOpenTasks: !shown.isEmpty, models: models)
         .onChange(of: context.id, initial: true) { model.showContents(context.id) }
         .onDisappear { model.stopShowing(context.id) }
     }
@@ -271,8 +360,11 @@ private struct TaskListContainer<Content: View>: View {
     @ViewBuilder
     private func menu(for row: TaskRow) -> some View {
         if let item = row.item {
-            Button(item.isCompleted ? "Mark as Not Done" : "Complete") {
-                Task { await models.tasks.setCompleted(item, !item.isCompleted) }
+            let closed = item.isCompleted || models.tasks.closing.closing(item.id) != nil
+            Button(closed ? "Mark as Not Done" : "Complete") {
+                // A task's row waits before it moves (D42); a sub-task stays in its checklist.
+                let origin = if case .task = row { models.rowOrigin } else { TasksModel.RowOrigin?.none }
+                Task { await models.tasks.setCompleted(item, !closed, row: origin) }
             }
             Button("Rename") { models.tasks.renamingId = item.id }
             if case .task = row {
@@ -304,14 +396,16 @@ private struct CompletedHeader: View {
     let model: TaskListModel
 
     var body: some View {
-        Button { model.showsCompleted.toggle() } label: {
+        Button {
+            withAnimation(Motion.rowChange) { model.showsCompleted.toggle() }
+        } label: {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
                     .rotationEffect(.degrees(model.showsCompleted ? 90 : 0))
                     .frame(width: 16)
                 Text("Completed").font(.system(size: 12, weight: .semibold))
-                Text(count, format: .number).font(.system(size: 12).monospacedDigit())
+                RollingCount(count).font(.system(size: 12))
                 Spacer(minLength: 0)
             }
             .foregroundStyle(.secondary)
@@ -328,6 +422,14 @@ private struct CompletedHeader: View {
 }
 
 extension View {
+    /// The all clear stays until the view is left, which `NavigationModel`
+    /// sees, or gets a task (D42).
+    fileprivate func forgetsAllClear(_ item: SidebarItem, hasOpenTasks: Bool, models: ReadyModels) -> some View {
+        onChange(of: hasOpenTasks) { _, has in
+            if has, models.navigation.allClear == item { models.navigation.allClear = nil }
+        }
+    }
+
     /// A row of the list itself, not of a task: it can't be selected or dragged.
     fileprivate func plainListRow() -> some View {
         selectionDisabled()
@@ -391,7 +493,7 @@ private struct TitleHeader<Accessory: View>: View {
                     .lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
             }
-            Text(subtitle)
+            RollingText(subtitle)
                 .font(.system(size: 12).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .padding(.leading, 34)
@@ -413,7 +515,7 @@ private struct SectionHeading: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(title).fontWeight(.bold)
-            Text(count, format: .number).monospacedDigit()
+            RollingCount(count)
         }
         .font(.system(size: 12))
         .foregroundStyle(.secondary)
@@ -428,14 +530,23 @@ private struct SectionHeading: View {
 /// its selection highlight. Selection, keys and drags work as before; the
 /// rows draw the selected style themselves. SwiftUI has no modifier for it
 /// on the Mac (checked in Xcode 27.2's SDK).
+///
+/// It also sets up drag to reorder's lift and sliding neighbours (5.3,
+/// `LiftedDrag`), on the same table.
 private struct NoTableHighlight: NSViewRepresentable {
+    @Environment(\.reducedMotion) private var reduced
+
     func makeNSView(context: NSViewRepresentableContext<Self>) -> NSView { Probe() }
 
     func updateNSView(_ view: NSView, context: NSViewRepresentableContext<Self>) {
-        (view as? Probe)?.apply()
+        guard let probe = view as? Probe else { return }
+        probe.reduced = reduced
+        probe.apply()
     }
 
     final class Probe: NSView {
+        var reduced = false
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             apply()
@@ -444,8 +555,9 @@ private struct NoTableHighlight: NSViewRepresentable {
         func apply() {
             var view = superview
             while let current = view, !(current is NSTableView) { view = current.superview }
-            guard let table = view as? NSTableView, table.selectionHighlightStyle != .none else { return }
-            table.selectionHighlightStyle = .none
+            guard let table = view as? NSTableView else { return }
+            if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+            LiftedDrag.install(on: table, reduced: reduced)
         }
     }
 }

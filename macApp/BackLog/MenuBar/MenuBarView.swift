@@ -267,6 +267,7 @@ private struct MenuBarTaskRow: View {
     let open: () -> Void
 
     private var item: TaskItem { summary.task }
+    private var closing: Closing? { models.tasks.closing.closing(item.id) }
 
     var body: some View {
         let list = models.lists.list(item.listId)
@@ -281,12 +282,17 @@ private struct MenuBarTaskRow: View {
                     .accessibilityLabel("Future repeat")
             } else {
                 disclosure
-                Checkbox(item: item, color: list?.color.color ?? .secondary, model: models.tasks, surface: .menuBar, category: summary.status.category)
+                Checkbox(
+                    item: item, color: list?.color.color ?? .secondary, model: models.tasks, surface: .menuBar,
+                    category: summary.status.category, row: .init(screen: models.menuBar.shown)
+                )
             }
             OpenButton(action: open) {
                 HStack(spacing: 8) {
                     Text(item.title)
                         .lineLimit(1)
+                        // Closed from here a moment ago: it waits, drawn done (D42).
+                        .struckThrough(closing != nil)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if showsList, let list {
                         Text(list.name)
@@ -310,7 +316,7 @@ private struct MenuBarTaskRow: View {
                 }
             }
         }
-        .opacity(isGhost ? 0.5 : 1)
+        .opacity(isGhost ? 0.5 : models.tasks.closing.isHidden(item.id) ? 0 : 1)
         .modifier(MenuBarRowBackground())
     }
 
@@ -365,8 +371,7 @@ private struct MenuBarSubtaskRow: View {
             OpenButton(action: open) {
                 Text(item.title)
                     .lineLimit(1)
-                    .strikethrough(item.isCompleted)
-                    .foregroundStyle(item.isCompleted ? .secondary : .primary)
+                    .struckThrough(item.isCompleted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }

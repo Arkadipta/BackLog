@@ -421,6 +421,13 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
 - **Groups.** A segmented group's corners ease to each row's new place as rows join and leave it.
 - **Remove animations** (Android's animator duration scale 0; Reduce Motion on the Mac): every moment above becomes a 150 ms crossfade, played even though the system makes other animations instant. A closed row fades out, then fades in at its new place. The calendar's new month fades in, and the drop target's glow fades. Changes of place and shape (neighbours sliding, corners, a lift) happen at once, and the sync dot doesn't pulse, since its colour already says it's syncing. Anything the app doesn't draw itself, such as navigation, sheets and menus, follows the system and is instant.
 - **Haptics on Android:** a light tick for completing and a softer one for reopening, a long-press tick when a row lifts, a segment tick for each place a dragged row passes, a gesture-end tick when it's dropped, and a confirm for the all clear, besides 5.2's calendar ones.
+- *Refined in 5.3 (the Mac):*
+  - The timings are in `Motion` (`macApp/BackLog/Components/Motion.swift`), the same numbers.
+  - A row waits when it's closed from the row or from the keys and Mark Done acting on the selected row (Space, ⌘↩, S's closed step). The selection moves to the next row at once, so the keys go on working while it waits. The menu bar's views wait too, each in its own place.
+  - The calendar's chips change in place; the Mac calendar has no agenda list to wait in.
+  - With Reduce Motion a table's rows never slide: sub-tasks and the Completed group open and close at once, and a closed row fades out, moves at once and fades in. A drag still draws its card, but the gap doesn't open.
+  - The month slides with the weekday names still above it.
+  - No haptics.
 
 **D43. Mac redesign (14 Dec 2026).** Your handoff in [docs/design/mac-redesign/](../design/mac-redesign/HANDOFF.md) restyles the Mac's main window, inspector, a new filter popover and the quick-add panel in Liquid Glass, as a Mac sibling of the Android redesign (D41). Tasks 5.10–5.14 build it, before 5.3 animates it. Where the handoff and this entry disagree, this entry wins.
 - **Platform (your call, 14 Dec 2026).** The deployment target goes from macOS 14 to 26, so the screens use the SDK's Liquid Glass APIs (`.glassEffect`, `GlassEffectContainer`, `.buttonStyle(.glass)` and `.glassProminent`) with no `#available` fallbacks. The app no longer runs on a Mac older than 26.
@@ -462,6 +469,7 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
   - Tokens are coloured text with no fill, in every quick-add field. Dates take the accent and priority orange, as their chips do.
   - The "Status:" chip shows in the panel and the menu bar, not the add rows, and names the list's TODO, which every new task starts as.
   - The footer has all nine hints; they take two lines at 680 pt, the keys right-aligned under the syntax.
+- *Refined in 5.3:* the strike-through is drawn (to sweep), at the system's place and weight. A dragged row lifts as a card with the handoff's soft shadow, by a subclass of the `List`'s table, since SwiftUI has no hook for the drag image.
 
 ## Later phases
 

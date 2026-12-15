@@ -40,11 +40,15 @@ struct TaskRowView: View {
 
     private func task(_ summary: TaskSummary) -> some View {
         let item = summary.task
+        let closing = models.tasks.closing.closing(item.id)
         return HStack(spacing: 8) {
             disclosure(item, hasSubtasks: summary.progress != nil)
-            Checkbox(item: item, color: color(of: item), model: models.tasks, category: summary.status.category)
+            Checkbox(
+                item: item, color: color(of: item), model: models.tasks, category: summary.status.category,
+                row: models.rowOrigin
+            )
             VStack(alignment: .leading, spacing: 1) {
-                TaskTitle(item: item, model: models.tasks, selected: isSelected)
+                TaskTitle(item: item, model: models.tasks, selected: isSelected, closed: item.isCompleted || closing != nil)
                 if showsList, let list = models.lists.list(item.listId) {
                     RowListLabel(list: list)
                 }
@@ -55,6 +59,8 @@ struct TaskRowView: View {
             }
         }
         .modifier(RowBackground(hovering: $hovering, selected: isSelected))
+        // With Reduce Motion, a row that waited fades out, moves and fades in (D42).
+        .opacity(models.tasks.closing.isHidden(item.id) ? 0 : 1)
         .popover(item: fieldEditor(for: item.id), arrowEdge: .bottom) { editor in
             FieldPopover(kind: editor.kind, task: item, contexts: summary.contexts, models: models)
         }
@@ -79,7 +85,7 @@ struct TaskRowView: View {
     private func subtask(_ item: TaskItem) -> some View {
         HStack(spacing: 8) {
             Checkbox(item: item, color: color(of: item), model: models.tasks)
-            TaskTitle(item: item, model: models.tasks, selected: isSelected)
+            TaskTitle(item: item, model: models.tasks, selected: isSelected, closed: item.isCompleted)
             Spacer(minLength: 8)
         }
         .padding(.leading, Self.subtaskIndent)
@@ -230,10 +236,13 @@ struct Checkbox: View {
     /// draws only open or done.
     var category: StatusCategory?
     var size: CGFloat = StatusGlyph.row
+    /// Where the row is, for a task's row: closing it then waits there
+    /// (D42). Nil for a sub-task and the inspector, whose tasks don't move.
+    var row: TasksModel.RowOrigin?
 
     var body: some View {
         Button {
-            Task { await model.setCompleted(item, !item.isCompleted, on: surface) }
+            Task { await model.setCompleted(item, !isClosed, on: surface, row: row) }
         } label: {
             StatusGlyph(category: shown, size: size, tint: color)
                 .frame(width: max(24, size + 6), height: 28)
@@ -242,22 +251,29 @@ struct Checkbox: View {
         .buttonStyle(.plain)
         // Where a text's baseline would sit, so it lines up with a title beside it.
         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + size * 0.3 }
-        .accessibilityLabel(item.isCompleted ? "Mark “\(item.title)” as not done" : "Complete “\(item.title)”")
-        .accessibilityValue(item.isCompleted ? (shown == .cancelled ? "Cancelled" : "Done") : "")
+        .accessibilityLabel(isClosed ? "Mark “\(item.title)” as not done" : "Complete “\(item.title)”")
+        .accessibilityValue(isClosed ? (shown == .cancelled ? "Cancelled" : "Done") : "")
     }
+
+    /// Closed, or closed from its row a moment ago and not yet written.
+    private var isClosed: Bool { item.isCompleted || model.closing.closing(item.id) != nil }
 
     private var shown: StatusCategory {
         if item.isCompleted { return cancelled || category == .cancelled ? .cancelled : .done }
+        if let closing = model.closing.closing(item.id) { return closing.category }
         if let category, !category.isClosed { return category }
         return .open
     }
 }
 
-/// The title, or a field while it's being renamed.
+/// The title, or a field while it's being renamed. Closing a task sweeps
+/// a line through it and greys it (D42).
 private struct TaskTitle: View {
     let item: TaskItem
     let model: TasksModel
     var selected = false
+    /// Done or cancelled, or closing (D42).
+    var closed = false
 
     var body: some View {
         if model.renamingId == item.id {
@@ -266,8 +282,7 @@ private struct TaskTitle: View {
             Text(item.title)
                 .fontWeight(selected ? .medium : nil)
                 .lineLimit(1)
-                .strikethrough(item.isCompleted)
-                .foregroundStyle(item.isCompleted ? .secondary : .primary)
+                .struckThrough(closed)
                 .help(item.title)
         }
     }

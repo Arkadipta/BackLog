@@ -2,20 +2,27 @@ import BackLogCore
 import SwiftUI
 
 /// The sync dot (spec, Visual design › Animated moments): idle, pulsing while
-/// syncing, amber after a failure. No spinners in the content.
+/// syncing, amber after a failure. No spinners in the content. Its colour
+/// eases; it breathes (scale and alpha, 700 ms each way) while syncing, but
+/// not with Reduce Motion, where its colour already says so (D42).
 struct SyncDotShape: View {
     let status: SyncStatus?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotion) private var reduced
     @State private var pulsing = false
 
     var body: some View {
+        let breathes = isSyncing && !reduced
         Circle()
             .fill(color)
+            .animation(Motion.or(.easeOut(duration: Motion.crossfadeSeconds), reduced: reduced), value: color)
             .frame(width: 8, height: 8)
-            .scaleEffect(isSyncing && pulsing && !reduceMotion ? 1.35 : 1)
-            .opacity(isSyncing && pulsing ? 0.45 : 1)
-            .animation(isSyncing ? .easeInOut(duration: 0.6).repeatForever(autoreverses: true) : .easeOut(duration: 0.2), value: pulsing)
-            .onChange(of: isSyncing, initial: true) { pulsing = isSyncing }
+            .scaleEffect(breathes && pulsing ? 1.35 : 1)
+            .opacity(breathes && pulsing ? 0.45 : 1)
+            .animation(
+                breathes ? .easeInOut(duration: Motion.pulseSeconds).repeatForever(autoreverses: true) : .easeOut(duration: 0.2),
+                value: pulsing
+            )
+            .onChange(of: breathes, initial: true) { pulsing = breathes }
             .accessibilityHidden(true)
     }
 

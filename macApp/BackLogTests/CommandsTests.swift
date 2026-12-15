@@ -84,11 +84,12 @@ struct CommandsTests {
         try await add("A", "B", "C")
         try select("B")
         models.perform(.complete)
+        // The selection moves on at once, while B's row waits, drawn done (D42),
+        // so the next Space completes C.
+        #expect(selectedTitle == "C")
+        #expect(models.navigation.selectionAfterRemoval == nil)
         try await eventually { titles == ["A", "C"] }
-        // The list view applies the pending selection when its rows change.
-        let pending = try #require(models.navigation.selectionAfterRemoval)
-        #expect(pending.removed != pending.next)
-        #expect(models.visibleRows.first { $0.id == pending.next }?.item?.title == "C")
+        #expect(selectedTitle == "C")
         #expect(manager.undoActionName == "Complete")
         models.perform(.undo)
         await models.undo.settle()

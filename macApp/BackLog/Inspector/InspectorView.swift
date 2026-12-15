@@ -317,7 +317,7 @@ private struct SubtasksBox: View {
                 InspectorHeading("Sub-tasks")
                 Spacer()
                 if let progress = detail.checklist.progress {
-                    Text("\(progress.done)/\(progress.total)")
+                    RollingText("\(progress.done)/\(progress.total)")
                         .font(.system(size: 12).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }

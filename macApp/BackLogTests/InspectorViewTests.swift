@@ -167,15 +167,17 @@ struct InspectorViewTests {
         let task = try #require(models.inspector.detail?.task)
         #expect(models.currentTask?.id == task.id)
 
+        let others = models.visibleRows.compactMap(\.item).filter { $0.id != task.id && !$0.isCompleted }
         models.perform(.complete, on: task)
+        // The selection moves on at once, as Space's does, and the row waits, drawn done (D42).
+        #expect(models.navigation.selectedTaskId != task.id || others.isEmpty)
         try await eventually { models.inspector.detail?.task.isCompleted == true }
-        // The list moves the selection on once the row goes, as for Space.
-        #expect(models.navigation.selectionAfterRemoval?.removed == task.id)
+        #expect(models.tasks.closing.closing(task.id) != nil)
 
         // Shown, but no longer a row (Completed is closed): it only reopens.
-        models.navigation.selectionAfterRemoval = nil
+        try await eventually { models.tasks.closing.closing(task.id) == nil }
         let done = try #require(models.inspector.detail?.task)
-        #expect(models.currentTask == nil)
+        #expect(models.currentTask?.id != task.id)
         models.perform(.complete, on: done)
         try await eventually { models.inspector.detail?.task.isCompleted == false }
         #expect(models.navigation.selectionAfterRemoval == nil)

@@ -11,6 +11,7 @@ struct BackLogApp: App {
         Window("BackLog", id: "main") {
             RootView()
                 .environment(app)
+                .followsReduceMotion()
                 .frame(minWidth: 720, minHeight: 420)
         }
         .defaultSize(width: 1080, height: 680)
@@ -19,10 +20,12 @@ struct BackLogApp: App {
         Settings {
             SettingsView()
                 .environment(app)
+                .followsReduceMotion()
         }
 
         MenuBarExtra {
             MenuBarView(app: app)
+                .followsReduceMotion()
         } label: {
             MenuBarLabel(app: app)
         }

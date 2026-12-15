@@ -305,7 +305,7 @@ struct SmartTile: View {
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(icon.color)
                     Spacer(minLength: 4)
-                    Text(count, format: .number)
+                    RollingCount(count)
                         .font(.title3.weight(.bold).monospacedDigit())
                 }
                 Spacer(minLength: 4)

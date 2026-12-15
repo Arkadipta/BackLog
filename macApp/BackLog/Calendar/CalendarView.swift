@@ -16,13 +16,33 @@ import UniformTypeIdentifiers
 struct CalendarView: View {
     let models: ReadyModels
     @FocusState private var focused: Bool
+    @Environment(\.reducedMotion) private var reduced
+    /// Which way the next month slides in: later months from the right (5.3).
+    @State private var forward = true
 
     var body: some View {
         let model = models.calendar
         Group {
             if let range = model.range {
                 switch model.mode {
-                case .month: CalendarMonthGrid(models: models, range: range, focus: takeFocus)
+                case .month:
+                    // The month whose days are read, so a new one slides in whole.
+                    let grid = monthGridRange(requested: range)
+                    VStack(spacing: 0) {
+                        // Every month has the same weekdays, so they stay put.
+                        WeekdayHeader(start: grid.lowerBound, leading: 0)
+                        Divider()
+                        ZStack {
+                            CalendarMonthGrid(models: models, range: grid, focus: takeFocus)
+                                .id(grid.lowerBound)
+                                .transition(reduced ? .opacity : .push(from: forward ? .trailing : .leading))
+                        }
+                        .animation(Motion.or(Motion.placement, reduced: reduced), value: grid.lowerBound)
+                        .clipped()
+                    }
+                    // Set as the month is asked for, a moment before its days
+                    // arrive, so the month going out has its direction too.
+                    .onChange(of: range.lowerBound) { _, start in forward = start > grid.lowerBound }
                 case .week: CalendarWeekView(models: models, range: range, focus: takeFocus)
                 }
             } else {
@@ -50,6 +70,13 @@ struct CalendarView: View {
     }
 
     private func takeFocus() { focused = true }
+
+    /// The read days, while they're a month's grid; else the range asked for
+    /// (the first read, or a switch from the week).
+    private func monthGridRange(requested: ClosedRange<Int64>) -> ClosedRange<Int64> {
+        guard let loaded = models.calendar.loadedRange, loaded.count > 7 else { return requested }
+        return loaded
+    }
 
     private func takeFocusIfWanted() {
         guard models.navigation.wantsListFocus else { return }
@@ -151,12 +178,10 @@ private struct CalendarMonthGrid: View {
     var body: some View {
         let weeks = Array(stride(from: range.lowerBound, through: range.upperBound, by: 7))
         VStack(spacing: 0) {
-            WeekdayHeader(start: range.lowerBound, leading: 0)
-            Divider()
             ForEach(weeks, id: \.self) { start in
                 HStack(spacing: 0) {
                     ForEach(0..<7, id: \.self) { offset in
-                        MonthCell(models: models, day: start + Int64(offset), focus: focus)
+                        MonthCell(models: models, day: start + Int64(offset), month: range.lowerBound + 7, focus: focus)
                         if offset < 6 { Divider() }
                     }
                 }
@@ -220,6 +245,8 @@ private struct DayNumber: View {
 private struct MonthCell: View {
     let models: ReadyModels
     let day: Int64
+    /// A day of the grid's month, which may be sliding out (5.3).
+    let month: Int64
     let focus: () -> Void
     @State private var targeted = false
 
@@ -230,7 +257,7 @@ private struct MonthCell: View {
         let model = models.calendar
         let entries = model.day(day)?.entries ?? []
         let isSelected = model.selectedDay == day
-        let inMonth = model.selectedDay.map { CalendarDays.isSameMonth($0, day) } ?? true
+        let inMonth = CalendarDays.isSameMonth(month, day)
         GeometryReader { geometry in
             let capacity = max(1, Int((geometry.size.height - Self.headerHeight - 4) / Self.rowHeight))
             let shown = MonthCellLayout.window(entries, capacity: capacity, selected: isSelected ? model.selectedEntryId : nil)

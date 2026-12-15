@@ -199,6 +199,9 @@ final class ReadyModels {
         let addField = QuickAddModel(tasks: tasks, lists: lists, contexts: contexts, settings: settings)
         self.addField = addField
         tasks.addingChanged = { [weak addField] in addField?.reset() }
+        dateViews.closing = tasks.closing
+        contexts.closing = tasks.closing
+        menuBar.closing = tasks.closing
         reminders = RemindersModel(repository: data.reminders, tasks: data.tasks, undo: undo, notifications: notifications)
         backup = BackupModel(repository: data.backups)
         sync = SyncModel(data: data, settings: settings, secrets: secrets ?? InMemorySecretStore(), timing: secrets == nil ? nil : SyncTriggers.Timing())
@@ -208,6 +211,7 @@ final class ReadyModels {
         dateViews.start()
         reminders.start()
         if secrets != nil { sync.start() }
+        tasks.closing.onReleased = { [weak self] _, closing in self?.claimAllClear(after: closing) }
     }
 
     /// Shows the task selected in its list, with the inspector open: a
