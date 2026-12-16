@@ -913,6 +913,32 @@ The Mac redesign tasks (5.10–5.14) share these rules:
 - Screenshots in light and dark.
 
 **Notes:**
+- **Where things are.**
+
+  | Item | File |
+  | --- | --- |
+  | `SortButton` (the toolbar's menu, lit with the accent while a sort is on), `SortMenu` (the six sorts, then the two directions, default first), `TaskSort.summary` ("Sort: Title, A–Z") | `macApp/BackLog/Tasks/SortViews.swift` |
+  | `TaskListModel.sort`, `setSort`, `canDrag(_:)`; `shown` is `filtered(…).sorted(sort:)` | `macApp/BackLog/Tasks/TaskListModel.swift` |
+  | `AppSettings.listSorts`, `sort(forList:)`, `setSort(_:forList:)` | `macApp/BackLog/Settings/AppSettings.swift` |
+  | The sort's capsule after the filter's, in `TitleFilterBar` | `macApp/BackLog/Tasks/FilterViews.swift` |
+  | ⌘↑/⌘↓ and Tab under a sort (a notice), N at the end | `macApp/BackLog/Keys/Commands.swift` |
+  | Preview kinds `sorted` (Inbox, Title A–Z, Completed open) and `sortedAndFiltered` (Work, High, Due date) | `macApp/BackLog/App/MainView.swift` |
+  | `SortTests` (3) | `macApp/BackLogTests/SortTests.swift` |
+
+- **The button.** In the toolbar's glass group, right of Filter, on list screens only (`canFilter`). It's a `Menu`: a "Sort By" section of `SortBy`'s six labels with a tick on the one that's on, then, for a sort other than Manual, a "Direction" section with its two `directionLabel`s, the default first ("Newest first", "Oldest first"; "A–Z", "Z–A"; "Soonest first", "Latest first"). Picking a sort starts it in its default direction; picking the one that's on changes nothing. With a sort on, the icon (`arrow.up.arrow.down`) sits on an accent capsule as Filter's does; help and VoiceOver say which ("Sort: Title, A–Z"; value "Title, A–Z" or "Manual"). No menu-bar item or key: D46 asks for neither.
+- **Which sort is on** shows as a capsule beside the title, after the filter's ("Sort: Due date, Soonest first"), whose × goes back to Manual. The counts line doesn't change with the sort.
+- **The list.** `shown` sorts after the filter, so rows, J/K, Space's next row, the Completed group and the counts all follow it. Sub-tasks stay in manual order under their task.
+- **Moving is off under a sort** (D46): task rows get `moveDisabled`; sub-task rows still drag within their checklist, since that order is still the one shown. `move` refuses a task's drop too. ⌘↑/⌘↓ on a task and Tab show a notice ("The list is sorted by title. Choose Manual in Sort to move a task here."), as Tab under a sort would otherwise put the task under the one above it in manual order, which may not be the row above. N with a row selected opens the field at the end instead of under the row; the new task takes the manual end and shows where the sort puts it.
+- **Kept per list** in the profile's UserDefaults, a dictionary under `listSorts` (list id → `encode()`) next to `listFilters`. Manual removes the entry.
+- **Evidence, 16 Dec 2026.**
+  - `xcodegen generate && xcodebuild -scheme BackLog -destination 'platform=macOS,arch=arm64' test`: 252 tests in 33 suites pass (249 before). `SortTests`:
+    - `eachSortOrdersTheListAndIsKeptForIt`: a list seeded with tasks made, edited, closed and reopened 5 ms apart, so each date sort has one answer, with accents and case in the titles and two tasks due the same day (all-day and 9:00). All six sorts in both directions are checked against hand-written orders for the open rows, the Completed group and J/K's rows; then Title Z–A is stored as `title:desc`, the Inbox has none, coming back gives Z–A again, a new `AppSettings` reads it, and Manual removes it.
+    - `theSortOrdersWhatTheFilterKeeps`: Overdue keeps two rows, Title Z–A orders them, and the counts stay "2 of 5 open · 0 of 2 done".
+    - `dragIsOffUnderASort`: every row drags in manual order; under Title, task rows don't and sub-task rows do; a drop that got through writes nothing; ⌘↑ and Tab show the notice and change nothing; N opens the end field; a new task "avocado" takes the manual end and shows second, by title; back to Manual, rows drag again.
+  - Mutation check: without the sort in `shown`, `eachSortOrdersTheListAndIsKeptForIt` fails on every sort but Manual.
+  - `MainWindowTests` draws the two new window kinds.
+  - **Screenshots** in the scratch profile (1200 × 760 window), seeded with `PreviewData`, dark and light: the Inbox by Title A–Z with the Sort menu open (ticks on Title and A–Z), and Work filtered to High and sorted by Due date (both capsules, both buttons lit). For the open menu, a temporary Debug hook (not committed) posted a click on the button with `NSApp.postEvent`; posting Down ×6 and Return into the open menu (on a `.common`-mode timer, as the menu tracks) picked Due date, and the list showed it, overdue first and the undated tasks last. Switching sorts at runtime seven times redrew the rows in each order. Once, on the first seeded launch, the window kept the manual order under Title A–Z; four later launches, seeded and not, didn't repeat it, so it's noted, not fixed. Scratch profile relaunched empty and deleted afterwards; the real BackLog reopened.
+  - Not tried: Full Keyboard Access on the toolbar menu (Accessibility is off here). The Release copy in `/Applications` isn't updated.
 
 ---
 

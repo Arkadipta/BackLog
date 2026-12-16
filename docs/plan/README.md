@@ -147,7 +147,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.17 | Mac motion fixes: menu-bar sub-tasks and the strike-through | 5.3 | done |
 | 5.18 | Android: expand sub-tasks in task rows | 5.7, 5.4 | todo |
 | 5.19 | Notes and fields on task rows | 5.7, 5.11 | todo |
-| 5.20 | Sorting on the Mac | 1.13, 5.13 | todo |
+| 5.20 | Sorting on the Mac | 1.13, 5.13 | done |
 | 5.21 | Sorting on Android | 1.13, 5.8 | todo |
 | 5.22 | The list setting to delete completed tasks | 1.14 | todo |
 
