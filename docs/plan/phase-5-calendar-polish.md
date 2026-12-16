@@ -924,6 +924,30 @@ The Mac redesign tasks (5.10–5.14) share these rules:
 - A long row still fits its due chip on the Mac, and wraps as before on Android.
 
 **Notes:**
+- **Where things are.**
+
+  | Item | File |
+  | --- | --- |
+  | `TaskItem.hasNotes` (white space alone doesn't count), `TaskItemTest` | `shared/…/model/Entities.kt`, `commonTest/…/model/TaskItemTest.kt` |
+  | `NotesMark`, `FieldsChip` (`spoken`), `RowChips.Fit` and `titleMinWidth` | `macApp/BackLog/Tasks/TaskRowView.swift` |
+  | `MetaChip.notes`, `MetaChip.fields(count:)`, both in the gallery | `macApp/BackLog/Components/MetaChip.swift` |
+  | The menu bar's row (`MenuBarTaskRow`, now internal so a test can host it) and its `chips(_:)` | `macApp/BackLog/MenuBar/MenuBarView.swift` |
+  | `NotesMark`, `FieldsChip`, `spokenFields`; `MetaChip` with empty text draws the icon alone | `androidApp/…/ui/tasks/TaskRow.kt`, `MetaChip.kt` |
+
+- **No new drawable.** The build list asked for one, but `ic_notes` and `ic_sell` were already in `res/drawable` (quick-add's notes and field tokens use them), so the rows use those.
+- **What shows** is D47 with its 5.19 refinements in decisions.md: the order, the tag and count, the help tag and spoken labels ("Has notes"; "Fields: ticket, BL-42; room, 4.12"), and why search hits don't get them.
+- **A busy Mac row gives way.** Before 5.19 a row with every chip already needed 684 pt (590 pt of chips), more than a 490 pt list (the 720 pt minimum window less the 230 pt sidebar); the due chip went out of view. D47's two chips made it 762 pt. Now `RowChips` is a `ViewThatFits` over `Fit`'s six steps (all; one context and a count; no notes or fields; no reminder, contexts or repeat; status and due; due alone), and the title's column has a 120 pt minimum, so chips drop before the title is cut below that. The menu bar's row uses the same steps for its status, notes, fields, repeat, due and priority, with a 90 pt title. Rows with room show every chip, as before. Android's chips are in a `FlowRow`, so they wrap and nothing drops.
+- **Preview data.** On both platforms the Inbox's rows now have fields alone ("Hello Test Task."), notes alone ("Do laundry"), both ("Ship the redesign" on the Mac, the landlord row on Android), neither, and notes of white space alone ("Sync from android"). Android's landlord row got no contexts: with `@home` it would match `ListFilteredToNothing`'s filter.
+- **Evidence, 16 Dec 2026.**
+  - `:shared:allTests :shared:testAndroidHostTest`: 479 on jvm, 481 on macosArm64 and 479 on the Android host pass, with `TaskItemTest.notesThatAreOnlyWhiteSpaceDontCount` (null, empty, spaces, newlines and tabs, no-break and em spaces don't count; text, a heading and `-` do).
+  - `xcodegen generate && xcodebuild -scheme BackLog -destination 'platform=macOS,arch=arm64' test`: 254 tests in 33 suites pass (252 before). New in `MainWindowTests`:
+    - `rowsShowNotesAndFields`: on the seeded Inbox, fields alone, notes alone, both, neither and white-space notes; each chip widens the row's chips by its own width plus the 6 pt gap, white-space notes add nothing; the spoken fields.
+    - `aLongRowStillFitsItsDueChip`: a row with a long title and every chip. `Fit`'s steps get narrower one by one, the chips take each step when offered just its width, never go below the due chip alone, and show all with room. The whole row is over 700 pt with room and fits 490 pt; the menu bar's row fits 360 pt. Before the steps, this test failed at 762 pt.
+  - `MainWindowTests` and `ComponentsTests` draw the Inbox (`MainWindow-list-light/dark.png`) and the chip gallery with the new chips, in light and dark. Checked by eye: the mark and the tag sit between the contexts and the due date, and the white-space row is bare.
+  - `:androidApp:assembleDebug :androidApp:testDebugUnitTest :androidApp:lintDebug` pass, lint with only the known `MissingApplicationIcon` warning.
+  - `ANDROID_SERIAL=emulator-5554 ./gradlew :androidApp:connectedDebugAndroidTest`: 143 tests pass on `BackLog_API_36`.
+  - `PreviewsTest` on the same emulator (run with `am instrument`): the task-row previews (dark, light, black, 1.3× text) have two "Has notes" chips, "Fields: ticket, BL-42" and "Fields: flat, 4B; landlord, Mr Rao". Checked by eye in dark, light and 1.3× text: the chips come last and wrap onto a new line as before.
+  - Not checked: the menu bar's steps with a mutation (the main window's were), and the Release copy in `/Applications` isn't updated.
 
 ---
 

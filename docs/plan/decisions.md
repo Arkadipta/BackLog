@@ -533,6 +533,12 @@ The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are i
 - "Per screen while the app runs": each list, Today, Planned, each context and the calendar keeps its own set, through a rotation and a visit elsewhere, until the process ends. Expanding a task on one screen doesn't expand it on another.
 - Ticking a sub-task here shows no snackbar, as in the task's details. A closed task keeps its sub-tasks expanded under it in the Completed group.
 
+*Refined in 5.19 (notes and fields):*
+- **Order.** On the Mac: status, priority, reminder, sub-tasks, contexts, notes, fields, repeat, due. The menu bar's rows have no contexts, so the two follow the status there. On Android they come last, after the contexts, and wrap with the rest.
+- **The chip and the mark.** The fields chip is the tag icon (SF Symbol `tag`, Material Symbols `sell`, as quick-add's field token) and the count. The Mac's help tag lists the fields one a line as `key: value`; VoiceOver and TalkBack say "Fields: ticket, BL-42; room, 4.12". The notes mark's help and spoken label are "Has notes". `TaskItem.hasNotes` (shared) decides, so white space alone counts the same on both.
+- **A busy Mac row gives way.** A row with every chip could already be wider than the list before 5.19, and pushed the due chip out of view. Now the title gives way down to 120 pt (90 pt in the menu bar), and then the chips do, in steps: two contexts become one and a count, then the notes mark and fields go, then the reminder, contexts and repeat, then the priority and sub-task count, then the status. The due chip always stays. The inspector shows all of them. Android's chips wrap onto more lines, so they never drop.
+- **Search hits** don't get them: a hit already shows where its text matched in the notes, and has no fields (as 5.18 left search out).
+
 **D48. Swipe to delete a completed task (Android).** On a completed task, a right-to-left swipe deletes it, with its sub-tasks, and the Undo snackbar (D44 keeps it). The action uses the error colours and the delete icon; an open task's left swipe stays Reschedule. It's on every screen whose rows swipe. A completed sub-task in the task's details doesn't swipe.
 
 **D49. Deleting completed tasks after a while (schema delta).**
