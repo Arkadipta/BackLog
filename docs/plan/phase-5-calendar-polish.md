@@ -881,6 +881,34 @@ The Mac redesign tasks (5.10–5.14) share these rules:
 - Screenshots in light and dark of a list with one task expanded.
 
 **Notes:**
+- **Where things are:** `androidApp/…/`.
+
+  | Item | File |
+  | --- | --- |
+  | `ExpandedTasks` (`graph.expanded`): each screen's expanded task ids, kept for the process | `data/ExpandedTasks.kt` |
+  | `Expansions` (ids, checklists, folding), `GroupRow` (a task or a sub-task), `withSubtasks`, `SubtaskRow` | `ui/tasks/Subtasks.kt` |
+  | `TaskActionsViewModel(graph, screen)`: `expansions` (each expanded task's `checklist` flow), `toggleExpanded`, `toggleSubtask` | `ui/tasks/TaskActionsViewModel.kt` |
+  | `ProgressChip`, the chip as the control; `TaskRow(expanded = …)`; `MetaChip`'s `trailing` slot | `ui/tasks/TaskRow.kt`, `ui/tasks/MetaChip.kt` |
+  | Previews `ListExpanded`, `ListExpandedLight` (`PreviewTasks.expanded`) | `ui/lists/ListScreen.kt` |
+  | `SubtaskRowsTest` (connected 4, unit 6); `AppHarness.launchToRecreate` and `recreate` | `androidTest/…`, `test/…` |
+
+- **Screens and keys.** A list (`list:<id>`), Today (`today`), Planned (`planned`), a context (`context:<id>`) and the calendar's agenda (`calendar`) pass their key to `TaskActionsViewModel`. Search doesn't expand: its rows are search hits with no progress chip, and a hit can be a sub-task (D47's 5.18 refinement). Expanded ids live in `AppGraph`, not the view model, so they outlast a rotation and a visit to another screen, until the process ends. A task stays in its screen's set when it loses its sub-tasks (`withSubtasks` shows nothing without a `progress`), as on the Mac.
+- **Rows.** Each screen builds its group from `tasks.withSubtasks(expansions)`: a task, then its sub-tasks in checklist order, keyed `subtask:<id>`, content type `subtask`. They're rows of the task's segmented group, so `SegmentPosition` and the corners (5.4) include them, and `animateItem` slides the rows under them. In a list, `rows()` applies the reorder order first, then the sub-tasks, and leaves out the lifted row's (`hidden = reorder.draggedKey`); the calendar does the same for a task dragged onto a day. `ReorderState` only moves keys it was given, so sub-task rows sit between peers without taking part; moving up past an expanded task needs the lifted row above that task's own middle.
+- **The sub-task row** is 48 dp at least: its 20 dp checkbox glyph centred in a 48 dp target 44 dp in, so the glyph's left edge is under the task's title (58 dp in), then the title in `bodyMedium`, struck through and greyed with the row's sweep (`strikeThrough`, D42). The tick calls `toggleSubtask`: `complete`/`uncomplete` with no snackbar, as `TaskDetailViewModel.toggleSubtask`. A tap opens the parent's details (TalkBack: "Open “Trip”"). No swipe, drag or menu.
+- **The chip.** Where `expanded` isn't null, `ProgressChip` adds a 16 dp chevron in the chip's colour, -90° folded, 0° open (`animateFloatAsState`, as the Completed pill). It's its own TalkBack node: "2 of 5 sub-tasks done", state "Collapsed"/"Expanded", a button whose action is "Show sub-tasks"/"Hide sub-tasks". The chip is 26 dp high; Compose widens a small target's touch area to 48 dp, so it isn't padded.
+- **Remove animations.** `animateItem` is instant then, so `SubtaskRow` fades itself in (150 ms at full speed, `motionSpeed`). Folding fades the rows out first: `toggleExpanded(fade = true)` marks the task `folding` for `CROSSFADE_MILLIS`, during which its rows are `leaving` and the chip already says Collapsed; a second tap meanwhile keeps them. A row composed while Remove animations is on also fades in when it scrolls into view; prefetching usually composes it before then.
+- **Rotation in tests.** `AppHarness.recreate(container)` calls `ActivityScenario.recreate()` and sets the app on the new activity in its `onCreate` (an activity lifecycle callback), as `MainActivity` does. Content set with the rule's `setContent` saves its state under another key, so a test that rotates starts with `launchToRecreate()`, which shows the app the same way. The test clock doesn't drive that content. The rule is now `createAndroidComposeRule<ComponentActivity>()`, which `createComposeRule()` wraps. A rotation of the real app on the emulator kept the open list, as expected.
+- **Evidence, 16 Dec 2026.**
+  - `:androidApp:testDebugUnitTest`: 76 pass (70 before). New unit `SubtaskRowsTest` (6): rows unchanged with nothing expanded; an expanded task followed by its sub-tasks in order; nothing until the checklist is read, nothing for a task no longer expanded or with no sub-tasks left; a lifted task's left out; folding rows marked `leaving` with the chip collapsed; a row that can't expand (a ghost) shows none. `lintDebug`: 0 errors, the 1 known warning (no app icon). No `Color(0x…)` outside `ui/theme/`.
+  - `ANDROID_SERIAL=emulator-5554 :androidApp:connectedDebugAndroidTest` on `BackLog_API_36`: 143 pass (139 before), no existing test changed. New `SubtaskRowsTest`:
+    - `expandingShowsTheSubtasksInOrderAndTickingOneChangesTheChip`: the chip says Collapsed and "Show sub-tasks", no sub-tasks shown; a tap shows them under the task in order, before the next task, the glyph's left edge within 1 dp of the task title's; ticking "Book hotel" writes it at once, the chip reads 1 of 3 and the rows stay in place; unticking gives 0 of 3 and no snackbar either way; a tap on the chip hides them.
+    - `aSubtaskOpensItsParentAndCantBeSwiped`: swiping a sub-task either way changes nothing and asks nothing; a tap opens Trip's details.
+    - `eachScreenKeepsWhatsOpenAcrossARotationAndAVisitElsewhere`: expanded in the Inbox, kept through a recreate; Today has its own set (folded there), kept through a recreate; back in the Inbox after Today, still expanded.
+    - `aTaskClosedWithItsSubtasksShowsThemDoneInCompleted`: ticking all three sub-tasks gives 3 of 3; the closed task shows them under it in the Completed group, still expanded.
+    - `PreviewsTest` draws `ListExpanded` and `ListExpandedLight` and checks the order "Do laundry", its open sub-tasks, and the chip.
+  - Mutation check: with a store per view model instead of the app's, the rotation test fails where it comes back to the Inbox.
+  - **Screenshots** on the API 36 emulator, BackLog's own colours, dark and light, seeded through a throwaway instrumented class (not committed, its in-memory database gone with it): the Inbox with "Plan the Goa trip" expanded (1/4, one done and struck through), the next rows under its sub-tasks, and "Do laundry" folded with its chevron pointing right.
+  - Not tried on your phone, and not on API 31.
 
 ---
 

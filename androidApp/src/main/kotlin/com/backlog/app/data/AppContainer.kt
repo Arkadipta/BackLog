@@ -167,6 +167,9 @@ class AppGraph(
     val messages = Messages()
     val writes = Writes(scope, messages::show)
 
+    /** Rows whose sub-tasks show, per screen (5.18). */
+    val expanded = ExpandedTasks()
+
     /** The snackbar's Undo (D15). */
     fun undo(message: Message) {
         val set = message.undo ?: return

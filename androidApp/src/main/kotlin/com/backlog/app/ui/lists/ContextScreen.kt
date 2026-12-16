@@ -21,13 +21,17 @@ import com.backlog.app.ui.common.segmentedItems
 import com.backlog.app.ui.quickadd.QuickAddButton
 import com.backlog.app.ui.quickadd.QuickAddDefaults
 import com.backlog.app.ui.quickadd.QuickAddScreen
+import com.backlog.app.ui.tasks.GroupRow
 import com.backlog.app.ui.tasks.RowContext
+import com.backlog.app.ui.tasks.SubtaskRow
 import com.backlog.app.ui.tasks.TaskActionsViewModel
 import com.backlog.app.ui.tasks.TaskPrompts
 import com.backlog.app.ui.tasks.TaskRow
-import com.backlog.app.ui.tasks.rememberLingering
+import com.backlog.app.ui.tasks.contentType
 import com.backlog.app.ui.tasks.rememberDateFormats
+import com.backlog.app.ui.tasks.rememberLingering
 import com.backlog.app.ui.tasks.rowContext
+import com.backlog.app.ui.tasks.withSubtasks
 import com.backlog.app.ui.theme.contextColor
 import com.backlog.app.ui.theme.contextPalette
 import com.backlog.model.ContextContents
@@ -52,8 +56,9 @@ class ContextViewModel(graph: AppGraph, contextId: String) : ViewModel() {
 @Composable
 fun ContextScreen(contextId: String, open: (Route) -> Unit, onBack: () -> Unit) {
     val model = graphViewModel { ContextViewModel(it, contextId) }
-    val actions = graphViewModel { TaskActionsViewModel(it) }
+    val actions = graphViewModel { TaskActionsViewModel(it, "context:$contextId") }
     val state by model.state.collectAsStateWithLifecycle()
+    val expansions by actions.expansions.collectAsStateWithLifecycle()
     val contents = state?.contents
     val deleted = state != null && contents == null
     LaunchedEffect(deleted) { if (deleted) onBack() }
@@ -87,14 +92,18 @@ fun ContextScreen(contextId: String, open: (Route) -> Unit, onBack: () -> Unit) 
                 )
             }
         }
-        segmentedItems(tasks, key = { it.task.id }, contentType = { "task" }) { summary, position ->
-            TaskRow(
-                summary, context, formats, actions,
-                onOpen = { open(TaskRoute(summary.task.id)) },
-                Modifier.animateItem(),
-                position = position,
-                showsList = true,
-            )
+        segmentedItems(tasks.withSubtasks(expansions), key = { it.key }, contentType = { it.contentType }) { row, position ->
+            when (row) {
+                is GroupRow.Task -> TaskRow(
+                    row.item, context, formats, actions,
+                    onOpen = { open(TaskRoute(row.item.task.id)) },
+                    Modifier.animateItem(),
+                    position = position,
+                    showsList = true,
+                    expanded = expansions.isExpanded(row.item.task.id),
+                )
+                is GroupRow.Subtask -> SubtaskRow(row, context, actions, Modifier.animateItem(), position) { open(TaskRoute(it)) }
+            }
         }
     }
     TaskPrompts(actions, state?.context, formats)
