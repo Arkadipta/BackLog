@@ -319,7 +319,7 @@ private struct MenuBarContent: View {
 }
 
 /// A task: tick it, show its sub-tasks, or click it to open it in the main window.
-private struct MenuBarTaskRow: View {
+struct MenuBarTaskRow: View {
     let summary: TaskSummary
     /// A future repeat in the calendar (D26): faint, and it can't be ticked.
     var isGhost = false
@@ -353,31 +353,56 @@ private struct MenuBarTaskRow: View {
                         .lineLimit(1)
                         // Closed from here a moment ago: it waits, drawn done (D42).
                         .struckThrough(closing != nil)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(minWidth: Self.titleMinWidth, maxWidth: .infinity, alignment: .leading)
                     if showsList, let list {
                         Text(list.name)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
-                    if summary.status.showsOnRow {
-                        StatusChip(status: summary.status)
+                    // As in the main window, the chips give way in steps, and the due date stays (5.19).
+                    ViewThatFits(in: .horizontal) {
+                        chips(.all)
+                        chips(.noHints)
+                        chips(.essentials)
+                        chips(.statusAndDue)
+                        chips(.dueOnly)
                     }
-                    RepeatMark(item: item)
-                    if models.menuBar.shown == .calendar {
-                        // The heading says the day.
-                        if let time = item.dueTime {
-                            Text(DueLabel.text(time)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        }
-                    } else if showsDue {
-                        DueChip(item: item, today: models.dateViews.currentDate)
-                    }
-                    PriorityMark(priority: item.priority)
+                    .layoutPriority(1)
                 }
             }
         }
         .opacity(isGhost ? 0.5 : models.tasks.closing.isHidden(item.id) ? 0 : 1)
         .modifier(MenuBarRowBackground())
+    }
+
+    /// What a title keeps before the chips start to give way.
+    static let titleMinWidth: CGFloat = 90
+
+    /// The status, the notes mark and fields (D47), repeat, due and
+    /// priority, as `fit` allows.
+    func chips(_ fit: RowChips.Fit) -> some View {
+        HStack(spacing: 8) {
+            if fit.status, summary.status.showsOnRow {
+                StatusChip(status: summary.status)
+            }
+            // Before the due date, as in the main window (D47).
+            if fit.hints {
+                NotesMark(item: item)
+                FieldsChip(fields: summary.fields)
+            }
+            if fit.repeats { RepeatMark(item: item) }
+            if models.menuBar.shown == .calendar {
+                // The heading says the day.
+                if let time = item.dueTime {
+                    Text(DueLabel.text(time)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            } else if showsDue {
+                DueChip(item: item, today: models.dateViews.currentDate)
+            }
+            if fit.priority { PriorityMark(priority: item.priority) }
+        }
+        .fixedSize()
     }
 
     /// Only a task with sub-tasks has one; the others keep its room, so the

@@ -89,16 +89,21 @@ enum PreviewData {
     // MARK: Tasks
 
     /// Rows for the Inbox, as in the handoff's mockup, with a done one.
+    /// Rows with notes, fields, both and neither (D47); "Sync from android"
+    /// has notes of white space alone, which show no mark.
     static let inboxRows: [TaskSummary] = [
         task("Help", progress: (0, 1)),
         task(
             "Hello Test Task.", status: "ONGOING", due: day(1), at: time(15, 0), progress: nil,
             contexts: [], fields: [TaskField(key: "ticket", value: "BL-42")]
         ),
-        task("Do laundry", due: today, progress: (0, 1), contexts: ["home"]),
-        task("Sync from android"),
+        task("Do laundry", due: today, progress: (0, 1), contexts: ["home"], notes: "Cold wash for the darks."),
+        task("Sync from android", notes: "  \n "),
         task("Pay rent", due: day(-2), priority: .high, contexts: ["home", "phone", "computer"]),
-        task("Ship the redesign", status: "WAITING", due: day(4), priority: .medium, contexts: ["office"]),
+        task(
+            "Ship the redesign", status: "WAITING", due: day(4), priority: .medium, contexts: ["office"],
+            fields: [TaskField(key: "figma", value: "v3"), TaskField(key: "owner", value: "Sam")], notes: "Waiting on review."
+        ),
         task("Old idea", status: "CANCELLED", completed: true),
         task("Book flights", due: day(-1), completed: true),
     ]
@@ -119,10 +124,10 @@ enum PreviewData {
     static func task(
         _ title: String, list: TaskList = inbox, status: String? = nil, due: Kotlinx_datetimeLocalDate? = nil,
         at time: Kotlinx_datetimeLocalTime? = nil, priority: Priority = .none, progress: (Int32, Int32)? = nil,
-        contexts: [String] = [], fields: [TaskField] = [], completed: Bool = false
+        contexts: [String] = [], fields: [TaskField] = [], notes: String? = nil, completed: Bool = false
     ) -> TaskSummary {
         let item = TaskItem(
-            id: "task-" + title.lowercased().filter(\.isLetter), listId: list.id, parentId: nil, title: title, notesMd: nil,
+            id: "task-" + title.lowercased().filter(\.isLetter), listId: list.id, parentId: nil, title: title, notesMd: notes,
             priority: priority, dueDate: due, dueTime: time, reminder: nil, rrule: nil, repeatFrom: .due,
             seriesId: nil, completedAt: completed ? KotlinLong(value: 0) : nil, sortKey: title
         )

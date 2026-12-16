@@ -7,7 +7,7 @@ extension Color {
 }
 
 /// One of a task's details on its row: a status, reminder, sub-task count,
-/// context or due date (the handoff's order). 20 pt tall with 6 pt corners
+/// context, notes mark, field count or due date (the handoff's order, D47). 20 pt tall with 6 pt corners
 /// and 11 pt text in tabular figures, so a count or a time doesn't jitter.
 /// A tinted chip has a fill of its colour; a plain one has the quaternary
 /// fill. On a selected row the chip turns white, like the row's text.
@@ -98,6 +98,14 @@ extension MetaChip {
         MetaChip(text: text, icon: "bell")
     }
 
+    /// A task with notes (D47): the icon alone.
+    static let notes = MetaChip(text: "", icon: "note.text")
+
+    /// How many `key:value` fields a task has (D47).
+    static func fields(count: Int) -> MetaChip {
+        MetaChip(text: "\(count)", icon: "tag")
+    }
+
     static func progress(_ progress: SubtaskProgress) -> MetaChip {
         MetaChip(text: "\(progress.done)/\(progress.total)", icon: "checklist", rolls: true)
     }
@@ -140,6 +148,11 @@ struct MetaChipGallery: View {
                     MetaChip.list(PreviewData.inbox)
                 }
                 HStack(spacing: 6) {
+                    MetaChip.notes
+                    MetaChip.fields(count: 2)
+                    MetaChip(text: "", icon: "repeat")
+                }
+                HStack(spacing: 6) {
                     ForEach([Priority.low, .medium, .high], id: \.self) { MetaChip.priority($0) }
                 }
                 HStack(spacing: 6) {
@@ -157,6 +170,8 @@ struct MetaChipGallery: View {
                     MetaChip.context("home")
                     MetaChip.due(DueLabel(date: today, time: nil, today: today), completed: false)
                     MetaChip.progress(SubtaskProgress(done: 0, total: 1))
+                    MetaChip.notes
+                    MetaChip.fields(count: 1)
                 }
                 .padding(6)
                 .background(Color.accentColor, in: .rect(cornerRadius: 8))
