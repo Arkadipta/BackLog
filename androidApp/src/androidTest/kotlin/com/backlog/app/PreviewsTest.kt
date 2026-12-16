@@ -60,6 +60,8 @@ import com.backlog.app.ui.lists.SortMenuBlack
 import com.backlog.app.ui.lists.SortMenuDark
 import com.backlog.app.ui.lists.SortMenuLight
 import com.backlog.app.ui.lists.ListLargeText
+import com.backlog.app.ui.lists.ListExpanded
+import com.backlog.app.ui.lists.ListExpandedLight
 import com.backlog.app.ui.lists.ListLight
 import com.backlog.app.ui.lists.ListThreeHundred
 import com.backlog.app.ui.lists.TitleBlocksPreview
@@ -117,6 +119,8 @@ class PreviewsTest {
         Shown("list-filtered-to-nothing", 700.dp) { ListFilteredToNothing() },
         Shown("list-sorted", 1100.dp) { ListSorted() },
         Shown("list-filtered-and-sorted", 700.dp) { ListFilteredAndSorted() },
+        Shown("list-expanded", 1100.dp) { ListExpanded() },
+        Shown("list-expanded-light", 1100.dp) { ListExpandedLight() },
         Shown("sort-menu-dark", null) { SortMenuDark() },
         Shown("sort-menu-light", null) { SortMenuLight() },
         Shown("sort-menu-black", null) { SortMenuBlack() },
@@ -255,6 +259,14 @@ class PreviewsTest {
                     assertTrue("no hint with many", !isShown("Type @ in quick add to tag a task with a context."))
                 }
                 "home-search-nothing" -> assertTrue(isShown("No lists match “zzz”."))
+                "list-expanded", "list-expanded-light" -> {
+                    // "Do laundry", then its sub-tasks, then the next task.
+                    val tasks = titlesFromTop()
+                    val laundry = tasks.indexOf("Do laundry")
+                    assertEquals(listOf("Do laundry", "Towels", "Fold the whites"), tasks.subList(laundry, laundry + 3))
+                    assertTrue(isShown("Darks"))
+                    assertTrue(compose.onAllNodesWithContentDescription("1 of 3 sub-tasks done").fetchSemanticsNodes().isNotEmpty())
+                }
                 "task-details-subtask" -> {
                     assertTrue(isShown("Sub-task of"))
                     assertTrue(isShown("Plan the Goa trip"))

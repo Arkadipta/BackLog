@@ -1,10 +1,16 @@
 package com.backlog.app
 
+import android.app.Activity
+import android.app.Application
 import android.content.Context
+import android.os.Bundle
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -30,7 +36,7 @@ import org.junit.Rule
 /** The whole app over an in-memory database. Run on an emulator only (androidApp/build.gradle.kts). */
 @OptIn(ExperimentalComposeUiApi::class)
 abstract class AppHarness {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     protected val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     protected lateinit var data: LocalData
@@ -61,13 +67,57 @@ abstract class AppHarness {
     protected fun launch(reminderSystem: ReminderSystem? = null): AppContainer = show(container(reminderSystem))
 
     protected fun show(container: AppContainer): AppContainer {
-        compose.setContent {
-            // No on-screen keyboard: Compose's idling doesn't wait for its
-            // animation, so a tap could land where a button was a moment ago.
-            InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) { BackLogApp(container) }
-        }
+        compose.setContent { App(container) }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Inbox").fetchSemanticsNodes().isNotEmpty() }
         return container
+    }
+
+    /**
+     * Shows the app as `MainActivity` does, with `setContent` in `onCreate`,
+     * for a test that [recreate]s it. The rule's own `setContent` saves its
+     * state under another key, so a screen opened under it wouldn't come back.
+     * The test clock doesn't drive this content.
+     */
+    protected fun launchToRecreate(): AppContainer {
+        val container = container()
+        recreate(container)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Inbox").fetchSemanticsNodes().isNotEmpty() }
+        return container
+    }
+
+    /**
+     * A configuration change, as a rotation makes: the activity is made again,
+     * keeping its view models and restoring its saved state (the screens open),
+     * and the app is set on it again in `onCreate`. Start with [launchToRecreate].
+     */
+    protected fun recreate(container: AppContainer) {
+        val app = context.applicationContext as Application
+        // In onCreate, as MainActivity sets it: set any later and the saved state is passed over.
+        val setsContent = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                if (activity is ComponentActivity) activity.setContent { App(container) }
+            }
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        }
+        app.registerActivityLifecycleCallbacks(setsContent)
+        try {
+            compose.activityRule.scenario.recreate()
+        } finally {
+            app.unregisterActivityLifecycleCallbacks(setsContent)
+        }
+        compose.waitForIdle()
+    }
+
+    @Composable
+    private fun App(container: AppContainer) {
+        // No on-screen keyboard: Compose's idling doesn't wait for its
+        // animation, so a tap could land where a button was a moment ago.
+        InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) { BackLogApp(container) }
     }
 
     protected fun lists() = runBlocking { data.lists.lists().first().map { it.list } }
