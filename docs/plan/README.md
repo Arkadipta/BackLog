@@ -149,7 +149,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.19 | Notes and fields on task rows | 5.7, 5.11 | done |
 | 5.20 | Sorting on the Mac | 1.13, 5.13 | done |
 | 5.21 | Sorting on Android | 1.13, 5.8 | done |
-| 5.22 | The list setting to delete completed tasks | 1.14 | todo |
+| 5.22 | The list setting to delete completed tasks | 1.14 | done |
 
 ### Phase 6: hardening and Syncthing ([phase-6-hardening-syncthing.md](phase-6-hardening-syncthing.md))
 

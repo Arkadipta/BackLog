@@ -1049,4 +1049,38 @@ The Mac redesign tasks (5.10–5.14) share these rules:
 - The setting syncs: set on the Mac, seen on the phone (or between two `synctest device`s, against `wrangler dev`).
 
 **Notes:**
+- **Where things are.**
 
+  | Item | File |
+  | --- | --- |
+  | Mac: `CompletedSweep` (`ReadyModels.completedSweep`): `start()` sweeps when the date emits (at once, then each midnight), `sweep()` logs and never throws | `macApp/BackLog/Lists/CompletedSweep.swift` |
+  | Mac: `ListsModel.chooseClearCompleted(_:for:)`, `pendingClearing`, `confirmClearing(_:)`; `ClearCompletedRequest` (the dialog's words); `ClearCompleted.choices`, `.span`, `menuTitle` | `macApp/BackLog/Lists/ListsModel.swift` |
+  | Mac: the sidebar list menu's "Delete Completed Tasks" submenu and the confirmation dialog | `macApp/BackLog/Sidebar/SidebarView.swift` |
+  | Mac: `SyncModel.onCycle`, run after each cycle that ran | `macApp/BackLog/Sync/SyncModel.swift` |
+  | Android: `LocalData.sweepCompleted()` (logs, never throws) | `androidApp/…/data/CompletedSweep.kt` |
+  | Android: the sweeps at opening and midnight (`currentDate`), with the daily alarm (`handle(Daily)`), and `SyncController(afterCycle = …)` | `androidApp/…/data/AppContainer.kt`, `sync/SyncController.kt` |
+  | Android: `ListActionsViewModel.chooseClearCompleted`, `pendingClearing`, `confirmClearing`, `cancelClearing`; `ClearCompletedRequest` and the dialog's words; the dialog in `ListActionsHost` | `androidApp/…/ui/lists/ListActionsViewModel.kt`, `ListActionsHost.kt` |
+  | Android: `ListMenu`'s item and `ClearCompletedChoices` | `androidApp/…/ui/lists/ListScreen.kt` |
+  | `ic_auto_delete` (Material Symbols Rounded `auto_delete`) | `androidApp/src/main/res/drawable/` |
+  | Tests: `ClearCompletedTests` (Mac, 6), `ClearCompletedTest` (Android, 5), `SyncTest.theMacsDeleteCompletedSettingSyncsAndTheBackgroundSyncSweeps` | |
+
+- **The menus.** On the Mac, the sidebar's list menu has a "Delete Completed Tasks" submenu after Edit List…: Never, After a Day, After a Week, After a Month, After a Year (title case, as Mac menus are), a checkmark on the current one. On Android the list's More menu has "Delete completed tasks" with the current choice under it ("Never") and a chevron; tapping it turns the menu into the choices, under a header row with a back arrow, with a check on the current one (TalkBack: radio buttons, selected). Material 3's `DropdownMenu` has no submenus, hence the page. The Inbox has it too (D49). Home's long-press menu for a list doesn't.
+- **Asking.** Any choice other than Never first asks `completedToClear(listId, period)`; above 0, a dialog says how many, and only Delete saves. That covers turning it on and shortening it, and also lengthening it when an earlier sweep hasn't run yet: whatever would delete tasks now asks. "Delete completed tasks after a day?" / "3 completed tasks in “Groceries” were completed more than a day ago, and will be deleted now. From then on, completed tasks are deleted a day after they’re completed." / "Delete 3 tasks" (Mac: "Delete 3 Tasks"), destructive. Never and a choice that deletes nothing are saved at once.
+- **The sweep runs** (D49 as refined in 5.22):
+  - when the database opens and at each midnight: both apps collect `DateViewRepository.currentDate`, which emits when collected and then on each new day;
+  - after each sync cycle that ran, even a failed one (a pull may have applied part of a page): the Mac's `SyncModel.onCycle`, Android's `SyncController`'s `afterCycle`, inside `sync()`, so `SyncWorker`'s `syncInBackground()` has swept before its re-plan and widget refresh;
+  - on Android, with the daily alarm (`ReminderEvent.Daily`) before its re-plan and widget refresh, since the process is rarely alive at midnight;
+  - once a choice is saved, so the tasks the confirmation counted go at once, even on an unpaired device.
+  Swept tasks leave the screens through the Flows; Android's reminders and widgets follow the database in a running process, and its background paths call `replan` and `refresh` after.
+- **No snackbar, Undo only on the Mac.** Android saves the choice with `writes.launch` and no message: the menu shows it, and an Undo couldn't bring back what the sweep deleted. The Mac's write goes to Edit › Undo as "Delete Completed Tasks Setting", like any list edit; it puts the setting back, not the deleted tasks.
+- **Evidence, 16 Dec 2026.**
+  - Mac, `xcodegen generate && xcodebuild -scheme BackLog -destination 'platform=macOS,arch=arm64' test`: 260 tests pass, 6 of them new. `ClearCompletedTests`, on a `ManualClock`:
+    - `turningItOnAsksWithTheCountThenOnlyOldTasksGoAndTheRestAtMidnight`: "Old" completed at noon on 2 Dec, "New" at noon on the 4th; After a Day asks with a count of 1 and the dialog's words, saves nothing until confirmed, then only "Old" goes. Midnight on the 5th leaves "New" (12 hours short); midnight on the 6th, through `timeChanged()`, takes it.
+    - `cancellingTheConfirmationChangesNothing`; `aChoiceThatDeletesNothingNowIsSavedWithoutAsking` (After a Week saves at once, shortening to a day asks, Never saves at once); `theSweepRunsAtLaunch` (a month, 31 days on); `theSweepRunsAfterASyncCycle` (paired with `http://127.0.0.1:9`, so the cycle runs and fails at once, and `onCycle` sweeps); `menuTitles`.
+  - Android: `:androidApp:testDebugUnitTest` 76 pass; `lintDebug` 0 errors and the known warning (no app icon). `ANDROID_SERIAL=emulator-5554 :androidApp:connectedDebugAndroidTest` on `BackLog_API_36`: 149 pass, 6 of them new. `ClearCompletedTest`, moving `clockOffset`:
+    - `turningItOnAsksWithTheCountThenOnlyTheOldTasksGo`: through the real More menu: Never checked, After a day asks ("Delete 1 task", the full message), nothing saved before Delete, then only "Old" goes; the menu shows "After a day" under the item and checks it in the choices; a day later, `timeChanged()` (the date-changed broadcast) sweeps "New".
+    - `cancellingTheConfirmationChangesNothing`, `aChoiceThatDeletesNothingNowIsSavedWithoutAskingAndNeverToo`, `aNewProcessSweepsWhenItOpens`, `theDailyAlarmSweepsBeforeItReturns`.
+  - **The setting syncs** (Done when): `SyncTest.theMacsDeleteCompletedSettingSyncsAndTheBackgroundSyncSweeps`, against the in-memory `TestWorker`: the phone's "Old" was completed 8 days ago; a second database standing in for the Mac sets After a week on the Inbox and syncs; a new phone process's `syncInBackground()` returns with the setting read as `WEEK` and "Old" deleted. With 1.14's `theSettingSyncsAndTurnsOffAgain` (sealed, over `FakeWorker`), that's the setting crossing devices. Not done between the real Mac app and a phone, or with `synctest device`, which has no command for the setting.
+  - Mutation check: without the daily alarm's sweep `theDailyAlarmSweepsBeforeItReturns` fails, and without `afterCycle` the sync test fails.
+  - **Screenshots** on the API 36 emulator, dark: the More menu ("Delete completed tasks", "Never" under it, chevron) and the choices page (Never checked). App data cleared afterwards. The Mac submenu wasn't looked at: a context menu can't be opened by script without Accessibility.
+  - Not tried on your phone or Mac, and not on API 31 (nothing version-sensitive: the queries are 1.14's).

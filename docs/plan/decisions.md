@@ -558,6 +558,12 @@ The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are i
 - **Who runs it.** Shared code doesn't run it by itself, on open or after a sync: the apps do, at the times above (5.22), because Android must re-plan reminders and refresh widgets afterwards.
 - **No repair for a reopened-and-swept task.** A task reopened on one device while another sweeps it stays deleted and open after the merge, on both devices. A repair can't tell it from an open task the user deleted, because its `completed_at` is now NULL, and bringing back deleted open tasks would undo real deletions. Nothing else breaks: no D14 rule looks at a tombstone's completion, it's never swept again, and a sub-task added to it meanwhile is deleted with it by D14's rule. `aTaskReopenedOnOneDeviceWhileTheOtherSweepsItStaysDeleted` pins this.
 
+*Refined in 5.22 (the apps):*
+- **Asking.** Any choice but Never asks when it would delete completed tasks now (`completedToClear` above 0), with their number, whether it turns the setting on, shortens it, or finds tasks an earlier sweep hasn't reached. Never, and a choice that deletes nothing, save at once.
+- **When it sweeps,** beyond D49's list: once a choice is saved, so the tasks the confirmation counted go at once, even unpaired; after every sync cycle that ran, failed ones included; and on Android with the daily alarm, since its process is rarely alive at midnight. "When it opens the database" and "at midnight" are one trigger in each app: the date Flow, which emits when collected and on each new day.
+- **Undo.** Android shows no snackbar for the choice. The Mac puts it on Edit › Undo like any list edit; that brings the setting back, not the tasks the sweep deleted.
+- **Words.** Android: "Delete completed tasks" › Never, After a day, After a week, After a month, After a year. The Mac's menu is in title case: "Delete Completed Tasks" › "After a Day".
+
 ## Later phases
 
 **D27. Purging tombstones (task 6.1).** The data model says a tombstone is purged once it's more than 90 days old and every device has synced past it, but the roadmap never schedules this. Task 6.1 owns it:
