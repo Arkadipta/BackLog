@@ -166,6 +166,8 @@ final class ReadyModels {
     let reminders: RemindersModel
     let backup: BackupModel
     let sync: SyncModel
+    /// Deletes old completed tasks, by each list's setting (5.22).
+    let completedSweep: CompletedSweep
 
     /// With `notifications`, reminders are scheduled there. With `secrets`,
     /// a saved pairing is picked up and syncs on its triggers; without, sync
@@ -176,7 +178,11 @@ final class ReadyModels {
         navigation = NavigationModel()
         undo = UndoModel(repository: data.undo)
         statuses = StatusesModel(repository: data.statuses, undo: undo)
-        lists = ListsModel(repository: data.lists, navigation: navigation, undo: undo, statuses: statuses)
+        let completedSweep = CompletedSweep(repository: data.tasks, dates: data.dates)
+        self.completedSweep = completedSweep
+        lists = ListsModel(
+            repository: data.lists, navigation: navigation, undo: undo, statuses: statuses, sweep: completedSweep
+        )
         contexts = ContextsModel(repository: data.contexts, navigation: navigation, undo: undo)
         dateViews = DateViewsModel(repository: data.dates)
         calendar = CalendarModel(
@@ -210,6 +216,8 @@ final class ReadyModels {
         statuses.start()
         dateViews.start()
         reminders.start()
+        sync.onCycle = { [weak completedSweep] in await completedSweep?.sweep() }
+        completedSweep.start()
         if secrets != nil { sync.start() }
         tasks.closing.onReleased = { [weak self] _, closing in self?.claimAllClear(after: closing) }
     }
