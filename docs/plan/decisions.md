@@ -519,6 +519,10 @@ The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are i
 - "Rows can't be dragged" means task rows. Sub-tasks still drag within their checklist, since their manual order is what's shown.
 - Every move by the list's order is off with it: ⌘↑/⌘↓ on a task, and Tab (Make Sub-task), which would put the task under the one above it in manual order, not the row above. Both say so in a notice.
 
+*Refined in 5.21 (Android):*
+- The Sort button sits between Filter and More (the handoff's place) and opens a menu: the six sorts, then the sort's two directions, as on the Mac. Which sort is on shows as a chip under the title ("Sort: Title, A–Z"); a tap on it goes back to Manual.
+- Under a sort a long press on a row opens its menu, as under Home's search, and TalkBack's Move up and Move down are gone.
+
 **D47. What rows show: sub-tasks on Android, notes and fields on both.**
 - *Android sub-tasks.* A row whose task has sub-tasks can be expanded, wherever rows show the `2/5` chip: lists, Today, Planned, context views, search. The progress chip is the control, with a chevron that turns, since the checkbox has the row's left edge and the handoff has no chevron. Sub-task rows go under the task, indented to its title, with a checkbox and the title; ticking one works as in the task's details, and tapping one opens the parent's details. They can't be swiped or dragged in the list. Which tasks are open is kept per screen while the app runs, as on the Mac.
 - *Notes and fields.* A row whose task has notes shows a notes mark (an icon chip, no text): Material Symbols `notes` on Android, SF Symbol `note.text` on the Mac. A task with `key:value` fields shows a chip with a tag icon and the number of fields. On the Mac the chip's help tag lists them, on Android TalkBack reads them. They go after the contexts, before the due date on the Mac (D43's order) and last on Android. Notes that are only white space don't count.
