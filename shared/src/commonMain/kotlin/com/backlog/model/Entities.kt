@@ -54,6 +54,9 @@ data class TaskItem(
     val isCompleted: Boolean get() = completedAt != null
     val isSubtask: Boolean get() = parentId != null
 
+    /** Whether a row shows the notes mark (D47): notes that are only white space don't count. */
+    val hasNotes: Boolean get() = !notesMd.isNullOrBlank()
+
     /** [rrule] parsed; null when the task doesn't repeat, or has a rule outside the subset, which never makes a next instance. */
     val repeatRule: RepeatRule? get() = rrule?.let(RepeatRule::parseOrNull)
 }
