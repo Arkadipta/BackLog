@@ -61,6 +61,9 @@ sealed interface PairingState {
  *
  * The engine runs one cycle at a time and folds overlapping calls, so these
  * can overlap freely.
+ *
+ * @param afterCycle runs after each cycle that ran, failed or not: the old
+ *   completed tasks' sweep (5.22).
  */
 class SyncController(
     private val data: LocalData,
@@ -68,6 +71,7 @@ class SyncController(
     private val record: SyncRecord,
     private val appScope: CoroutineScope,
     private val timing: Timing = Timing(),
+    private val afterCycle: suspend () -> Unit = {},
 ) {
     class Timing(val debounce: Duration = 2.seconds, val whileOpen: Duration = 30.seconds)
 
@@ -236,6 +240,7 @@ class SyncController(
             val wasOffline = (current.engine.status.value as? SyncStatus.Failed)?.kind == SyncErrorKind.NETWORK
             // Opening and sealing values is work for another thread.
             val report = withContext(Dispatchers.Default) { current.engine.sync(force || wasOffline) }
+            if (report.ran) afterCycle()
             if (report.status is SyncStatus.Failed) {
                 if (record.failingSince == null) record.failingSince = data.nowMillis()
             } else {

@@ -33,6 +33,10 @@ final class SyncModel {
     @ObservationIgnored private var triggers: SyncTriggers?
     @ObservationIgnored private var observations: [Task<Void, Never>] = []
     @ObservationIgnored private var lastLocalChange: Int64?
+    /// Runs after each cycle that ran, failed or not: the old completed
+    /// tasks' sweep (5.22), since a pull can bring a list's setting or an
+    /// old completion.
+    @ObservationIgnored var onCycle: (@MainActor () async -> Void)?
 
     private let data: LocalData
     private let settings: AppSettings
@@ -207,6 +211,7 @@ final class SyncModel {
         } catch {
             return nil
         }
+        if report.ran { await onCycle?() }
         if report.ran, report.applied > 0 || report.accepted > 0 {
             log.info("Synced: pulled \(report.pulled), applied \(report.applied), pushed \(report.pushed), accepted \(report.accepted)")
         }

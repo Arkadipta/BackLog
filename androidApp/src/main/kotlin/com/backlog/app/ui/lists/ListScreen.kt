@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,6 +34,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
@@ -76,6 +80,7 @@ import com.backlog.app.ui.theme.Tone
 import com.backlog.app.ui.theme.drawable
 import com.backlog.app.ui.theme.listIcon
 import com.backlog.app.ui.theme.palette
+import com.backlog.model.ClearCompleted
 import com.backlog.model.DueFilter
 import com.backlog.model.ListContents
 import com.backlog.model.SortBy
@@ -300,11 +305,23 @@ private fun CompletedPill(count: Int, expanded: Boolean, modifier: Modifier, onT
     }
 }
 
+/** The top bar's More menu. "Delete completed tasks" turns it into the setting's choices (D49). */
 @Composable
 private fun ListMenu(list: TaskList, actions: ListActionsViewModel) {
     var open by remember { mutableStateOf(false) }
-    IconButton(onClick = { open = true }) { SymbolIcon(R.drawable.ic_more_vert, "More") }
+    var choosing by remember { mutableStateOf(false) }
+    IconButton(onClick = {
+        choosing = false
+        open = true
+    }) { SymbolIcon(R.drawable.ic_more_vert, "More") }
     DropdownMenu(open, onDismissRequest = { open = false }) {
+        if (choosing) {
+            ClearCompletedChoices(list.clearCompleted, onBack = { choosing = false }) { period ->
+                open = false
+                actions.chooseClearCompleted(list, period)
+            }
+            return@DropdownMenu
+        }
         DropdownMenuItem(
             text = { Text("Edit list") },
             leadingIcon = { SymbolIcon(R.drawable.ic_edit, label = null) },
@@ -312,6 +329,21 @@ private fun ListMenu(list: TaskList, actions: ListActionsViewModel) {
                 open = false
                 actions.startEditing(list)
             },
+        )
+        DropdownMenuItem(
+            text = {
+                Column {
+                    Text("Delete completed tasks")
+                    Text(
+                        clearCompletedLabel(list.clearCompleted),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            leadingIcon = { SymbolIcon(R.drawable.ic_auto_delete, label = null) },
+            trailingIcon = { SymbolIcon(R.drawable.ic_chevron_right, label = null) },
+            onClick = { choosing = true },
         )
         if (!list.isInbox) {
             DropdownMenuItem(
@@ -323,6 +355,29 @@ private fun ListMenu(list: TaskList, actions: ListActionsViewModel) {
                 },
             )
         }
+    }
+}
+
+/** Never, After a day, …, with a check on [current]; the first row goes back to the menu. */
+@Composable
+private fun ClearCompletedChoices(current: ClearCompleted?, onBack: () -> Unit, onPick: (ClearCompleted?) -> Unit) {
+    DropdownMenuItem(
+        text = { Text("Delete completed tasks", style = MaterialTheme.typography.titleSmall) },
+        leadingIcon = { SymbolIcon(R.drawable.ic_arrow_back, "Back") },
+        onClick = onBack,
+    )
+    HorizontalDivider()
+    for (period in clearCompletedChoices) {
+        val isCurrent = period == current
+        DropdownMenuItem(
+            text = { Text(clearCompletedLabel(period)) },
+            trailingIcon = { if (isCurrent) SymbolIcon(R.drawable.ic_check, label = null) },
+            onClick = { onPick(period) },
+            modifier = Modifier.semantics {
+                role = Role.RadioButton
+                selected = isCurrent
+            },
+        )
     }
 }
 

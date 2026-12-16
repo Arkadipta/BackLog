@@ -47,6 +47,15 @@ struct SidebarView: View {
         } message: { summary in
             Text(deletionMessage(openCount: Int(summary.openCount)))
         }
+        .confirmationDialog(
+            lists.pendingClearing?.title ?? "",
+            isPresented: isPresent($lists.pendingClearing),
+            presenting: lists.pendingClearing
+        ) { request in
+            Button(request.confirmTitle, role: .destructive) { Task { await lists.confirmClearing(request) } }
+        } message: { request in
+            Text(request.message)
+        }
         .alert("That didn’t work", isPresented: isPresent($lists.errorMessage), presenting: lists.errorMessage) { _ in
             Button("OK") {}
         } message: { Text($0) }
@@ -165,9 +174,23 @@ struct SidebarView: View {
     @ViewBuilder
     private func menu(for summary: ListSummary) -> some View {
         Button("Edit List…") { models.lists.startEditing(summary.list) }
+        clearCompletedMenu(for: summary.list)
         if !summary.list.isInbox {
             Divider()
             Button("Delete List…", role: .destructive) { models.lists.requestDeletion(summary) }
+        }
+    }
+
+    /// D49: a checkmark on the list's current choice.
+    private func clearCompletedMenu(for list: TaskList) -> some View {
+        let lists = models.lists
+        return Menu("Delete Completed Tasks") {
+            ForEach(ClearCompleted.choices, id: \.self) { period in
+                Toggle(ClearCompleted.menuTitle(period), isOn: Binding(
+                    get: { list.clearCompleted == period },
+                    set: { _ in Task { await lists.chooseClearCompleted(period, for: list) } }
+                ))
+            }
         }
     }
 

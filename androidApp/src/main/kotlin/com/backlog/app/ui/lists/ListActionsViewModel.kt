@@ -6,11 +6,15 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.backlog.app.data.AppGraph
+import com.backlog.app.data.Message
+import com.backlog.app.data.sweepCompleted
+import com.backlog.model.ClearCompleted
 import com.backlog.model.ListColor
 import com.backlog.model.ListSummary
 import com.backlog.model.TaskList
 import com.backlog.model.TaskStatus
 import com.backlog.repo.UndoSet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -31,6 +35,9 @@ data class ListDraft(
     val isValid: Boolean get() = name.isNotBlank()
 }
 
+/** A "Delete completed tasks" choice that would delete [count] completed top-level tasks now (D49). */
+data class ClearCompletedRequest(val listId: String, val listName: String, val period: ClearCompleted, val count: Int)
+
 /** Statuses coming off a list that has tasks with them, which fall back (D33). */
 data class StatusRemoval(val names: List<String>, val taskCount: Int)
 
@@ -49,6 +56,10 @@ class ListActionsViewModel(private val graph: AppGraph) : ViewModel() {
 
     /** Waiting for "Delete list". */
     var pendingDeletion by mutableStateOf<ListSummary?>(null)
+        private set
+
+    /** A "Delete completed tasks" choice waiting for its confirmation (D49). */
+    var pendingClearing by mutableStateOf<ClearCompletedRequest?>(null)
         private set
 
     fun startCreating() {
@@ -152,6 +163,49 @@ class ListActionsViewModel(private val graph: AppGraph) : ViewModel() {
         pendingDeletion = null
     }
 
+    /**
+     * The More menu's "Delete completed tasks" choice. One that would delete
+     * completed tasks now (turning it on, or shortening it) asks first, with
+     * their number; otherwise it's saved at once.
+     */
+    fun chooseClearCompleted(list: TaskList, period: ClearCompleted?) {
+        if (period == list.clearCompleted) return
+        viewModelScope.launch {
+            if (period != null) {
+                val count = try {
+                    lists.completedToClear(list.id, period)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return@launch graph.messages.show(Message("That didn’t work: ${e.message ?: e}"))
+                }
+                if (count > 0) {
+                    pendingClearing = ClearCompletedRequest(list.id, list.name, period, count)
+                    return@launch
+                }
+            }
+            setClearCompleted(list.id, period)
+        }
+    }
+
+    fun cancelClearing() {
+        pendingClearing = null
+    }
+
+    /** Saves the setting, and the sweep deletes the tasks the confirmation counted. */
+    fun confirmClearing() {
+        val request = pendingClearing ?: return
+        pendingClearing = null
+        setClearCompleted(request.listId, request.period)
+    }
+
+    /** No snackbar: the menu's checkmark shows the change, and an Undo couldn't bring back what the sweep deletes. */
+    private fun setClearCompleted(listId: String, period: ClearCompleted?) {
+        graph.writes.launch {
+            lists.setClearCompleted(listId, period).also { if (period != null) graph.data.sweepCompleted() }
+        }
+    }
+
     /** Deletes the list and its tasks, with Undo in a snackbar. */
     fun confirmDeletion() {
         val list = pendingDeletion?.list ?: return
@@ -184,3 +238,31 @@ internal fun removalMessage(taskCount: Int): String =
     } else {
         "$taskCount tasks in this list have them. Open ones become TODO and closed ones DONE."
     }
+
+/** The More menu's choices, Never first (D49). */
+internal val clearCompletedChoices: List<ClearCompleted?> = listOf(null) + ClearCompleted.entries
+
+/** "a day", for sentences. */
+internal val ClearCompleted.span: String
+    get() = when (this) {
+        ClearCompleted.DAY -> "a day"
+        ClearCompleted.WEEK -> "a week"
+        ClearCompleted.MONTH -> "a month"
+        ClearCompleted.YEAR -> "a year"
+    }
+
+/** A choice in the menu: "Never", "After a day". */
+internal fun clearCompletedLabel(period: ClearCompleted?): String = if (period == null) "Never" else "After ${period.span}"
+
+internal fun clearingTitle(request: ClearCompletedRequest): String = "Delete completed tasks after ${request.period.span}?"
+
+internal fun clearingMessage(request: ClearCompletedRequest): String {
+    val tasks = if (request.count == 1) "1 completed task" else "${request.count} completed tasks"
+    val were = if (request.count == 1) "was" else "were"
+    val span = request.period.span
+    return "$tasks in “${request.listName}” $were completed more than $span ago, and will be deleted now. " +
+        "From then on, completed tasks are deleted $span after they’re completed."
+}
+
+internal fun clearingConfirm(request: ClearCompletedRequest): String =
+    if (request.count == 1) "Delete 1 task" else "Delete ${request.count} tasks"
