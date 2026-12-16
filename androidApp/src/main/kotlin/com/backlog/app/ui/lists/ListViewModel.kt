@@ -9,8 +9,10 @@ import com.backlog.model.ContextItem
 import com.backlog.model.FilterDays
 import com.backlog.model.ListContents
 import com.backlog.model.TaskFilter
+import com.backlog.model.TaskSort
 import com.backlog.model.filtered
 import com.backlog.model.groupOf
+import com.backlog.model.sorted
 import com.backlog.model.taskMove
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,7 +26,8 @@ import kotlinx.coroutines.launch
 
 /**
  * A list screen's state. [contents] is the list as read, and null once it's
- * deleted; [shown] is what the screen shows, through [filter] (5.8).
+ * deleted; [shown] is what the screen shows: what [filter] keeps (5.8), in
+ * [sort]'s order (5.21).
  */
 data class ListState(
     val contents: ListContents?,
@@ -35,8 +38,10 @@ data class ListState(
     val days: FilterDays,
     /** Every live context, by name: what the filter sheet searches. */
     val contexts: List<ContextItem>,
+    /** The list's sort; anything but Manual turns dragging off (D46). */
+    val sort: TaskSort = TaskSort.MANUAL,
 ) {
-    val shown: ListContents? = contents?.filtered(filter, days)
+    val shown: ListContents? = contents?.filtered(filter, days)?.sorted(sort)
 }
 
 class ListViewModel(private val graph: AppGraph, private val listId: String) : ViewModel() {
@@ -44,15 +49,17 @@ class ListViewModel(private val graph: AppGraph, private val listId: String) : V
     private val shownFirst = MutableSharedFlow<ListContents?>(extraBufferCapacity = 4)
 
     private val filter = graph.settings.listFilters.map { TaskFilter.decode(it[listId]) }.distinctUntilChanged()
+    private val sort = graph.settings.listSorts.map { TaskSort.decode(it[listId]) }.distinctUntilChanged()
+    private val filterAndSort = combine(filter, sort, ::Pair)
 
     /** Null until everything has been read once. */
     val state: StateFlow<ListState?> = combine(
         merge(graph.data.tasks.listContents(listId), shownFirst),
         graph.data.rowContext(),
-        filter,
+        filterAndSort,
         graph.data.dates.firstDayOfWeek,
         graph.data.contexts.contexts(),
-    ) { contents, context, filter, firstDayOfWeek, contexts ->
+    ) { contents, context, (filter, sort), firstDayOfWeek, contexts ->
         val live = contexts.map { it.context }
         ListState(
             contents,
@@ -60,11 +67,15 @@ class ListViewModel(private val graph: AppGraph, private val listId: String) : V
             if (contents == null) filter else filter.within(contents.statuses.map { it.id }, live.map { it.id }),
             FilterDays.of(context.today, firstDayOfWeek),
             live,
+            sort,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Kept for this list on this phone; [TaskFilter.NONE] takes it off. */
     fun setFilter(filter: TaskFilter) = graph.settings.setListFilter(listId, filter.takeIf { it.isOn }?.encode())
+
+    /** Kept for this list on this phone; [TaskSort.MANUAL] puts it back in its own order. */
+    fun setSort(sort: TaskSort) = graph.settings.setListSort(listId, sort.takeUnless { it.isManual }?.encode())
 
     /**
      * A task was dropped at its place in [order], which holds at least the
@@ -72,7 +83,10 @@ class ListViewModel(private val graph: AppGraph, private val listId: String) : V
      * it hides keep their places.
      */
     fun moveTask(id: String, order: List<String>) {
-        val before = state.value?.contents ?: return
+        val current = state.value ?: return
+        // Under a sort the rows aren't in the list's own order, so a drop there can't say where the task goes (D46).
+        if (!current.sort.allowsDrag) return
+        val before = current.contents ?: return
         val move = before.taskMove(id, order) ?: return
         shownFirst.tryEmit(move.shown)
         val saved = graph.writes.launch { graph.data.tasks.reorder(id, move.afterId) }
