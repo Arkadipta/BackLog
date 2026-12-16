@@ -29,6 +29,7 @@ import com.backlog.app.sync.SyncWorker
 import com.backlog.app.widget.WidgetSystem
 import com.backlog.app.widget.WidgetTarget
 import com.backlog.app.widget.widgetData
+import com.backlog.model.ClearCompleted
 import com.backlog.openInMemoryLocalData
 import com.backlog.repo.ReminderSpec
 import com.backlog.repo.TaskDraft
@@ -371,6 +372,27 @@ class SyncTest : AppHarness() {
         syncMac()
         startProcess().work()
         assertTrue(reminders.alarms.isEmpty())
+    }
+
+    /**
+     * A list's "Delete completed tasks" set on the Mac reaches the phone, and
+     * the background sync that brings it deletes the old completed tasks
+     * before it returns, so its re-plan and widget refresh follow (5.22).
+     */
+    @Test fun theMacsDeleteCompletedSettingSyncsAndTheBackgroundSyncSweeps() {
+        clockOffset = -8 * 24 * HOUR
+        val old = data.add("Old")
+        runBlocking { data.tasks.complete(old) }
+        clockOffset = 0
+        startProcess().paired().main { sync() }
+        syncMac()
+        runBlocking { mac.lists.setClearCompleted(mac.lists.lists().first().first { it.list.isInbox }.list.id, ClearCompleted.WEEK) }
+        syncMac()
+
+        val phone = startProcess()
+        assertFalse(phone.work())
+        assertEquals(ClearCompleted.WEEK, lists().first { it.isInbox }.clearCompleted)
+        assertNull(data.title(old))
     }
 
     @Test fun aFailureThatLastsIsToldOnce() {

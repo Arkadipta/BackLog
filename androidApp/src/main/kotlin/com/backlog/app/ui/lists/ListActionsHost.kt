@@ -82,6 +82,15 @@ fun ListActionsHost(actions: ListActionsViewModel, onCreated: (String) -> Unit =
             onDismiss = actions::cancelDeletion,
         )
     }
+    actions.pendingClearing?.let { request ->
+        ConfirmDialog(
+            title = clearingTitle(request),
+            text = clearingMessage(request),
+            confirm = clearingConfirm(request),
+            onConfirm = actions::confirmClearing,
+            onDismiss = actions::cancelClearing,
+        )
+    }
 }
 
 /** Name, colour, icon and the statuses the list uses. */

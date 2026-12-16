@@ -78,13 +78,18 @@ class AppContainer(
         opening = scope.launch {
             _state.value = try {
                 val data = openData()
-                val sync = syncSystem?.let { SyncController(data, it, syncRecord, scope, syncTiming) }
+                val sync = syncSystem?.let {
+                    // A pull can bring a list's setting or an old completion (5.22).
+                    SyncController(data, it, syncRecord, scope, syncTiming, afterCycle = { data.sweepCompleted() })
+                }
                 val widgets = widgetSystem?.let { system ->
                     // The process may stop soon after a widget's tick is written.
                     ListWidgets(data, system, scope) { scheduler?.replan(data.reminders) }
                 }
                 val graph = AppGraph(data, settings, scope, reminderSystem, scheduler, sync, widgets)
                 forwardTimeChanges(appContext, graph.data.dates)
+                // Now, and at each midnight: the date emits when collected, then on each new day (5.22).
+                launch { graph.data.dates.currentDate.collect { graph.data.sweepCompleted() } }
                 scheduler?.let { launch { it.follow(graph.data.reminders) } }
                 widgets?.start()
                 // Before anyone gets the graph, so it sees their first change.
@@ -119,6 +124,8 @@ class AppContainer(
         if (event is ReminderEvent.Ring) scheduler.ring(event.reminder)
         val data = graph().data
         when (event) {
+            // Once a day, though the process may not be running at midnight (5.22).
+            ReminderEvent.Daily -> data.sweepCompleted()
             // Complete leaves sub-tasks open, since a notification can't ask. Neither
             // has an Undo: there may be no UI to show it. A notification can be out of
             // date; then they do nothing (1.9), and it goes.
@@ -132,16 +139,17 @@ class AppContainer(
             }
             ReminderEvent.TimeChanged -> data.dates.timeChanged()
             // Every one plans again below, which also brings in what has come within 14 days.
-            is ReminderEvent.Ring, ReminderEvent.Daily, ReminderEvent.AlarmsLost -> Unit
+            is ReminderEvent.Ring, ReminderEvent.AlarmsLost -> Unit
         }
         scheduler.replan(data.reminders, afresh = event == ReminderEvent.AlarmsLost)
-        // Complete and Snooze changed a task; a new day or zone moved Today.
+        // Complete and Snooze changed a task; a new day or zone moved Today; the daily sweep deleted some.
         graph().widgets?.refresh()
     }
 
     /** Does what `SyncWorker` was started for, and returns whether trying again soon may help. Main thread. */
     suspend fun syncInBackground(): Boolean {
         val graph = graph()
+        // The cycle sweeps old completed tasks after it (5.22).
         val again = graph.sync?.syncInBackground() ?: return false
         // What follows the database would get to it too, but the process may
         // stop as soon as this returns.
