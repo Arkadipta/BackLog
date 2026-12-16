@@ -87,7 +87,7 @@ internal fun ColorScheme.blackened(): ColorScheme = copy(
 // The handoff's dark scheme, and a light one from the same seed (D41): a
 // Material tonal-spot scheme from a blue of hue 261, chroma 36, so primary,
 // secondary and tertiary come from the same tonal palettes in both.
-private val LightPalette = lightColorScheme(
+internal val LightPalette = lightColorScheme(
     primary = Color(0xFF3F5F90),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFD6E3FF),
@@ -126,7 +126,7 @@ private val LightPalette = lightColorScheme(
     surfaceContainerHighest = Color(0xFFE2E2E9),
 )
 
-private val DarkPalette = darkColorScheme(
+internal val DarkPalette = darkColorScheme(
     primary = Color(0xFFA8C8FF),
     onPrimary = Color(0xFF07305F),
     primaryContainer = Color(0xFF254777),

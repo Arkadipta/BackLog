@@ -11,4 +11,20 @@
     <color name="widget_preview_accent_text">@android:color/system_accent1_600</color>
     <color name="widget_preview_text">@android:color/system_neutral2_700</color>
     <color name="widget_preview_title">@android:color/system_neutral1_900</color>
+    <!--
+      The widgets' surfaces with Wallpaper colours on (D50): the background,
+      the grouped rows and the neutral tags, as the app's surface containers.
+      Android 12 and 13 have no surface-container colours, so these are the
+      nearest tones of the wallpaper's neutral palettes; values-v34 has the real ones.
+    -->
+    <color name="widget_wallpaper_background">@android:color/system_neutral1_50</color>
+    <color name="widget_wallpaper_row">@android:color/system_neutral1_10</color>
+    <color name="widget_wallpaper_tag">@android:color/system_neutral2_100</color>
+    <!-- The list widget's preview (5.23): a list's colours and an overdue tag, as the widget draws them. -->
+    <color name="widget_preview_badge">#D0E4FF</color>
+    <color name="widget_preview_list_accent">#006FB3</color>
+    <color name="widget_preview_overdue_tag">#FFDAD6</color>
+    <color name="widget_preview_on_overdue_tag">#BA1A1A</color>
+    <color name="widget_preview_primary">@android:color/system_accent1_600</color>
+    <color name="widget_preview_on_primary">@android:color/system_accent1_0</color>
 </resources>

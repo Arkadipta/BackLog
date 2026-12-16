@@ -602,6 +602,11 @@ The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are i
   - It refreshes as the list widgets do (`ListWidgets`, the midnight alarm and the background paths' `refresh()`), since it shows data from the database.
 - **Previews.** Each widget gets a generated preview (`providePreview`) on Android 15 and later. The XML `previewLayout` stays for Android 12–14. Every widget and size also has a Glance `@Preview`.
 - **Unchanged:** D40, reconfiguring from the widget, the midnight rollover, the quick-add window and its taps (list preset, Today's due today, the bar's mic), and the system font (D41).
+- *Refined in 5.23:*
+  - **TalkBack** reads a glyph as "<title>, not checked, checkbox" (or "checked"), not the app's "Not done" and "Done": Glance can't set a state description, and it puts a checkbox's content description on a wrapper that TalkBack doesn't focus. So the glyph's checkbox carries the title as its own text, drawn clear.
+  - **"N open"** is left out at 0, where the "All clear" row says it. The compact header gives the count alone, as the handoff draws it.
+  - **"Today" tags** use the app's Today chip colours (primaryContainer and onPrimaryContainer), as "primary" in the handoff is read.
+  - **Wallpaper colours on:** the surfaces (background, rows, neutral tags) are Android 14's surface containers, and on Android 12 and 13, which have none, the nearest tones of the wallpaper's neutral palettes. Overdue tags keep the error colours in both schemes.
 
 ## Later phases
 

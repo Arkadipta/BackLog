@@ -84,7 +84,7 @@ class AppContainer(
                 }
                 val widgets = widgetSystem?.let { system ->
                     // The process may stop soon after a widget's tick is written.
-                    ListWidgets(data, system, scope) { scheduler?.replan(data.reminders) }
+                    ListWidgets(data, system, scope, wallpaperColors = settings.wallpaperColors) { scheduler?.replan(data.reminders) }
                 }
                 val graph = AppGraph(data, settings, scope, reminderSystem, scheduler, sync, widgets)
                 forwardTimeChanges(appContext, graph.data.dates)

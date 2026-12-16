@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The widgets' surfaces with Wallpaper colours on (D50), from Android 14's surface containers. -->
+    <color name="widget_wallpaper_background">@android:color/system_surface_container_light</color>
+    <color name="widget_wallpaper_row">@android:color/system_surface_container_lowest_light</color>
+    <color name="widget_wallpaper_tag">@android:color/system_surface_container_high_light</color>
+</resources>

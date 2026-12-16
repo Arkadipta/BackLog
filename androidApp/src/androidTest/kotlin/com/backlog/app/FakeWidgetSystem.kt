@@ -12,4 +12,12 @@ class FakeWidgetSystem(@Volatile var targets: Set<WidgetTarget> = emptySet()) : 
     override suspend fun targets() = targets
     override suspend fun redraw() { redraws.incrementAndGet() }
     override fun refreshAtMidnight(on: Boolean) { midnight = on }
+
+    /** Every widget drawn again for a new scheme (D50). */
+    val restyles = AtomicInteger()
+    override suspend fun restyle() { restyles.incrementAndGet() }
+
+    /** The schemes the picker's previews were given, in order. */
+    val previews: MutableList<Boolean> = java.util.Collections.synchronizedList(mutableListOf())
+    override suspend fun publishPreviews(wallpaperColors: Boolean) { previews += wallpaperColors }
 }

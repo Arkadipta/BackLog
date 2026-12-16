@@ -56,10 +56,11 @@ import com.backlog.app.ui.theme.listIcon
 import com.backlog.model.ListSummary
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * What a list widget shows: Today or one list. The launcher opens it when the
+ * What a list widget shows: Today, Planned or one list (D50). The launcher opens it when the
  * widget is placed, and again from the widget's settings (it's
  * reconfigurable), and the widget opens it when its list is deleted.
  *
@@ -94,9 +95,14 @@ class ListWidgetConfigureActivity : ComponentActivity() {
                 val graph = (state as? DataState.Ready)?.graph
                 val lists: Flow<List<ListSummary>?> = remember(graph) { graph?.data?.lists?.lists() ?: flowOf(null) }
                 val todayCount: Flow<Int> = remember(graph) { graph?.data?.dates?.todayCount() ?: flowOf(0) }
+                // Home's Planned tile counts the same.
+                val plannedCount: Flow<Int> = remember(graph) {
+                    graph?.data?.dates?.planned()?.map { sections -> sections.sumOf { it.tasks.size } } ?: flowOf(0)
+                }
                 ChooseTarget(
                     lists = lists.collectAsState(null).value,
                     todayCount = todayCount.collectAsState(0).value,
+                    plannedCount = plannedCount.collectAsState(0).value,
                     failed = (state as? DataState.Failed)?.message,
                     current = current.value,
                     onChoose = { target -> choose(target) },
@@ -137,6 +143,7 @@ class ListWidgetConfigureActivity : ComponentActivity() {
 private fun ChooseTarget(
     lists: List<ListSummary>?,
     todayCount: Int,
+    plannedCount: Int,
     failed: String?,
     current: WidgetTarget?,
     onChoose: (WidgetTarget) -> Unit,
@@ -161,6 +168,11 @@ private fun ChooseTarget(
                 item("today") {
                     Choice(R.drawable.ic_sunny, MaterialTheme.colorScheme.primary, "Today", todayCount, current == WidgetTarget.Today) {
                         onChoose(WidgetTarget.Today)
+                    }
+                }
+                item("planned") {
+                    Choice(R.drawable.ic_calendar_clock, MaterialTheme.colorScheme.tertiary, "Planned", plannedCount, current == WidgetTarget.Planned) {
+                        onChoose(WidgetTarget.Planned)
                     }
                 }
                 items(lists, key = { it.list.id }) { summary ->

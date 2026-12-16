@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Done's glyph in the widget (D50): a disc with the tick cut out, as StatusCheckbox cuts it out of its fill, so what's behind shows through on any surface. Tinted with the list's accent. The tick is the outline of the stroke M7,12.5 L10.5,16 L17,8.5, 2.4 wide with round ends and joint. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,0A12,12 0,1 1,12 24A12,12 0,1 1,12 0Z M6.151,13.349L9.651,16.849A1.2,1.2 0,0 0 11.407,16.786L17.907,9.286A1.2,1.2 0,0 0 16.093,7.714L10.437,14.24L7.849,11.651A1.2,1.2 0,0 0 6.151,13.349Z" />
+</vector>

@@ -1,8 +1,12 @@
 package com.backlog.app
 
 import com.backlog.app.ui.tasks.DateFormats
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import com.backlog.app.widget.ListWidgetLayout
+import com.backlog.app.widget.TagKind
 import com.backlog.app.widget.WidgetData
-import com.backlog.app.widget.WidgetRow
+import com.backlog.app.widget.WidgetTag
 import com.backlog.app.widget.WidgetTarget
 import com.backlog.app.widget.WidgetView
 import com.backlog.model.ListColor
@@ -23,7 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
 
-/** The list widget's text (4.7), worked out without a home screen. */
+/** The list widget's text (4.7, 5.23), worked out without a home screen. */
 class WidgetViewTest {
     private val saturday = LocalDate(2026, 12, 12)
 
@@ -44,17 +48,20 @@ class WidgetViewTest {
         date: LocalDate? = null,
         time: LocalTime? = null,
         progress: SubtaskProgress? = null,
+        category: StatusCategory = StatusCategory.OPEN,
     ) = TaskSummary(
         TaskItem(id, list.id, null, "Task $id", null, Priority.NONE, date, time, null, null, RepeatFrom.DUE, null, null, id),
         progress = progress,
-        status = TaskStatus("todo", "TODO", StatusCategory.OPEN, "a"),
+        status = TaskStatus(category.name.lowercase(), category.name, category, "a"),
     )
 
     private fun view(target: WidgetTarget, tasks: List<TaskSummary>?, ticked: Set<String> = emptySet()) =
         WidgetView.of(WidgetData(target, saturday, lists, tasks, ticked), formats)
 
+    private fun tag(kind: TagKind, text: String) = WidgetTag(kind, text)
+
     @Test fun targetsSurviveTheirEncoding() {
-        for (target in listOf(WidgetTarget.Today, WidgetTarget.OneList("019b-list"))) {
+        for (target in listOf(WidgetTarget.Today, WidgetTarget.Planned, WidgetTarget.OneList("019b-list"))) {
             assertEquals(target, WidgetTarget.parse(target.encode()))
         }
         assertNull("not set up", WidgetTarget.parse(null))
@@ -62,54 +69,119 @@ class WidgetViewTest {
         assertNull("from a later version", WidgetTarget.parse("context:abc"))
     }
 
-    @Test fun aListsRowsSayWhenTheyreDueAndHowFarAlongTheyAre() {
+    /** D50's order: overdue, today, a later date, then progress; only the first shows. */
+    @Test fun aRowShowsTheFirstTagThatApplies() {
         val view = view(
             WidgetTarget.OneList("home"),
             listOf(
-                task("a"),
-                task("b", date = LocalDate(2026, 12, 13), time = LocalTime(17, 0)),
-                task("c", date = LocalDate(2026, 12, 10), progress = SubtaskProgress(2, 5)),
-                task("d", date = saturday),
+                task("plain"),
+                task("late", date = LocalDate(2026, 12, 10), progress = SubtaskProgress(2, 5)),
+                task("late-timed", date = LocalDate(2026, 12, 10), time = LocalTime(13, 0)),
+                task("yesterday", date = LocalDate(2026, 12, 11)),
+                task("today", date = saturday, progress = SubtaskProgress(1, 3)),
+                task("today-timed", date = saturday, time = LocalTime(17, 0)),
+                task("tomorrow", date = LocalDate(2026, 12, 13)),
+                task("friday", date = LocalDate(2026, 12, 18), time = LocalTime(17, 0)),
+                task("later", date = LocalDate(2027, 1, 20)),
+                task("steps", progress = SubtaskProgress(0, 1)),
             ),
+        )
+        assertEquals(
+            listOf(
+                null,
+                tag(TagKind.OVERDUE, "10 Dec"),
+                tag(TagKind.OVERDUE, "10 Dec · 13:00"),
+                tag(TagKind.OVERDUE, "Yesterday"),
+                tag(TagKind.TODAY, "Today"),
+                tag(TagKind.TODAY, "Today · 17:00"),
+                tag(TagKind.DATE, "Tomorrow"),
+                tag(TagKind.DATE, "Fri · 17:00"),
+                tag(TagKind.DATE, "20 Jan 2027"),
+                tag(TagKind.PROGRESS, "0/1"),
+            ),
+            view.rows.map { it.tag },
+        )
+    }
+
+    @Test fun aListsHeaderCountsWhatsOpenAndWhatsOverdue() {
+        val view = view(
+            WidgetTarget.OneList("home"),
+            listOf(task("a"), task("b", date = LocalDate(2026, 12, 10)), task("c", date = LocalDate(2026, 12, 11)), task("d", date = saturday)),
         )
         assertEquals("Home", view.title)
         assertEquals(ListColor.MINT, view.color)
         assertEquals(home, view.list)
         assertEquals(4, view.count)
-        assertEquals("No tasks", view.empty)
-        assertEquals(
-            listOf(
-                WidgetRow("a", "Task a", null, overdue = false, ticked = false, ListColor.MINT),
-                WidgetRow("b", "Task b", "Tomorrow 17:00", overdue = false, ticked = false, ListColor.MINT),
-                WidgetRow("c", "Task c", "10 Dec · 2/5", overdue = true, ticked = false, ListColor.MINT),
-                WidgetRow("d", "Task d", "Today", overdue = false, ticked = false, ListColor.MINT),
-            ),
-            view.rows,
-        )
+        assertEquals("today isn't overdue", 2, view.overdue)
+        assertEquals(4, view.total)
+        assertFalse(view.missing)
     }
 
-    @Test fun todaysRowsGiveTheTimeAndTheList() {
+    @Test fun theTodayWidgetsTagIsOnlyTheTime() {
         val view = view(
             WidgetTarget.Today,
             listOf(
                 task("late", work, LocalDate(2026, 12, 11)),
                 task("all-day", home, saturday),
+                task("all-day-steps", home, saturday, progress = SubtaskProgress(1, 3)),
                 task("timed", work, saturday, LocalTime(9, 30), SubtaskProgress(1, 3)),
             ),
         )
         assertEquals("Today", view.title)
-        assertNull("the theme's colour", view.color)
+        assertNull("the theme's colours", view.color)
         assertNull(view.list)
-        assertEquals("Nothing due today", view.empty)
-        assertEquals(listOf("Yesterday · Work", "Home", "09:30 · 1/3 · Work"), view.rows.map { it.detail })
-        assertEquals(listOf(true, false, false), view.rows.map { it.overdue })
-        assertEquals("each tick in its own list's colour", listOf(ListColor.CORAL, ListColor.MINT, ListColor.CORAL), view.rows.map { it.color })
+        assertEquals(
+            listOf(tag(TagKind.OVERDUE, "Yesterday"), null, tag(TagKind.PROGRESS, "1/3"), tag(TagKind.TODAY, "09:30")),
+            view.rows.map { it.tag },
+        )
+        assertEquals(1, view.overdue)
+        assertEquals("each glyph in its own list's colour", listOf(ListColor.CORAL, ListColor.MINT, ListColor.MINT, ListColor.CORAL), view.rows.map { it.color })
     }
 
-    @Test fun aTickedTaskStaysButIsntCounted() {
-        val view = view(WidgetTarget.OneList("home"), listOf(task("a"), task("b")), ticked = setOf("a"))
-        assertEquals(listOf(true, false), view.rows.map { it.ticked })
-        assertEquals(1, view.count)
+    @Test fun plannedShowsEveryDatedTaskInItsOrder() {
+        val view = view(
+            WidgetTarget.Planned,
+            listOf(
+                task("late", work, LocalDate(2026, 12, 11)),
+                task("today", home, saturday, LocalTime(17, 0)),
+                task("monday", work, LocalDate(2026, 12, 14)),
+            ),
+        )
+        assertEquals("Planned", view.title)
+        assertNull(view.color)
+        assertEquals(listOf("late", "today", "monday"), view.rows.map { it.id })
+        assertEquals(
+            listOf(tag(TagKind.OVERDUE, "Yesterday"), tag(TagKind.TODAY, "Today · 17:00"), tag(TagKind.DATE, "Mon")),
+            view.rows.map { it.tag },
+        )
+        assertEquals(3, view.count)
+        assertEquals(1, view.overdue)
+    }
+
+    @Test fun aGlyphShowsTheStatusAndATickShowsDone() {
+        val view = view(
+            WidgetTarget.OneList("home"),
+            listOf(
+                task("a", category = StatusCategory.ACTIVE),
+                task("b", category = StatusCategory.STALLED, date = LocalDate(2026, 12, 1)),
+                task("c"),
+            ),
+            ticked = setOf("b"),
+        )
+        assertEquals(listOf(StatusCategory.ACTIVE, StatusCategory.DONE, StatusCategory.OPEN), view.rows.map { it.category })
+        assertEquals(listOf(false, true, false), view.rows.map { it.ticked })
+        assertEquals("a ticked task isn't counted", 2, view.count)
+        assertEquals("nor is it overdue", 0, view.overdue)
+    }
+
+    @Test fun anEmptyTargetIsAllClear() {
+        for (target in listOf(WidgetTarget.OneList("home"), WidgetTarget.Today, WidgetTarget.Planned)) {
+            val view = view(target, emptyList())
+            assertTrue(view.rows.isEmpty())
+            assertFalse(view.missing)
+            assertEquals(0, view.count)
+        }
+        assertEquals("All clear", WidgetView.ALL_CLEAR)
     }
 
     @Test fun aLongListEndsWithHowManyMore() {
@@ -117,6 +189,7 @@ class WidgetViewTest {
         assertEquals(WidgetView.MAX_ROWS, view.rows.size)
         assertEquals(7, view.more)
         assertEquals(WidgetView.MAX_ROWS + 7, view.count)
+        assertEquals(WidgetView.MAX_ROWS + 7, view.total)
     }
 
     @Test fun aDeletedListShowsNothing() {
@@ -128,5 +201,52 @@ class WidgetViewTest {
         // Its tasks can briefly outlive the list's row while a delete arrives.
         assertTrue(view(WidgetTarget.OneList("gone"), listOf(task("a"))).missing)
         assertFalse(view(WidgetTarget.Today, emptyList()).missing)
+        assertFalse(view(WidgetTarget.Planned, emptyList()).missing)
+    }
+
+    /** D50's breakpoints: wide or narrow first, then tall; a narrow widget fits rows to its height. */
+    @Test fun theLayoutFollowsTheSize() {
+        assertEquals(ListWidgetLayout.COMPACT, ListWidgetLayout.of(DpSize(171.dp, 171.dp)))
+        assertEquals(ListWidgetLayout.COMPACT, ListWidgetLayout.of(DpSize(150.dp, 500.dp)))
+        assertEquals(ListWidgetLayout.MEDIUM, ListWidgetLayout.of(DpSize(358.dp, 201.dp)))
+        assertEquals("the Pixel launcher's 4x2", ListWidgetLayout.MEDIUM, ListWidgetLayout.of(DpSize(360.dp, 234.dp)))
+        assertEquals(ListWidgetLayout.LARGE, ListWidgetLayout.of(DpSize(358.dp, 378.dp)))
+        assertEquals(ListWidgetLayout.LARGE, ListWidgetLayout.of(DpSize(260.dp, 300.dp)))
+        assertEquals("the handoff's 2x2", 3, ListWidgetLayout.compactRows(171.dp))
+        assertEquals(1, ListWidgetLayout.compactRows(110.dp))
+        assertEquals(ListWidgetLayout.MAX_COMPACT_ROWS, ListWidgetLayout.compactRows(900.dp))
+        // What a launcher shows: of the sizes that fit, the nearest (RemoteViews' own rule), else the smallest.
+        fun shown(widget: DpSize): ListWidgetLayout {
+            val fits = ListWidgetLayout.sizes.filter { it.width <= widget.width && it.height <= widget.height }
+            val size = fits.minByOrNull { (widget.width - it.width).value.let { w -> w * w } + (widget.height - it.height).value.let { h -> h * h } }
+                ?: ListWidgetLayout.sizes.minBy { it.width.value * it.height.value }
+            return ListWidgetLayout.of(size)
+        }
+        assertEquals("Pixel launcher 2x2", ListWidgetLayout.COMPACT, shown(DpSize(180.dp, 234.dp)))
+        assertEquals("Pixel launcher 3x2", ListWidgetLayout.MEDIUM, shown(DpSize(266.dp, 234.dp)))
+        assertEquals("Pixel launcher 4x2", ListWidgetLayout.MEDIUM, shown(DpSize(360.dp, 234.dp)))
+        assertEquals("Pixel launcher 3x3", ListWidgetLayout.LARGE, shown(DpSize(266.dp, 359.dp)))
+        assertEquals("Pixel launcher 4x3", ListWidgetLayout.LARGE, shown(DpSize(360.dp, 359.dp)))
+        assertEquals("Pixel launcher 4x5", ListWidgetLayout.LARGE, shown(DpSize(360.dp, 600.dp)))
+        assertEquals("Pixel launcher 2x5", ListWidgetLayout.COMPACT, shown(DpSize(180.dp, 600.dp)))
+        assertEquals("the handoff's 4x2", ListWidgetLayout.MEDIUM, shown(DpSize(358.dp, 201.dp)))
+        assertEquals("the handoff's 2x2", ListWidgetLayout.COMPACT, shown(DpSize(171.dp, 171.dp)))
+        assertEquals("smaller than every size", ListWidgetLayout.COMPACT, shown(DpSize(100.dp, 100.dp)))
+        // A wide widget of any height never takes the compact layout.
+        for (height in 110..900 step 5) {
+            for (width in listOf(240, 266, 300, 360, 420)) {
+                assertTrue("${width}x$height", shown(DpSize(width.dp, height.dp)) != ListWidgetLayout.COMPACT)
+            }
+        }
+        assertTrue(ListWidgetLayout.sizes.size <= 16)
+        // Every size the launcher can pick resolves to the layout it was made for.
+        for (size in ListWidgetLayout.sizes) {
+            val expected = when {
+                size.width < ListWidgetLayout.WIDE -> ListWidgetLayout.COMPACT
+                size.height < ListWidgetLayout.TALL -> ListWidgetLayout.MEDIUM
+                else -> ListWidgetLayout.LARGE
+            }
+            assertEquals(expected, ListWidgetLayout.of(size))
+        }
     }
 }

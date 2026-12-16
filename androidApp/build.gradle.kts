@@ -51,6 +51,9 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     implementation(libs.play.services.code.scanner)
     implementation(libs.glance.appwidget)
+    // Glance @Previews of the widgets (5.23): the annotation, and what Android Studio draws them with.
+    implementation(libs.glance.preview)
+    debugImplementation(libs.glance.appwidget.preview)
     constraints {
         implementation(libs.androidx.fragment) { because("play-services-base asks for 1.0.0; registerForActivityResult needs 1.3.0 or later") }
     }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_wallpaper_background">@android:color/system_surface_container_low_dark</color>
+    <color name="widget_wallpaper_row">@android:color/system_surface_container_high_dark</color>
+    <color name="widget_wallpaper_tag">@android:color/system_surface_container_highest_dark</color>
+</resources>
