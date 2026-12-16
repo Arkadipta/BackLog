@@ -10,6 +10,8 @@ Your Android redesign added tasks 5.5–5.9 on 13 Dec 2026 ([handoff](../design/
 
 Using both apps added tasks 1.13, 1.14 and 5.15–5.22 on 15 Dec 2026 ([dogfood.md](dogfood.md) items 16–26, decisions D44–D49), and a dark-mode check to 5.4. Order: the fixes 5.15, 5.16 and 5.17; then sorting, 1.13, 5.20 and 5.21; then 5.18 and 5.19; last, 1.14 and 5.22. Someday (item 18) waits.
 
+Your widget redesign added tasks 5.23 and 5.24 on 16 Dec 2026 ([handoff](../design/widget-redesign/HANDOFF.md), D50). Order: 5.23, then 5.24.
+
 ## Running a session
 
 1. Start a fresh session with: `Read CLAUDE.md and docs/plan/README.md, then do task 1.3.`
@@ -150,6 +152,8 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.20 | Sorting on the Mac | 1.13, 5.13 | done |
 | 5.21 | Sorting on Android | 1.13, 5.8 | done |
 | 5.22 | The list setting to delete completed tasks | 1.14 | done |
+| 5.23 | Widget redesign A: theme, shapes and the list widget | 4.7, 5.5 | todo |
+| 5.24 | Widget redesign B: quick add, new task and smart lists | 5.23, 4.6 | todo |
 
 ### Phase 6: hardening and Syncthing ([phase-6-hardening-syncthing.md](phase-6-hardening-syncthing.md))
 
