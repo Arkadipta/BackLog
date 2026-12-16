@@ -53,6 +53,8 @@ struct TaskRowView: View {
                     RowListLabel(list: list)
                 }
             }
+            // The chips give way before the title is cut below this (RowChips).
+            .frame(minWidth: RowChips.titleMinWidth, alignment: .leading)
             Spacer(minLength: 8)
             RowChips(summary: summary, today: models.dateViews.currentDate) { context in
                 models.navigation.go(to: .context(context.id))
@@ -131,35 +133,78 @@ struct RowListLabel: View {
 }
 
 /// A task's details, right-aligned on its row, in the handoff's order:
-/// status, priority, reminder, sub-tasks, contexts, repeat, due. The title
-/// gives way before them.
+/// status, priority, reminder, sub-tasks, contexts, then the notes mark and
+/// fields (D47), repeat, due. The title gives way before them, down to
+/// `titleMinWidth`; past that the chips give way in `Fit`'s steps, so the
+/// due chip always fits (5.19).
 struct RowChips: View {
     let summary: TaskSummary
     let today: Kotlinx_datetimeLocalDate?
     /// A click on a context chip; nil leaves the chips plain.
     var openContext: ((ContextItem) -> Void)?
 
+    /// What a title keeps before the chips start to give way.
+    static let titleMinWidth: CGFloat = 120
+
+    /// Which chips show, from all of them to the due date alone. Each step
+    /// drops what says least: a context, then D47's hints, then the
+    /// reminder, contexts and repeat (the inspector has them all).
+    struct Fit: Equatable, CaseIterable {
+        var contexts = 2
+        var hints = true
+        var reminder = true
+        var progress = true
+        var repeats = true
+        var priority = true
+        var status = true
+
+        static let all = Fit()
+        static let oneContext = Fit(contexts: 1)
+        static let noHints = Fit(contexts: 1, hints: false)
+        static let essentials = Fit(contexts: 0, hints: false, reminder: false, repeats: false)
+        static let statusAndDue = Fit(contexts: 0, hints: false, reminder: false, progress: false, repeats: false, priority: false)
+        static let dueOnly = Fit(
+            contexts: 0, hints: false, reminder: false, progress: false, repeats: false, priority: false, status: false
+        )
+        static let allCases = [all, oneContext, noHints, essentials, statusAndDue, dueOnly]
+    }
+
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            chips(.all)
+            chips(.oneContext)
+            chips(.noHints)
+            chips(.essentials)
+            chips(.statusAndDue)
+            chips(.dueOnly)
+        }
+        .layoutPriority(1)
+    }
+
+    func chips(_ fit: Fit) -> some View {
         let item = summary.task
-        HStack(spacing: 6) {
-            if summary.status.showsOnRow {
+        return HStack(spacing: 6) {
+            if fit.status, summary.status.showsOnRow {
                 StatusChip(status: summary.status, closed: item.isCompleted)
             }
-            PriorityMark(priority: item.priority)
-            ReminderChip(item: item, today: today)
-            if let progress = summary.progress {
+            if fit.priority { PriorityMark(priority: item.priority) }
+            if fit.reminder { ReminderChip(item: item, today: today) }
+            if fit.progress, let progress = summary.progress {
                 MetaChip.progress(progress)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(progress.done) of \(progress.total) sub-tasks done")
             }
-            if !summary.contexts.isEmpty {
-                RowContexts(contexts: summary.contexts, open: openContext)
+            if fit.contexts > 0, !summary.contexts.isEmpty {
+                RowContexts(contexts: summary.contexts, shown: fit.contexts, open: openContext)
             }
-            RepeatMark(item: item)
+            if fit.hints {
+                NotesMark(item: item)
+                FieldsChip(fields: summary.fields)
+            }
+            if fit.repeats { RepeatMark(item: item) }
             DueChip(item: item, today: today)
         }
         .fixedSize()
-        .layoutPriority(1)
     }
 }
 
@@ -168,13 +213,13 @@ struct RowChips: View {
 /// click shows the context's view.
 private struct RowContexts: View {
     let contexts: [ContextItem]
+    /// Two, or one on a row short of room.
+    var shown = 2
     let open: ((ContextItem) -> Void)?
-
-    static let shown = 2
 
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(contexts.prefix(Self.shown), id: \.id) { context in
+            ForEach(contexts.prefix(shown), id: \.id) { context in
                 if let open {
                     Button { open(context) } label: { MetaChip.context(context.name) }
                         .buttonStyle(.plain)
@@ -183,9 +228,9 @@ private struct RowContexts: View {
                     MetaChip.context(context.name)
                 }
             }
-            if contexts.count > Self.shown {
-                MetaChip(text: "+\(contexts.count - Self.shown)")
-                    .help(contexts.dropFirst(Self.shown).map { "@" + $0.name }.joined(separator: " "))
+            if contexts.count > shown {
+                MetaChip(text: "+\(contexts.count - shown)")
+                    .help(contexts.dropFirst(shown).map { "@" + $0.name }.joined(separator: " "))
             }
         }
         .accessibilityElement(children: .combine)
@@ -380,6 +425,42 @@ struct RepeatMark: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Repeats")
         }
+    }
+}
+
+/// A task with notes (D47): the icon alone, as the repeat mark is. Notes
+/// that are only white space don't count.
+struct NotesMark: View {
+    let item: TaskItem
+
+    var body: some View {
+        if item.hasNotes {
+            MetaChip.notes
+                .help("Has notes")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Has notes")
+        }
+    }
+}
+
+/// A task's `key:value` fields (D47): a tag and how many. The help tag
+/// lists them, one a line, as quick-add writes them.
+struct FieldsChip: View {
+    let fields: [TaskField]
+
+    var body: some View {
+        if !fields.isEmpty {
+            MetaChip.fields(count: fields.count)
+                .fixedSize()
+                .help(fields.map { "\($0.key): \($0.value)" }.joined(separator: "\n"))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Self.spoken(fields))
+        }
+    }
+
+    /// "Fields: ticket, BL-42; room, 4.12".
+    static func spoken(_ fields: [TaskField]) -> String {
+        "Fields: " + fields.map { "\($0.key), \($0.value)" }.joined(separator: "; ")
     }
 }
 

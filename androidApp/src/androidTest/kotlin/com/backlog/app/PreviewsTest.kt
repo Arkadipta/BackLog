@@ -175,6 +175,10 @@ class PreviewsTest {
                 "task-rows-dark", "task-rows-light", "task-rows-black", "task-rows-large-text" -> {
                     assertTrue(isShown("Hello Test Task."))
                     assertTrue(isShown("ONGOING"))
+                    // D47: notes on two rows ("Sync from android"'s are white space alone), fields on two.
+                    assertEquals(2, described("Has notes"))
+                    assertEquals(1, described("Fields: ticket, BL-42"))
+                    assertEquals(1, described("Fields: flat, 4B; landlord, Mr Rao"))
                 }
                 "task-details-everything", "task-details-everything-black", "task-details-large-text" -> {
                     for (text in listOf("Plan the Goa trip", "ONGOING", "Tomorrow", "1 hour before", "High", "Weekly", "@home", "1 of 3", "Book flights")) {
@@ -276,6 +280,8 @@ class PreviewsTest {
     }
 
     private fun isShown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    private fun described(label: String) = compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().size
 
     /** The open tasks' titles, top to bottom, from their checkboxes' “Complete …” descriptions. */
     private fun titlesFromTop(): List<String> = compose.onAllNodes(

@@ -77,6 +77,7 @@ import com.backlog.model.Reminder
 import com.backlog.model.RepeatFrom
 import com.backlog.model.StatusCategory
 import com.backlog.model.SubtaskProgress
+import com.backlog.model.TaskField
 import com.backlog.model.TaskItem
 import com.backlog.model.TaskList
 import com.backlog.model.TaskStatus
@@ -116,7 +117,7 @@ interface TaskRowActions {
 /**
  * A task, as one row of a segmented group (D41): its [StatusCheckbox], the
  * title at 17 sp, then chips for the due date, reminder time, sub-task
- * progress and contexts, and the status pill on the right. At least 56 dp
+ * progress, contexts, notes and fields (D47), and the status pill on the right. At least 56 dp
  * high (spec, Visual design).
  *
  * A tap opens it. Swipe right to complete, left to reschedule; a completed
@@ -345,7 +346,9 @@ private data class RowDetails(
             val reminder = rings?.takeIf { !ringsAtDue }?.let { at ->
                 if (at.date == (task.dueDate ?: today)) formats.time(at.time) else formats.due(at.date, at.time, today)
             }
-            if (list == null && due == null && !repeats && reminder == null && !ringsAtDue && summary.progress == null && summary.contexts.isEmpty()) {
+            if (list == null && due == null && !repeats && reminder == null && !ringsAtDue && summary.progress == null &&
+                summary.contexts.isEmpty() && !task.hasNotes && summary.fields.isEmpty()
+            ) {
                 return null
             }
             return RowDetails(today, due, showsDate, repeats, reminder, ringsAtDue, list)
@@ -353,7 +356,10 @@ private data class RowDetails(
     }
 }
 
-/** The chips under the title: due (with the repeat and reminder marks), reminder, sub-task progress, list and contexts. */
+/**
+ * The chips under the title: due (with the repeat and reminder marks), reminder, sub-task progress, list, contexts,
+ * then the notes mark and the fields (D47). They wrap onto more lines as needed.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Details(
@@ -381,8 +387,29 @@ private fun Details(
         summary.progress?.let { progress -> ProgressChip(progress, expanded, onToggleExpanded) }
         details.list?.let { list -> MetaChip(list.name, icon = list.listIcon.drawable, iconTint = list.color.color, maxWidth = 140.dp) }
         RowContexts(summary.contexts)
+        if (task.hasNotes) NotesMark()
+        if (summary.fields.isNotEmpty()) FieldsChip(summary.fields)
     }
 }
+
+/** A task with notes (D47): the icon alone. Notes that are only white space don't count. */
+@Composable
+private fun NotesMark() = MetaChip(
+    "",
+    icon = R.drawable.ic_notes,
+    modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "Has notes" },
+)
+
+/** A task's `key:value` fields (D47): a tag and how many. TalkBack reads them. */
+@Composable
+private fun FieldsChip(fields: List<TaskField>) = MetaChip(
+    "${fields.size}",
+    icon = R.drawable.ic_sell,
+    modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = spokenFields(fields) },
+)
+
+/** "Fields: ticket, BL-42; room, 4.12", as on the Mac. */
+internal fun spokenFields(fields: List<TaskField>): String = "Fields: " + fields.joinToString("; ") { "${it.key}, ${it.value}" }
 
 /**
  * The due date: "Today" stands out, and an open task's past date is in the
@@ -528,20 +555,32 @@ internal object PreviewTasks {
         rrule: String? = null,
         priority: Priority = Priority.NONE,
         completed: Boolean = false,
+        notes: String? = null,
     ) = TaskItem(
-        id = title, listId = list.id, parentId = null, title = title, notesMd = null, priority = priority,
+        id = title, listId = list.id, parentId = null, title = title, notesMd = notes, priority = priority,
         dueDate = due, dueTime = time,
         reminder = remindAt?.let { Reminder.Absolute((due ?: today).atTime(it).toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds(), null) },
         rrule = rrule, repeatFrom = RepeatFrom.DUE, seriesId = null, completedAt = if (completed) 1L else null, sortKey = title,
     )
 
+    /** Rows with notes, fields, both and neither (D47); "Sync from android" has notes of white space alone, which show no mark. */
     val rows: List<TaskSummary> = listOf(
         TaskSummary(task("Help"), SubtaskProgress(0, 1), status = todo),
-        TaskSummary(task("Hello Test Task.", due = LocalDate(2026, 12, 14), remindAt = LocalTime(15, 0)), null, status = ongoing),
-        TaskSummary(task("Do laundry", due = today), SubtaskProgress(0, 1), listOf(ContextItem("home", "home")), status = todo),
-        TaskSummary(task("Waiting on the landlord about the boiler, who said he'd call back", due = LocalDate(2026, 12, 11), priority = Priority.HIGH), null, status = waiting),
+        TaskSummary(
+            task("Hello Test Task.", due = LocalDate(2026, 12, 14), remindAt = LocalTime(15, 0)),
+            null,
+            fields = listOf(TaskField("ticket", "BL-42")),
+            status = ongoing,
+        ),
+        TaskSummary(task("Do laundry", due = today, notes = "Cold wash for the darks."), SubtaskProgress(0, 1), listOf(ContextItem("home", "home")), status = todo),
+        TaskSummary(
+            task("Waiting on the landlord about the boiler, who said he'd call back", due = LocalDate(2026, 12, 11), priority = Priority.HIGH, notes = "Ask about the radiator too."),
+            null,
+            fields = listOf(TaskField("flat", "4B"), TaskField("landlord", "Mr Rao")),
+            status = waiting,
+        ),
         TaskSummary(task("Water the plants", due = today, time = LocalTime(18, 30), rrule = "FREQ=WEEKLY", list = work), null, status = todo),
-        TaskSummary(task("Sync from android"), null, status = todo),
+        TaskSummary(task("Sync from android", notes = "  \n "), null, status = todo),
         TaskSummary(task("Sync from Mac", completed = true), null, status = done),
     )
 

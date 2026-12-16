@@ -104,6 +104,109 @@ struct MainWindowTests {
 
     // MARK: - Rows
 
+    /// The notes mark and the fields chip (D47), on the seeded Inbox's rows:
+    /// fields alone, notes alone, both, neither, and notes of white space
+    /// alone, which show nothing. Each chip widens the row's chips by its
+    /// own width; the help tag and VoiceOver list the fields.
+    @Test func rowsShowNotesAndFields() async throws {
+        let models = try await PreviewModels.make()
+        await PreviewModels.show(.list, in: models)
+        let open = try #require(models.taskList.contents?.open)
+        func row(_ title: String) throws -> TaskSummary { try #require(open.first { $0.task.title == title }) }
+
+        let fieldsOnly = try row("Hello Test Task."), notesOnly = try row("Do laundry"), both = try row("Ship the redesign")
+        let neither = try row("Help"), blank = try row("Sync from android")
+        #expect(!fieldsOnly.task.hasNotes && fieldsOnly.fields.count == 1)
+        #expect(notesOnly.task.hasNotes && notesOnly.fields.isEmpty)
+        #expect(both.task.hasNotes && both.fields.map(\.key) == ["figma", "owner"])
+        #expect(!neither.task.hasNotes && neither.fields.isEmpty)
+        #expect(blank.task.notesMd?.isEmpty == false && !blank.task.hasNotes)
+
+        let today = PreviewData.today
+        func width(_ summary: TaskSummary) -> CGFloat {
+            NSHostingController(rootView: RowChips(summary: summary, today: today)).sizeThatFits(in: CGSize(width: 2000, height: 100)).width
+        }
+        func without(_ summary: TaskSummary, notes: Bool = false, fields: Bool = false) -> TaskSummary {
+            let item = summary.task
+            return TaskSummary(
+                task: TaskItem(
+                    id: item.id, listId: item.listId, parentId: nil, title: item.title, notesMd: notes ? nil : item.notesMd,
+                    priority: item.priority, dueDate: item.dueDate, dueTime: item.dueTime, reminder: item.reminder,
+                    rrule: item.rrule, repeatFrom: item.repeatFrom, seriesId: item.seriesId, completedAt: item.completedAt,
+                    sortKey: item.sortKey
+                ),
+                progress: summary.progress, contexts: summary.contexts, fields: fields ? [] : summary.fields, status: summary.status
+            )
+        }
+        func chip(_ view: some View) -> CGFloat {
+            NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: 2000, height: 100)).width
+        }
+        let spacing: CGFloat = 6
+        let notesWidth = chip(MetaChip.notes), fieldsWidth = chip(MetaChip.fields(count: 2))
+        #expect(notesWidth > 15 && fieldsWidth > notesWidth)
+        #expect(abs(width(notesOnly) - width(without(notesOnly, notes: true)) - notesWidth - spacing) < 1)
+        #expect(abs(width(fieldsOnly) - width(without(fieldsOnly, fields: true)) - chip(MetaChip.fields(count: 1)) - spacing) < 1)
+        #expect(abs(width(both) - width(without(both, notes: true, fields: true)) - notesWidth - fieldsWidth - 2 * spacing) < 1)
+        #expect(width(blank) == 0 && width(neither) == width(without(neither, notes: true, fields: true)))
+
+        #expect(FieldsChip.spoken(both.fields) == "Fields: figma, v3; owner, Sam")
+    }
+
+    /// A row with a long title and every chip, D47's two included. The
+    /// title gives way down to `RowChips.titleMinWidth`, then the chips do,
+    /// step by step, so the due chip always fits: at the window's minimum
+    /// width, with the sidebar at its usual width and no inspector, the
+    /// list is 490 pt wide, and such a row needs 762 pt with all its chips.
+    /// The menu bar's row (360 pt) does the same.
+    @Test func aLongRowStillFitsItsDueChip() async throws {
+        let models = try await PreviewModels.make()
+        try await eventually { !models.lists.lists.isEmpty }
+        let work = try #require(models.lists.lists.first { $0.name == "Work" })
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        var tomorrow = calendar.dateComponents([.year, .month, .day], from: .now)
+        tomorrow.day! += 1
+        tomorrow.hour = 9
+        let rings = Int64(calendar.date(from: tomorrow)!.timeIntervalSince1970 * 1000)
+        let item = TaskItem(
+            id: "long", listId: work.id, parentId: nil,
+            title: "Write up the long list of everything the quarterly review has to cover, and send it round",
+            notesMd: "Agenda", priority: .high, dueDate: PreviewData.day(2), dueTime: PreviewData.time(15, 0),
+            reminder: ReminderAbsolute(atMillis: rings, timeZone: nil), rrule: "FREQ=WEEKLY", repeatFrom: .due,
+            seriesId: nil, completedAt: nil, sortKey: "a"
+        )
+        let summary = TaskSummary(
+            task: item, progress: SubtaskProgress(done: 2, total: 5),
+            contexts: ["home", "office", "phone"].map(PreviewData.context),
+            fields: [TaskField(key: "ticket", value: "BL-42"), TaskField(key: "room", value: "4.12")],
+            status: PreviewData.status("ONGOING")
+        )
+        func width(_ view: some View, proposed: CGFloat = 3000) -> CGFloat {
+            NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: proposed, height: 200)).width
+        }
+
+        // Each step is narrower than the one before, and the chips take the
+        // first that fits; never less than the due chip alone.
+        let chips = RowChips(summary: summary, today: models.dateViews.currentDate)
+        let steps = RowChips.Fit.allCases.map { width(chips.chips($0)) }
+        #expect(zip(steps, steps.dropFirst()).allSatisfy { $0 > $1 }, "\(steps)")
+        for step in steps { #expect(width(chips, proposed: step) == step) }
+        #expect(width(chips, proposed: steps[0] + 50) == steps[0])
+        #expect(width(chips, proposed: 10) == steps.last)
+        #expect(width(chips.chips(.dueOnly)) == width(DueChip(item: item, today: models.dateViews.currentDate)))
+
+        // The whole row: wide, every chip; in the narrowest list, it still fits.
+        let row = TaskRowView(models: models, row: .task(summary))
+        #expect(width(row) > 700)
+        let list: CGFloat = 720 - 230
+        #expect(width(row, proposed: list) <= list)
+        // The title keeps its room: what's left for the chips is less than all of them.
+        #expect(list - RowChips.titleMinWidth < steps[0])
+
+        let menuBarRow = MenuBarTaskRow(summary: summary, models: models, open: {})
+        #expect(width(menuBarRow, proposed: 360) <= 360)
+    }
+
     /// A reminder's chip: the time alone on the due day (or today with no
     /// date), else the day too; none when it rings at the due time, which
     /// the due chip's bell says, or once the task is closed.
