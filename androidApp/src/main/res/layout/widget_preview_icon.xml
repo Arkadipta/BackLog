@@ -1,15 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- How the widget picker shows the 1x1 quick-add widget. -->
+<!--
+  How the widget picker shows the 1x1 new-task widget on Android 12 to 14
+  (5.24): the cookie in primary. Android 15 and later draw
+  `QuickAddIconWidget.providePreview` instead.
+-->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
     <ImageView
-        android:layout_width="56dp"
-        android:layout_height="56dp"
-        android:layout_gravity="center"
-        android:background="@drawable/widget_preview_circle"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
         android:contentDescription="@string/new_task"
-        android:padding="13dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/widget_cookie"
+        android:tint="@color/widget_preview_primary" />
+    <ImageView
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_gravity="center"
+        android:importantForAccessibility="no"
         android:src="@drawable/ic_add"
-        android:tint="@color/widget_preview_on_accent" />
+        android:tint="@color/widget_preview_on_primary" />
 </FrameLayout>

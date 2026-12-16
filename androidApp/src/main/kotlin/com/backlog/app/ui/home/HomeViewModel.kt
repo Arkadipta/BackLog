@@ -4,14 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.backlog.app.data.AppGraph
 import com.backlog.app.ui.common.inOrder
+import com.backlog.app.widget.plannedCount
 import com.backlog.model.ContextSummary
 import com.backlog.model.ListSummary
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -32,7 +31,7 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
     /** Null until everything has been read once. */
     val state: StateFlow<HomeState?> = combine(
         graph.data.dates.todayCount(),
-        graph.data.dates.planned().map { groups -> groups.sumOf { it.tasks.size } }.distinctUntilChanged(),
+        graph.data.plannedCount(),
         merge(graph.data.lists.lists(), shownFirst),
         graph.data.contexts.contexts(),
         ::HomeState,

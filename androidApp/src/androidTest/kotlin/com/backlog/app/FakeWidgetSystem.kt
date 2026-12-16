@@ -4,14 +4,22 @@ import com.backlog.app.widget.WidgetSystem
 import com.backlog.app.widget.WidgetTarget
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Placed widgets showing [targets], counting how often they're drawn. */
-class FakeWidgetSystem(@Volatile var targets: Set<WidgetTarget> = emptySet()) : WidgetSystem {
+/** Placed list widgets showing [targets], and a smart-lists widget if [smartLists], counting how often they're drawn. */
+class FakeWidgetSystem(
+    @Volatile var targets: Set<WidgetTarget> = emptySet(),
+    @Volatile var smartLists: Boolean = false,
+) : WidgetSystem {
     val redraws = AtomicInteger()
     @Volatile var midnight = false
 
     override suspend fun targets() = targets
     override suspend fun redraw() { redraws.incrementAndGet() }
     override fun refreshAtMidnight(on: Boolean) { midnight = on }
+
+    /** How often the smart-lists widgets were drawn (5.24). */
+    val smartListRedraws = AtomicInteger()
+    override suspend fun smartListsPlaced() = smartLists
+    override suspend fun redrawSmartLists() { smartListRedraws.incrementAndGet() }
 
     /** Every widget drawn again for a new scheme (D50). */
     val restyles = AtomicInteger()

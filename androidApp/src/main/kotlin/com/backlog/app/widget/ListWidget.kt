@@ -29,7 +29,9 @@ import androidx.glance.currentState
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import com.backlog.app.appContainer
 import com.backlog.app.capture.QuickAddBarWidget
+import com.backlog.app.capture.QuickAddBarWidgetReceiver
 import com.backlog.app.capture.QuickAddIconWidget
+import com.backlog.app.capture.QuickAddIconWidgetReceiver
 import com.backlog.app.ui.tasks.DateFormats
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -162,32 +164,40 @@ class AndroidWidgetSystem(context: Context) : WidgetSystem {
 
     override suspend fun redraw() = ListWidget().updateAll(context)
 
+    override suspend fun smartListsPlaced(): Boolean =
+        GlanceAppWidgetManager(context).getGlanceIds(SmartListsWidget::class.java).isNotEmpty()
+
+    override suspend fun redrawSmartLists() = SmartListsWidget().updateAll(context)
+
     override suspend fun restyle() {
         ListWidget().updateAll(context)
-        // They take the theme in 5.24; drawing them again does no harm meanwhile.
+        SmartListsWidget().updateAll(context)
         QuickAddIconWidget().updateAll(context)
         QuickAddBarWidget().updateAll(context)
     }
 
     /**
      * Android 15 and later show a preview that the app draws (`providePreview`)
-     * in the widget picker. It's kept until it's set again, and setting it is
-     * rate-limited, so it's set only when the app or the scheme has changed.
+     * in the widget picker. It's kept until it's set again or the app is
+     * updated, and setting it is rate-limited, so each widget's is set only
+     * when the app was installed again or the scheme has changed since it was
+     * last set. An update drops them even with the same version code, as each
+     * debug build has, so the key is the install's time (5.24).
      */
     override suspend fun publishPreviews(wallpaperColors: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val version = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
-        val wanted = "$version:$wallpaperColors"
-        if (prefs.getString(PUBLISHED, null) == wanted) return
-        val result = GlanceAppWidgetManager(context).setWidgetPreviews(
-            ListWidgetReceiver::class,
-            androidx.collection.intSetOf(AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN),
-        )
-        if (result == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS) {
-            prefs.edit { putString(PUBLISHED, wanted) }
-        } else {
-            Log.w("Widgets", "The widget picker's preview wasn’t set ($result); it will be tried again next time")
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        val wanted = "$installed:$wallpaperColors"
+        val manager = GlanceAppWidgetManager(context)
+        for ((key, receiver) in RECEIVERS) {
+            if (prefs.getString(key, null) == wanted) continue
+            val result = manager.setWidgetPreviews(receiver, androidx.collection.intSetOf(AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN))
+            if (result == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS) {
+                prefs.edit { putString(key, wanted) }
+            } else {
+                Log.w("Widgets", "The widget picker's preview for $key wasn’t set ($result); it will be tried again next time")
+            }
         }
     }
 
@@ -206,7 +216,14 @@ class AndroidWidgetSystem(context: Context) : WidgetSystem {
 
     private companion object {
         const val PREFS = "widgets"
-        const val PUBLISHED = "previews_published"
+
+        /** Each receiver with the key of what its preview was last set for. The list widget's key is 5.23's. */
+        val RECEIVERS = listOf(
+            "previews_published" to ListWidgetReceiver::class,
+            "previews_published_smart_lists" to SmartListsWidgetReceiver::class,
+            "previews_published_quick_add_bar" to QuickAddBarWidgetReceiver::class,
+            "previews_published_quick_add_icon" to QuickAddIconWidgetReceiver::class,
+        )
     }
 }
 

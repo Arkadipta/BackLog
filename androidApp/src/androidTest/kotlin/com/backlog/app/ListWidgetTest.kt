@@ -9,9 +9,11 @@ import com.backlog.app.ui.ListRoute
 import com.backlog.app.ui.PlannedRoute
 import com.backlog.app.ui.TaskRoute
 import com.backlog.app.ui.TodayRoute
+import com.backlog.app.widget.SmartCounts
 import com.backlog.app.widget.WidgetData
 import com.backlog.app.widget.WidgetIntents
 import com.backlog.app.widget.WidgetTarget
+import com.backlog.app.widget.smartCounts
 import com.backlog.app.widget.widgetData
 import com.backlog.repo.TaskDraft
 import kotlinx.coroutines.Dispatchers
@@ -33,8 +35,8 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * What keeps the list widgets current (4.7, 5.23), with a fake home screen
- * that counts redraws. `ListWidgetHostTest` draws the real widget.
+ * What keeps the list widgets and the smart-lists widget current (4.7, 5.23,
+ * 5.24), with a fake home screen that counts redraws. `ListWidgetHostTest` draws the real widget.
  */
 @RunWith(AndroidJUnit4::class)
 class ListWidgetTest : AppHarness() {
@@ -223,6 +225,125 @@ class ListWidgetTest : AppHarness() {
         nothingRedrawn { add(home, "Also someday") }
         redrawn { add(home, "Call the bank", day) }
         assertEquals(3, shown(graph, WidgetTarget.Planned).tasks!!.size)
+    }
+
+    // The smart-lists widget (5.24): ListWidgets follows its counts with the list widgets'.
+
+    private fun counts() = runBlocking { data.smartCounts().first() }
+
+    /** [block] has the smart-lists widgets drawn again, and only them. */
+    private fun countsRedrawn(block: () -> Unit) {
+        settle()
+        Thread.sleep(300)
+        val lists = widgets.redraws.get()
+        val before = widgets.smartListRedraws.get()
+        block()
+        eventually { widgets.smartListRedraws.get() > before }
+        assertEquals("no list widget to draw", lists, widgets.redraws.get())
+    }
+
+    private fun countsNotRedrawn(block: () -> Unit) {
+        settle()
+        Thread.sleep(300)
+        val before = widgets.smartListRedraws.get()
+        block()
+        Thread.sleep(700)
+        assertEquals(before, widgets.smartListRedraws.get())
+    }
+
+    @Test fun theSmartListsCountsAreHomesTiles() {
+        val home = list("Home")
+        val day = today()
+        add(home, "Pay rent", day.plus(-1, DateTimeUnit.DAY))
+        add(home, "Call the bank", day)
+        add(home, "Book flights", day.plus(4, DateTimeUnit.DAY))
+        add(home, "Someday")
+        val tiles = runBlocking {
+            com.backlog.app.ui.home.HomeViewModel(startProcess().second).state.first { it != null }!!
+        }
+        assertEquals(SmartCounts(today = 2, planned = 3), counts())
+        assertEquals(SmartCounts(tiles.todayCount, tiles.plannedCount), counts())
+    }
+
+    @Test fun theSmartListsFollowTheirCountsOnly() {
+        val home = list("Home")
+        val undated = add(home, "Someday")
+        widgets.smartLists = true
+        startProcess()
+        eventually { widgets.smartListRedraws.get() == 1 }
+        assertTrue("wakes at midnight with no list widget", widgets.midnight)
+
+        countsRedrawn { add(home, "Call the bank", today()) }
+        assertEquals(SmartCounts(today = 1, planned = 1), counts())
+        countsRedrawn { add(home, "Book flights", today().plus(3, DateTimeUnit.DAY)) }
+        countsNotRedrawn { runBlocking { data.tasks.setTitle(undated, "Some other day") } }
+        countsNotRedrawn { add(home, "Also someday") }
+        countsRedrawn { runBlocking { data.tasks.setDue(undated, today(), null) } }
+        assertEquals(SmartCounts(today = 2, planned = 3), counts())
+    }
+
+    @Test fun aTickInAListWidgetChangesTheSmartListsCountsOnceWritten() {
+        val home = list("Home")
+        val bank = add(home, "Call the bank", today())
+        widgets.targets = setOf(WidgetTarget.OneList(home))
+        widgets.smartLists = true
+        val (_, graph) = startProcess()
+        eventually { widgets.smartListRedraws.get() == 1 && widgets.redraws.get() == 1 }
+
+        val ticking = runBlocking(Dispatchers.Main) { graph.widgets!!.tick(bank, checked = true) }!!
+        // Counted as Home counts it, from the database: not until the tick is written.
+        assertEquals(1, widgets.smartListRedraws.get())
+        compose.waitUntil(6_000) { ticking.isCompleted }
+        eventually { widgets.smartListRedraws.get() == 2 }
+        assertEquals(SmartCounts(today = 0, planned = 0), counts())
+    }
+
+    @Test fun theSmartListsRollOverAtMidnight() {
+        add(list("Home"), "Tomorrow's", today().plus(1, DateTimeUnit.DAY))
+        widgets.smartLists = true
+        startProcess()
+        eventually { widgets.smartListRedraws.get() == 1 }
+        assertEquals(SmartCounts(today = 0, planned = 1), counts())
+
+        val now = ZonedDateTime.now(ZoneId.systemDefault())
+        clockOffset = now.withHour(23).withMinute(59).withSecond(57).toInstant().toEpochMilli() - now.toInstant().toEpochMilli()
+        runBlocking { data.dates.timeChanged() }
+        compose.waitUntil(10_000) { widgets.smartListRedraws.get() >= 2 }
+        assertEquals(SmartCounts(today = 1, planned = 1), counts())
+    }
+
+    /** One placed after the process started is followed once it's first drawn, which tells ListWidgets. */
+    @Test fun aSmartListsWidgetPlacedLaterIsFollowedFromThen() {
+        val (_, graph) = startProcess()
+        eventually { widgets.redraws.get() == 1 }
+        assertFalse(widgets.midnight)
+        countsNotRedrawn { add(list("Home"), "Before", today()) }
+
+        widgets.smartLists = true
+        runBlocking(Dispatchers.Main) { graph.widgets!!.targetsChanged() }
+        eventually { widgets.smartListRedraws.get() == 1 }
+        assertTrue(widgets.midnight)
+        countsRedrawn { add(list("Work"), "After", today()) }
+    }
+
+    /** A reminder's Complete, or a background sync, may be the process's last work: drawn before it returns. */
+    @Test fun aRemindersCompleteRedrawsTheSmartListsBeforeItReturns() {
+        val bank = add(list("Home"), "Call the bank", today())
+        widgets.smartLists = true
+        val (container, _) = startProcess()
+        eventually { widgets.smartListRedraws.get() == 1 }
+        runBlocking(Dispatchers.Main) { container.handle(ReminderEvent.Complete(bank)) }
+        assertEquals(2, widgets.smartListRedraws.get())
+    }
+
+    @Test fun turningWallpaperColoursOffRestylesTheSmartListsToo() {
+        settings.setWallpaperColors(true)
+        widgets.smartLists = true
+        startProcess()
+        eventually { widgets.smartListRedraws.get() == 1 }
+        settings.setWallpaperColors(false)
+        // Restyling draws every widget, whatever it shows (AndroidWidgetSystem.restyle).
+        eventually { widgets.restyles.get() == 1 }
     }
 
     @Test fun aTapOpensItsScreenInTheApp() {

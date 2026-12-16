@@ -14,4 +14,8 @@
     <!-- List widget (4.7) -->
     <string name="widget_list_label">List</string>
     <string name="widget_list_description">A list, Today or Planned, with tasks to tick</string>
+
+    <!-- Smart-lists widget (5.24) -->
+    <string name="widget_smart_lists_label">Today and Planned</string>
+    <string name="widget_smart_lists_description">How many tasks are due today and planned, and a new-task button</string>
 </resources>
