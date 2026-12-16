@@ -53,7 +53,8 @@ enum class ChipEmphasis {
 
 /**
  * One of a task row's details: its due date, reminder time, sub-task
- * progress, list or a context. Tabular figures, so a count or a time doesn't
+ * progress, list, a context, the notes mark or the field count (D47). Empty
+ * [text] draws the icon alone. Tabular figures, so a count or a time doesn't
  * jitter as it changes. [iconTint] colours the icon alone, such as a list's.
  * [trailingIcons] are marks after the text, such as repeat, and [trailing]
  * anything else there, drawn in the chip's content colour.
@@ -90,7 +91,7 @@ fun MetaChip(
         if (rolls) {
             // A count, such as sub-task progress: its numbers roll as they change (5.4).
             RollingText(text, style = MaterialTheme.typography.labelMedium.tabular(), color = content, fontWeight = weight)
-        } else {
+        } else if (text.isNotEmpty()) {
             Text(
                 text,
                 style = MaterialTheme.typography.labelMedium.tabular(),
@@ -148,6 +149,8 @@ internal fun MetaChipPreview() = PreviewTones {
             MetaChip("0/1", icon = R.drawable.ic_checklist)
             MetaChip("Inbox", icon = R.drawable.ic_inbox, iconTint = ListColor.SKY.color)
             MetaChip("@home", emphasis = ChipEmphasis.CONTEXT)
+            MetaChip("", icon = R.drawable.ic_notes)
+            MetaChip("2", icon = R.drawable.ic_sell)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((name, category) in listOf(
