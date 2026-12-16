@@ -43,8 +43,8 @@ import com.backlog.app.R
 import com.backlog.app.ui.Route
 import com.backlog.app.ui.TaskRoute
 import com.backlog.app.ui.common.CountBadge
-import com.backlog.app.ui.common.LocalGraph
 import com.backlog.app.ui.common.ListIconBadge
+import com.backlog.app.ui.common.LocalGraph
 import com.backlog.app.ui.common.PreviewSurface
 import com.backlog.app.ui.common.SymbolIcon
 import com.backlog.app.ui.common.graphViewModel
@@ -52,34 +52,39 @@ import com.backlog.app.ui.common.inOrder
 import com.backlog.app.ui.common.rememberReorderState
 import com.backlog.app.ui.common.reorderable
 import com.backlog.app.ui.common.segmentedItems
+import com.backlog.app.ui.quickadd.NewTaskButton
 import com.backlog.app.ui.quickadd.QuickAddButton
 import com.backlog.app.ui.quickadd.QuickAddDefaults
 import com.backlog.app.ui.quickadd.QuickAddScreen
-import com.backlog.app.ui.quickadd.NewTaskButton
 import com.backlog.app.ui.tasks.DateFormats
+import com.backlog.app.ui.tasks.Expansions
+import com.backlog.app.ui.tasks.GroupRow
 import com.backlog.app.ui.tasks.PreviewTasks
 import com.backlog.app.ui.tasks.RowContext
 import com.backlog.app.ui.tasks.RowReorder
+import com.backlog.app.ui.tasks.SubtaskRow
 import com.backlog.app.ui.tasks.TaskActionsViewModel
 import com.backlog.app.ui.tasks.TaskPrompts
 import com.backlog.app.ui.tasks.TaskRow
 import com.backlog.app.ui.tasks.TaskRowActions
-import com.backlog.app.ui.tasks.rememberLingering
+import com.backlog.app.ui.tasks.contentType
 import com.backlog.app.ui.tasks.rememberDateFormats
+import com.backlog.app.ui.tasks.rememberLingering
+import com.backlog.app.ui.tasks.withSubtasks
 import com.backlog.app.ui.theme.BackLogShapes
 import com.backlog.app.ui.theme.Tone
 import com.backlog.app.ui.theme.drawable
 import com.backlog.app.ui.theme.listIcon
 import com.backlog.app.ui.theme.palette
 import com.backlog.model.DueFilter
-import com.backlog.model.SortBy
 import com.backlog.model.ListContents
+import com.backlog.model.SortBy
 import com.backlog.model.TaskFilter
+import com.backlog.model.TaskList
 import com.backlog.model.TaskSort
+import com.backlog.model.TaskSummary
 import com.backlog.model.filtered
 import com.backlog.model.sorted
-import com.backlog.model.TaskList
-import com.backlog.model.TaskSummary
 import kotlinx.datetime.LocalDate
 
 /**
@@ -92,8 +97,9 @@ import kotlinx.datetime.LocalDate
 fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
     val model = graphViewModel { ListViewModel(it, listId) }
     val listActions = graphViewModel { ListActionsViewModel(it) }
-    val actions = graphViewModel { TaskActionsViewModel(it) }
+    val actions = graphViewModel { TaskActionsViewModel(it, "list:$listId") }
     val state by model.state.collectAsStateWithLifecycle()
+    val expansions by actions.expansions.collectAsStateWithLifecycle()
     val contents = state?.contents
     val deleted = state != null && contents == null
     LaunchedEffect(deleted) { if (deleted) onBack() }
@@ -124,6 +130,7 @@ fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
         sort = sort,
         setSort = model::setSort,
         claimAllClear = { today -> settings.claimAllClear("list:$listId", today) },
+        expansions = expansions,
     )
     val current = state
     if (filtering && current?.contents != null) {
@@ -141,7 +148,8 @@ fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
  *
  * [contents] is what [filter] shows of [unfiltered], the list as read, in
  * [sort]'s order. Rows can be dragged only in manual order (D46); under a
- * sort, a long press opens a row's menu.
+ * sort, a long press opens a row's menu. The tasks in [expansions] show their
+ * sub-tasks under them (D47), except while a drag lifts one.
  */
 @Composable
 internal fun ListPage(
@@ -162,6 +170,7 @@ internal fun ListPage(
     sort: TaskSort = TaskSort.MANUAL,
     setSort: (TaskSort) -> Unit = {},
     claimAllClear: (today: LocalDate) -> Boolean = { false },
+    expansions: Expansions = Expansions.NONE,
 ) {
     var showsCompleted by rememberSaveable { mutableStateOf(completedOpenAtFirst) }
     // Shown for the rest of this visit once the last open task is closed from its row, if it's this list's first today.
@@ -199,16 +208,25 @@ internal fun ListPage(
         // Open and completed tasks are each a segmented group, in the order on screen, so a drag reshapes the corners as it goes.
         val draggable = sort.allowsDrag
         fun rows(tasks: List<TaskSummary>) = segmentedItems(
-            if (draggable) tasks.inOrder(reorder.order) { it.task.id } else tasks, key = { it.task.id }, contentType = { "task" },
-        ) { summary, position ->
-            val id = summary.task.id
-            TaskRow(
-                summary, context, formats, actions,
-                onOpen = { openTask(id) },
-                modifier = if (draggable) Modifier.reorderable(this, reorder, id) else Modifier.animateItem(),
-                position = position,
-                reorder = if (draggable) RowReorder(reorder) { by -> moveTaskBy(id, by) } else null,
-            )
+            (if (draggable) tasks.inOrder(reorder.order) { it.task.id } else tasks).withSubtasks(expansions, hidden = reorder.draggedKey),
+            key = { it.key },
+            contentType = { it.contentType },
+        ) { row, position ->
+            when (row) {
+                is GroupRow.Task -> {
+                    val summary = row.item
+                    val id = summary.task.id
+                    TaskRow(
+                        summary, context, formats, actions,
+                        onOpen = { openTask(id) },
+                        modifier = if (draggable) Modifier.reorderable(this, reorder, id) else Modifier.animateItem(),
+                        position = position,
+                        reorder = if (draggable) RowReorder(reorder) { by -> moveTaskBy(id, by) } else null,
+                        expanded = expansions.isExpanded(id),
+                    )
+                }
+                is GroupRow.Subtask -> SubtaskRow(row, context, actions, Modifier.animateItem(), position) { openTask(it) }
+            }
         }
         if (contents.statuses.any { !it.isBuiltIn }) {
             item("quick", contentType = "quick") {
@@ -309,8 +327,7 @@ private fun ListMenu(list: TaskList, actions: ListActionsViewModel) {
 }
 
 /** A list for the previews: the handoff's Inbox, or [count] numbered tasks, or none. */
-private fun previewContents(count: Int? = null, empty: Boolean = false): ListContents {
-    val rows = PreviewTasks.rows
+private fun previewContents(count: Int? = null, empty: Boolean = false, rows: List<TaskSummary> = PreviewTasks.rows): ListContents {
     val open = when {
         empty -> emptyList()
         count != null -> (1..count).map { n ->
@@ -331,6 +348,7 @@ private fun ListPreview(
     completedOpen: Boolean = false,
     filter: TaskFilter = TaskFilter.NONE,
     sort: TaskSort = TaskSort.MANUAL,
+    expansions: Expansions = Expansions.NONE,
 ) =
     PreviewSurface(tone) {
         val density = LocalDensity.current
@@ -348,6 +366,7 @@ private fun ListPreview(
                 filter = filter,
                 unfiltered = contents,
                 sort = sort,
+                expansions = expansions,
             )
         }
     }
@@ -392,6 +411,15 @@ internal fun ListSorted() = ListPreview(previewContents(), completedOpen = true,
 @Composable
 internal fun ListFilteredAndSorted() =
     ListPreview(previewContents(), Tone.LIGHT, filter = PreviewFilters.ongoing, sort = TaskSort.of(SortBy.DUE_DATE))
+
+@Preview(name = "List, a task expanded, dark", widthDp = 390, heightDp = 1100)
+@Composable
+internal fun ListExpanded() = ListPreview(previewContents(rows = PreviewTasks.expanded.first), expansions = PreviewTasks.expanded.second)
+
+@Preview(name = "List, a task expanded, light", widthDp = 390, heightDp = 1100)
+@Composable
+internal fun ListExpandedLight() =
+    ListPreview(previewContents(rows = PreviewTasks.expanded.first), Tone.LIGHT, expansions = PreviewTasks.expanded.second)
 
 /** "1 of 5 open · 0 of 1 done": a filtered list's counts. */
 internal fun filteredCountsLine(open: Int, ofOpen: Int, done: Int, ofDone: Int): String =

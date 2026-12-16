@@ -55,7 +55,8 @@ enum class ChipEmphasis {
  * One of a task row's details: its due date, reminder time, sub-task
  * progress, list or a context. Tabular figures, so a count or a time doesn't
  * jitter as it changes. [iconTint] colours the icon alone, such as a list's.
- * [trailingIcons] are marks after the text, such as repeat.
+ * [trailingIcons] are marks after the text, such as repeat, and [trailing]
+ * anything else there, drawn in the chip's content colour.
  */
 @Composable
 fun MetaChip(
@@ -67,6 +68,7 @@ fun MetaChip(
     iconTint: Color? = null,
     maxWidth: Dp = 160.dp,
     rolls: Boolean = false,
+    trailing: (@Composable (tint: Color) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val (container, content) = when (emphasis) {
@@ -99,7 +101,8 @@ fun MetaChip(
                 modifier = Modifier.widthIn(max = maxWidth),
             )
         }
-        for (trailing in trailingIcons) SymbolIcon(trailing, label = null, Modifier.size(14.dp), content)
+        for (mark in trailingIcons) SymbolIcon(mark, label = null, Modifier.size(14.dp), content)
+        trailing?.invoke(content)
     }
 }
 

@@ -99,15 +99,19 @@ import com.backlog.app.ui.quickadd.QuickAddButton
 import com.backlog.app.ui.quickadd.QuickAddDefaults
 import com.backlog.app.ui.quickadd.QuickAddScreen
 import com.backlog.app.ui.tasks.DateFormats
+import com.backlog.app.ui.tasks.GroupRow
 import com.backlog.app.ui.tasks.MetaChip
 import com.backlog.app.ui.tasks.RowContext
 import com.backlog.app.ui.tasks.StatusCheckbox
+import com.backlog.app.ui.tasks.SubtaskRow
 import com.backlog.app.ui.tasks.TaskActionsViewModel
 import com.backlog.app.ui.tasks.TaskPrompts
 import com.backlog.app.ui.tasks.TaskRow
 import com.backlog.app.ui.tasks.closedAs
+import com.backlog.app.ui.tasks.contentType
 import com.backlog.app.ui.tasks.rememberDateFormats
 import com.backlog.app.ui.tasks.rememberLingering
+import com.backlog.app.ui.tasks.withSubtasks
 import com.backlog.app.ui.theme.color
 import com.backlog.app.ui.theme.listIcon
 import com.backlog.app.ui.theme.tabular
@@ -128,7 +132,7 @@ import kotlinx.datetime.daysUntil
 @Composable
 fun CalendarScreen(open: (Route) -> Unit, onBack: () -> Unit) {
     val model = graphViewModel { CalendarViewModel(it) }
-    val actions = graphViewModel { TaskActionsViewModel(it) }
+    val actions = graphViewModel { TaskActionsViewModel(it, "calendar") }
     val state by model.state.collectAsStateWithLifecycle()
     val formats = rememberDateFormats()
     val drag = rememberCalendarDrag()
@@ -478,6 +482,9 @@ private fun Agenda(
         closedAs = { entry, how -> entry.copy(summary = entry.summary.closedAs(how.status)) },
     )
     val entries = lingered.open + lingered.closed
+    val expansions by actions.expansions.collectAsStateWithLifecycle()
+    // A task's sub-tasks stay out of the way while it's dragged onto a day.
+    val rows = entries.withSubtasks(expansions, { it.id }, { it.summary.takeUnless { _ -> it.isGhost } }, hidden = drag.entry?.id)
     LazyColumn(contentPadding = contentPadding, modifier = modifier) {
         item("heading") { AgendaHeading(state.selected, state.today, formats, Modifier.animateItem()) }
         if (day != null && entries.isEmpty()) {
@@ -491,7 +498,12 @@ private fun Agenda(
             }
         }
         // The day's tasks, ghosts and all, are one segmented group (D41).
-        segmentedItems(entries, key = { it.id }, contentType = { if (it.isGhost) "ghost" else "task" }) { entry, position ->
+        segmentedItems(rows, key = { it.key }, contentType = { row -> if (row is GroupRow.Task && row.item.isGhost) "ghost" else row.contentType }) { row, position ->
+            if (row is GroupRow.Subtask) {
+                SubtaskRow(row, state.context, actions, Modifier.animateItem(), position) { open(TaskRoute(it)) }
+                return@segmentedItems
+            }
+            val entry = (row as GroupRow.Task).item
             if (entry.isGhost) {
                 GhostRow(
                     entry, state.context, formats,
@@ -511,6 +523,7 @@ private fun Agenda(
                     showsList = true,
                     showsDate = false,
                     drag = { menu -> liftsInto(drag, anchor, menu) },
+                    expanded = expansions.isExpanded(entry.task.id),
                 )
             }
         }

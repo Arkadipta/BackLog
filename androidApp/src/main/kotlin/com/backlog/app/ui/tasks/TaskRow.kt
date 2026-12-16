@@ -1,5 +1,6 @@
 package com.backlog.app.ui.tasks
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -29,16 +31,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
@@ -47,22 +52,24 @@ import com.backlog.app.R
 import com.backlog.app.ui.common.LocalReducedMotion
 import com.backlog.app.ui.common.Motion
 import com.backlog.app.ui.common.PreviewSurface
-import com.backlog.app.ui.common.animateMotionColor
-import com.backlog.app.ui.common.animateMotionDp
-import com.backlog.app.ui.common.animateSwitch
-import com.backlog.app.ui.common.animatedShape
 import com.backlog.app.ui.common.ReorderState
 import com.backlog.app.ui.common.SegmentPosition
 import com.backlog.app.ui.common.SwipeAction
 import com.backlog.app.ui.common.SwipeActions
 import com.backlog.app.ui.common.SymbolIcon
+import com.backlog.app.ui.common.animateMotionColor
+import com.backlog.app.ui.common.animateMotionDp
+import com.backlog.app.ui.common.animateSwitch
+import com.backlog.app.ui.common.animatedShape
 import com.backlog.app.ui.common.dragAfterLongPress
 import com.backlog.app.ui.common.segmentGap
 import com.backlog.app.ui.common.segmentedItems
 import com.backlog.app.ui.detail.localTime
+import com.backlog.app.ui.theme.BackLogShapes
 import com.backlog.app.ui.theme.Tone
 import com.backlog.app.ui.theme.color
 import com.backlog.app.ui.theme.listIcon
+import com.backlog.model.Checklist
 import com.backlog.model.ContextItem
 import com.backlog.model.ListColor
 import com.backlog.model.Priority
@@ -98,6 +105,12 @@ interface TaskRowActions {
     fun setStatus(summary: TaskSummary, status: TaskStatus)
     fun askList(task: TaskItem)
     fun delete(task: TaskItem)
+
+    /** Shows or hides a task's sub-tasks under its row (D47); [fade] fades them out first ("Remove animations"). */
+    fun toggleExpanded(taskId: String, fade: Boolean = false) = Unit
+
+    /** Ticks or unticks a sub-task shown under its task. */
+    fun toggleSubtask(item: TaskItem) = Unit
 }
 
 /**
@@ -119,6 +132,9 @@ interface TaskRowActions {
  * @param drag a long press that moves takes the row somewhere else, as the
  *   calendar's does: the gesture it adds calls `menu` for a long press that
  *   never moved. Not with [reorder].
+ * @param expanded whether the task's sub-tasks show under it (D47): the
+ *   progress chip then shows or hides them, through
+ *   [TaskRowActions.toggleExpanded]. Null where rows don't expand.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -134,6 +150,7 @@ fun TaskRow(
     reorder: RowReorder? = null,
     showsDate: Boolean = true,
     drag: (Modifier.(menu: () -> Unit) -> Modifier)? = null,
+    expanded: Boolean? = null,
 ) {
     val task = summary.task
     val list = context.listOf(summary)
@@ -235,7 +252,9 @@ fun TaskRow(
                                 onTextLayout = { titleLayout = it },
                                 modifier = Modifier.strikeThrough({ titleLayout }, { struck }, reduced, { titleColor }, titleStyle.fontSize),
                             )
-                            if (details != null) Details(details, task, summary, formats)
+                            if (details != null) {
+                                Details(details, task, summary, formats, expanded) { actions.toggleExpanded(task.id, fade = reduced) }
+                            }
                         }
                         // Only for a status the checkbox doesn't already say, as on the Mac (D33).
                         if (!summary.status.isBuiltIn) {
@@ -337,7 +356,14 @@ private data class RowDetails(
 /** The chips under the title: due (with the repeat and reminder marks), reminder, sub-task progress, list and contexts. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Details(details: RowDetails, task: TaskItem, summary: TaskSummary, formats: DateFormats) {
+private fun Details(
+    details: RowDetails,
+    task: TaskItem,
+    summary: TaskSummary,
+    formats: DateFormats,
+    expanded: Boolean?,
+    onToggleExpanded: () -> Unit,
+) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val due = details.due
         if (due != null) {
@@ -352,16 +378,7 @@ private fun Details(details: RowDetails, task: TaskItem, summary: TaskSummary, f
                 modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "Reminder $text" },
             )
         }
-        summary.progress?.let { progress ->
-            MetaChip(
-                "${progress.done}/${progress.total}",
-                icon = R.drawable.ic_checklist,
-                rolls = true,
-                modifier = Modifier.semantics(mergeDescendants = true) {
-                    contentDescription = "${progress.done} of ${progress.total} sub-tasks done"
-                },
-            )
-        }
+        summary.progress?.let { progress -> ProgressChip(progress, expanded, onToggleExpanded) }
         details.list?.let { list -> MetaChip(list.name, icon = list.listIcon.drawable, iconTint = list.color.color, maxWidth = 140.dp) }
         RowContexts(summary.contexts)
     }
@@ -424,6 +441,48 @@ private fun RowContexts(contexts: List<ContextItem>) {
 
 private const val SHOWN_CONTEXTS = 2
 
+/**
+ * "2/5" sub-tasks done. Where rows expand ([expanded] isn't null) it's the
+ * control that shows and hides them (D47), with a chevron that turns down
+ * when they show; the row's checkbox has the left edge, so it's here.
+ */
+@Composable
+private fun ProgressChip(progress: SubtaskProgress, expanded: Boolean?, onToggle: () -> Unit) {
+    val text = "${progress.done}/${progress.total}"
+    val description = "${progress.done} of ${progress.total} sub-tasks done"
+    if (expanded == null) {
+        MetaChip(
+            text,
+            icon = R.drawable.ic_checklist,
+            rolls = true,
+            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = description },
+        )
+        return
+    }
+    // A quarter turn, as the Completed pill's chevron; Remove animations makes it instant.
+    val turn by animateFloatAsState(if (expanded) 0f else -90f, label = "chevron")
+    MetaChip(
+        text,
+        icon = R.drawable.ic_checklist,
+        rolls = true,
+        trailing = { tint ->
+            SymbolIcon(R.drawable.ic_keyboard_arrow_down, label = null, Modifier.size(16.dp).rotate(turn), tint)
+        },
+        // Under 48 dp high, but Compose widens a small target's touch area to 48 dp.
+        modifier = Modifier
+            .clip(BackLogShapes.MetaChip)
+            .clickable(
+                onClickLabel = if (expanded) "Hide sub-tasks" else "Show sub-tasks",
+                role = Role.Button,
+                onClick = onToggle,
+            )
+            .semantics(mergeDescendants = true) {
+                contentDescription = description
+                stateDescription = if (expanded) "Expanded" else "Collapsed"
+            },
+    )
+}
+
 /** `!`, `!!` or `!!!`, as quick-add writes them. */
 @Composable
 private fun PriorityMark(priority: Priority) {
@@ -485,6 +544,17 @@ internal object PreviewTasks {
         TaskSummary(task("Sync from android"), null, status = todo),
         TaskSummary(task("Sync from Mac", completed = true), null, status = done),
     )
+
+    /** "Do laundry", expanded with three sub-tasks, one done (5.18). */
+    val expanded: Pair<List<TaskSummary>, Expansions> by lazy {
+        val parent = rows.first { it.task.title == "Do laundry" }
+        val subtasks = listOf("Darks", "Towels", "Fold the whites").mapIndexed { i, title ->
+            task(title).copy(id = "laundry-$i", parentId = parent.task.id, completedAt = if (i == 0) 1L else null)
+        }
+        val checklist = Checklist(subtasks)
+        val shown = rows.map { if (it === parent) it.copy(progress = checklist.progress) else it }
+        shown to Expansions(setOf(parent.task.id), mapOf(parent.task.id to checklist))
+    }
 
     val actions = object : TaskRowActions {
         override fun toggle(summary: TaskSummary) = Unit

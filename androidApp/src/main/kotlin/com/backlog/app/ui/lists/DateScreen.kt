@@ -23,15 +23,19 @@ import com.backlog.app.ui.common.segmentedItems
 import com.backlog.app.ui.quickadd.QuickAddButton
 import com.backlog.app.ui.quickadd.QuickAddDefaults
 import com.backlog.app.ui.quickadd.QuickAddScreen
+import com.backlog.app.ui.tasks.GroupRow
 import com.backlog.app.ui.tasks.RowContext
+import com.backlog.app.ui.tasks.SubtaskRow
 import com.backlog.app.ui.tasks.TaskActionsViewModel
 import com.backlog.app.ui.tasks.TaskPrompts
 import com.backlog.app.ui.tasks.TaskRow
 import com.backlog.app.ui.tasks.closedAs
-import com.backlog.app.ui.tasks.rememberLingering
+import com.backlog.app.ui.tasks.contentType
 import com.backlog.app.ui.tasks.rememberDateFormats
+import com.backlog.app.ui.tasks.rememberLingering
 import com.backlog.app.ui.tasks.rowContext
 import com.backlog.app.ui.tasks.title
+import com.backlog.app.ui.tasks.withSubtasks
 import com.backlog.app.ui.theme.BackLogShapes
 import com.backlog.model.DueGroup
 import com.backlog.model.DueSection
@@ -55,8 +59,9 @@ class DateViewModel(graph: AppGraph, planned: Boolean) : ViewModel() {
 @Composable
 fun DateScreen(planned: Boolean, open: (Route) -> Unit, onBack: () -> Unit) {
     val model = graphViewModel { DateViewModel(it, planned) }
-    val actions = graphViewModel { TaskActionsViewModel(it) }
+    val actions = graphViewModel { TaskActionsViewModel(it, if (planned) "planned" else "today") }
     val state by model.state.collectAsStateWithLifecycle()
+    val expansions by actions.expansions.collectAsStateWithLifecycle()
     val formats = rememberDateFormats()
     val icon = if (planned) R.drawable.ic_calendar_clock else R.drawable.ic_sunny
     val colors = MaterialTheme.colorScheme
@@ -110,14 +115,18 @@ fun DateScreen(planned: Boolean, open: (Route) -> Unit, onBack: () -> Unit) {
                     top = if (section === sections.first()) 0.dp else 20.dp,
                 )
             }
-            segmentedItems(section.tasks, key = { it.task.id }, contentType = { "task" }) { summary, position ->
-                TaskRow(
-                    summary, context, formats, actions,
-                    onOpen = { open(TaskRoute(summary.task.id)) },
-                    Modifier.animateItem(),
-                    position = position,
-                    showsList = true,
-                )
+            segmentedItems(section.tasks.withSubtasks(expansions), key = { it.key }, contentType = { it.contentType }) { row, position ->
+                when (row) {
+                    is GroupRow.Task -> TaskRow(
+                        row.item, context, formats, actions,
+                        onOpen = { open(TaskRoute(row.item.task.id)) },
+                        Modifier.animateItem(),
+                        position = position,
+                        showsList = true,
+                        expanded = expansions.isExpanded(row.item.task.id),
+                    )
+                    is GroupRow.Subtask -> SubtaskRow(row, context, actions, Modifier.animateItem(), position) { open(TaskRoute(it)) }
+                }
             }
         }
     }
