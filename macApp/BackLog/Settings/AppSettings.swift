@@ -11,6 +11,7 @@ final class AppSettings {
         static let syncWorkerUrl = "syncWorkerUrl"
         static let dockIcon = "dockIcon"
         static let listFilters = "listFilters"
+        static let listSorts = "listSorts"
         static let allClear = "allClear"
     }
 
@@ -56,6 +57,23 @@ final class AppSettings {
         listFilters[id] = filter.isOn ? filter.encode() : nil
     }
 
+    /// Each list's sort (5.20, D46), by list id, as `TaskSort.encode` wrote
+    /// it, next to the filters. A list in manual order isn't here. Kept per
+    /// profile and never synced.
+    private(set) var listSorts: [String: String] {
+        didSet { defaults.set(listSorts, forKey: Key.listSorts) }
+    }
+
+    /// The list's sort; anything unreadable is Manual.
+    func sort(forList id: String) -> TaskSort {
+        TaskSort.companion.decode(text: listSorts[id])
+    }
+
+    /// Keeps `sort` for the list; Manual is removed.
+    func setSort(_ sort: TaskSort, forList id: String) {
+        listSorts[id] = sort.isManual ? nil : sort.encode()
+    }
+
     /// Whether `screen` may show the all clear now (D42): once a day for
     /// each view, counted on this Mac. Claiming it uses today's turn.
     func claimAllClear(screen: String, today: Kotlinx_datetimeLocalDate) -> Bool {
@@ -69,6 +87,7 @@ final class AppSettings {
     init(defaults: UserDefaults) {
         self.defaults = defaults
         listFilters = defaults.dictionary(forKey: Key.listFilters) as? [String: String] ?? [:]
+        listSorts = defaults.dictionary(forKey: Key.listSorts) as? [String: String] ?? [:]
         dockIcon = defaults.string(forKey: Key.dockIcon).flatMap(DockIcon.init) ?? .always
         syncWorkerUrl = defaults.string(forKey: Key.syncWorkerUrl)
         dateOrder = defaults.string(forKey: Key.dateOrder) == "monthDay" ? .monthDay : .dayMonth

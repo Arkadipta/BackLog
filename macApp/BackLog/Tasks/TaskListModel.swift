@@ -2,7 +2,7 @@ import BackLogCore
 import Foundation
 import Observation
 
-/// The list in the middle column, and its filter (5.13).
+/// The list in the middle column, its filter (5.13) and its sort (5.20).
 @MainActor @Observable
 final class TaskListModel {
     /// The list as read. Nil while it hasn't been read yet, or was deleted.
@@ -47,14 +47,15 @@ final class TaskListModel {
         )
     }
 
-    /// The list as its filter shows it: what the rows, the counts and the
-    /// keys work on. Nil until both the list and today's date are read.
+    /// The list as its filter shows it, in its sort's order (D46): what the
+    /// rows, the counts and the keys work on. Nil until both the list and
+    /// today's date are read.
     var shown: ListContents? {
         guard let contents else { return nil }
         let filter = filter
-        guard filter.isOn else { return contents }
+        guard filter.isOn else { return contents.sorted(sort: sort) }
         guard let days = dateViews.filterDays else { return nil }
-        return contents.filtered(filter: filter, days: days)
+        return contents.filtered(filter: filter, days: days).sorted(sort: sort)
     }
 
     /// Keeps `filter` for the list; `TaskFilter.companion.NONE` takes it
@@ -64,6 +65,31 @@ final class TaskListModel {
         guard let contents else { return }
         settings.setFilter(filter, forList: contents.list.id)
         if filter.asksForClosed(statuses: contents.statuses) { showsCompleted = true }
+    }
+
+    // MARK: - The sort (5.20, D46)
+
+    /// The list's sort, kept per list on this Mac next to its filter.
+    var sort: TaskSort {
+        guard let contents else { return TaskSort.companion.MANUAL }
+        return settings.sort(forList: contents.list.id)
+    }
+
+    /// Keeps `sort` for the list; `TaskSort.companion.MANUAL` takes it off.
+    func setSort(_ sort: TaskSort) {
+        guard let contents else { return }
+        settings.setSort(sort, forList: contents.list.id)
+    }
+
+    /// Whether `row` can be dragged to a new place. Under a sort, tasks
+    /// can't: their order isn't the list's own. Sub-tasks stay in manual
+    /// order (D46), so they still can, within their checklist.
+    func canDrag(_ row: TaskRow) -> Bool {
+        switch row {
+        case .task: sort.allowsDrag
+        case .subtask: true
+        default: false
+        }
     }
 
     /// "Show N tasks" for `filter`: the rows the list would then show.
@@ -161,7 +187,7 @@ final class TaskListModel {
     func move(in rows: [TaskRow], from source: IndexSet, to destination: Int) async {
         switch RowMove(rows: rows, from: source, to: destination) {
         case .task(let move):
-            guard let before = contents else { return }
+            guard sort.allowsDrag, let before = contents else { return }
             guard let placed = before.taskMove(id: move.id, order: move.order) else {
                 // Deleted while it was dragged: the write's refusal says so.
                 if before.groupOf(id: move.id) == nil { _ = await tasks.reorder(move.id, after: move.afterId) }
