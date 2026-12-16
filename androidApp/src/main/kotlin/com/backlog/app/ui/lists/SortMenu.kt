@@ -83,6 +83,13 @@ internal fun SortMenu(expanded: Boolean, sort: TaskSort, onDismiss: () -> Unit, 
 private fun SortMenuContent(sort: TaskSort, onPick: (TaskSort) -> Unit) {
     val groups = if (sort.isManual) 1 else 2
     val sorts = SortBy.entries
+    // The tick on `secondaryContainer`, as the filter's chosen options; Material's tertiary would read as a context's purple (D41).
+    val scheme = MaterialTheme.colorScheme
+    val colors = MenuDefaults.selectableItemColors(
+        selectedContainerColor = scheme.secondaryContainer,
+        selectedTextColor = scheme.onSecondaryContainer,
+        selectedLeadingIconColor = scheme.onSecondaryContainer,
+    )
     DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, groups)) {
         MenuDefaults.DropdownMenuGroupLabel { Text("Sort by") }
         sorts.forEachIndexed { index, by ->
@@ -92,6 +99,7 @@ private fun SortMenuContent(sort: TaskSort, onPick: (TaskSort) -> Unit) {
                 text = { Text(by.label) },
                 shapes = MenuDefaults.itemShape(index, sorts.size),
                 selectedLeadingIcon = { SymbolIcon(R.drawable.ic_check, label = null) },
+                colors = colors,
             )
         }
     }
@@ -107,6 +115,7 @@ private fun SortMenuContent(sort: TaskSort, onPick: (TaskSort) -> Unit) {
                     text = { Text(option.directionLabel.orEmpty()) },
                     shapes = MenuDefaults.itemShape(index, directions.size),
                     selectedLeadingIcon = { SymbolIcon(R.drawable.ic_check, label = null) },
+                    colors = colors,
                 )
             }
         }
