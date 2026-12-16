@@ -43,7 +43,7 @@ enum PreviewData {
     static func list(named name: String) -> TaskList { lists.first { $0.name == name }! }
 
     private static func list(_ name: String, _ color: ListColor, _ icon: String, inbox: Bool = false) -> TaskList {
-        TaskList(id: "list-" + name.lowercased(), name: name, color: color, icon: icon, sortKey: name, isInbox: inbox)
+        TaskList(id: "list-" + name.lowercased(), name: name, color: color, icon: icon, sortKey: name, isInbox: inbox, clearCompleted: nil)
     }
 
     // MARK: Statuses
