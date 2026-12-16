@@ -527,6 +527,12 @@ The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are i
 - *Android sub-tasks.* A row whose task has sub-tasks can be expanded, wherever rows show the `2/5` chip: lists, Today, Planned, context views, search. The progress chip is the control, with a chevron that turns, since the checkbox has the row's left edge and the handoff has no chevron. Sub-task rows go under the task, indented to its title, with a checkbox and the title; ticking one works as in the task's details, and tapping one opens the parent's details. They can't be swiped or dragged in the list. Which tasks are open is kept per screen while the app runs, as on the Mac.
 - *Notes and fields.* A row whose task has notes shows a notes mark (an icon chip, no text): Material Symbols `notes` on Android, SF Symbol `note.text` on the Mac. A task with `key:value` fields shows a chip with a tag icon and the number of fields. On the Mac the chip's help tag lists them, on Android TalkBack reads them. They go after the contexts, before the due date on the Mac (D43's order) and last on Android. Notes that are only white space don't count.
 
+*Refined in 5.18 (Android sub-tasks):*
+- **Search** isn't one of the screens: its rows are search hits, which have no `2/5` chip, and a hit can be a sub-task itself. The calendar's agenda is, since its rows are task rows with the chip; its ghosts don't expand.
+- Sub-task rows are rows of the task's segmented group, after the task, so the group's corners follow them. A task lifted by a drag (to reorder, or onto a calendar day) hides its sub-tasks until it's dropped.
+- "Per screen while the app runs": each list, Today, Planned, each context and the calendar keeps its own set, through a rotation and a visit elsewhere, until the process ends. Expanding a task on one screen doesn't expand it on another.
+- Ticking a sub-task here shows no snackbar, as in the task's details. A closed task keeps its sub-tasks expanded under it in the Completed group.
+
 **D48. Swipe to delete a completed task (Android).** On a completed task, a right-to-left swipe deletes it, with its sub-tasks, and the Undo snackbar (D44 keeps it). The action uses the error colours and the delete icon; an open task's left swipe stays Reschedule. It's on every screen whose rows swipe. A completed sub-task in the task's details doesn't swipe.
 
 **D49. Deleting completed tasks after a while (schema delta).**
