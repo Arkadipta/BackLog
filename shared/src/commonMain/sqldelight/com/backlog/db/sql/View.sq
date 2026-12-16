@@ -12,6 +12,7 @@ SELECT
     list.icon,
     list.sort_key,
     list.is_inbox,
+    list.clear_completed,
     (SELECT count(*) FROM task
         WHERE task.list_id = list.id AND task.parent_id IS NULL
           AND task.deleted_at IS NULL AND task.completed_at IS NULL) AS open_count

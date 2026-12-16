@@ -38,10 +38,10 @@ class LocalDatabaseTest {
         val second = LocalDatabase.open(driver)
         assertEquals(first.deviceId, second.deviceId)
         assertEquals(listOf("1"), driver.column("SELECT count(*) FROM list"))
-        // The Inbox's 6 fields, the 9 statuses' 4 and the Inbox's 2 list_status rows' 3 (D33).
+        // The Inbox's 7 fields (clear_completed since 1.14), the 9 statuses' 4 and the Inbox's 2 list_status rows' 3 (D33).
         assertEquals(listOf("9"), driver.column("SELECT count(*) FROM status"))
         assertEquals(listOf("2"), driver.column("SELECT count(*) FROM list_status"))
-        assertEquals(listOf("48"), driver.column("SELECT count(*) FROM field_clock"))
+        assertEquals(listOf("49"), driver.column("SELECT count(*) FROM field_clock"))
     }
 
     @Test

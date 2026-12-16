@@ -62,6 +62,8 @@ internal object FieldRegistry {
         text("sort_key", "")
         integer("is_inbox", 0)
         integerOrNull("deleted_at")
+        /** D49: a [com.backlog.model.ClearCompleted] token, or NULL for never. */
+        textOrNull("clear_completed")
     }
 
     val task = table("task") {

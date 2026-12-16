@@ -24,6 +24,8 @@ data class TaskList(
     /** Fractional index; ties go by [id] (D8). */
     val sortKey: String,
     val isInbox: Boolean,
+    /** When the list deletes its completed tasks (D49); null means never. */
+    val clearCompleted: ClearCompleted? = null,
 )
 
 /** A task or a sub-task (a task with a [parentId]). */

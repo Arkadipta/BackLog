@@ -42,6 +42,20 @@ WHERE deleted_at IS NULL
   AND (list_id = :list_id OR parent_id IN (SELECT id FROM task WHERE list_id = :list_id))
 ORDER BY id;
 
+-- Live lists that delete their completed tasks after a while (D49).
+liveListsClearingCompleted:
+SELECT id, clear_completed FROM list
+WHERE deleted_at IS NULL AND clear_completed IS NOT NULL
+ORDER BY id;
+
+-- A list's live completed top-level tasks completed at or before :cutoff:
+-- what D49's sweep deletes, and what the apps' confirmation counts.
+completedTopLevelBefore:
+SELECT id, completed_at FROM task
+WHERE list_id = :list_id AND parent_id IS NULL AND deleted_at IS NULL
+  AND completed_at IS NOT NULL AND completed_at <= :cutoff
+ORDER BY id;
+
 -- What a recurring task's next instance copies from its live sub-tasks (1.6).
 subtasksToCopy:
 SELECT id, title, priority, sort_key FROM task
