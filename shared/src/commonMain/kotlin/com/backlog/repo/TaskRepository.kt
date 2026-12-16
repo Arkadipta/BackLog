@@ -62,7 +62,9 @@ class TaskRepository internal constructor(private val store: Store) {
 
     /**
      * A list's open tasks, then its Completed group, each with sub-task
-     * progress. Emits null while the list doesn't exist or is deleted.
+     * progress, in the list's order, with each task's times for sorting
+     * ([ListContents.sorted], D46). Emits null while the list doesn't exist
+     * or is deleted.
      */
     fun listContents(listId: String): Flow<ListContents?> = store.observe(*Tables.ROWS) {
         val list = views.liveListById(listId).executeAsOneOrNull()?.toModel() ?: return@observe null
@@ -71,10 +73,13 @@ class TaskRepository internal constructor(private val store: Store) {
         )
         val tags = Tags.of(views.tagsOfList(listId, ::TagRow).executeAsList())
         val statuses = StatusBook.load(store.db.queries.statusQueries)
-        val (completed, open) = views.topLevelOfList(listId).executeAsList()
-            .summaries(progress, tags, statuses)
-            .partition { it.task.isCompleted }
-        ListContents(list, open, completed, statuses.setOf(listId))
+        val rows = views.topLevelOfList(listId).executeAsList()
+        val times = SortTimes.of(
+            rows.map { it.id },
+            views.sortStampsOfList(listId) { taskId, kind, hlc -> Triple(taskId, kind, hlc) }.executeAsList(),
+        )
+        val (completed, open) = rows.summaries(progress, tags, statuses).partition { it.task.isCompleted }
+        ListContents(list, open, completed, statuses.setOf(listId), times)
     }
 
     /** A task's live sub-tasks in order, with done/total. */

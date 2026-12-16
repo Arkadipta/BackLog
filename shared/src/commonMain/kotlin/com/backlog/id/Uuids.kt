@@ -94,9 +94,13 @@ internal fun uuidVersion(uuid: String): Int = (parseUuid(uuid)[6].toInt() ushr 4
 internal fun uuidVariant(uuid: String): Int = (parseUuid(uuid)[8].toInt() ushr 6) and 0x3
 
 /** The 48-bit Unix millisecond timestamp in a UUIDv7. */
-internal fun uuidV7Timestamp(uuid: String): Long {
-    val bytes = parseUuid(uuid)
-    require(((bytes[6].toInt() ushr 4) and 0xF) == 7) { "not a UUIDv7: $uuid" }
+internal fun uuidV7Timestamp(uuid: String): Long =
+    requireNotNull(uuidV7TimestampOrNull(uuid)) { "not a UUIDv7: $uuid" }
+
+/** [uuidV7Timestamp], or null when [uuid] isn't a UUIDv7 (or isn't a UUID). */
+internal fun uuidV7TimestampOrNull(uuid: String): Long? {
+    val bytes = runCatching { parseUuid(uuid) }.getOrNull() ?: return null
+    if (((bytes[6].toInt() ushr 4) and 0xF) != 7) return null
     var ms = 0L
     for (i in 0 until 6) ms = (ms shl 8) or (bytes[i].toLong() and 0xFF)
     return ms

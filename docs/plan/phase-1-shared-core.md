@@ -896,6 +896,33 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
 - two `SyncDevice`s that edit a list and sync showing the same order under every sort, though their `updated_at`s differ.
 
 **Notes:**
+- **Where things are.**
+
+  | Item | Visibility | File |
+  | --- | --- | --- |
+  | `SortBy` (label, default direction), `TaskSort` (`of`, `reversed`, `directionLabel`, `allowsDrag`, `encode`/`decode`), `TaskTimes`, `ListContents.sorted(sort)`, `ListContents.timesOf(id)` | public | `model/TaskSort.kt` |
+  | `ListContents.times` (by task id, every live top-level task) | public | `model/Views.kt` |
+  | `foldForSort` and its generated table | internal | `model/TaskSort.kt` |
+  | `SortTimes` (stamps to times) | internal | `repo/SortTimes.kt` |
+  | `sortStampsOfList` (one query per list, beside `tagsOfList`) | generated `ViewQueries` | `db/sql/View.sq` |
+  | `uuidV7TimestampOrNull` | internal | `id/Uuids.kt` |
+
+- **No schema change.** The check found nothing that rewrites `series_id` (D46's 1.13 refinement says why), so there's no `created_at` and the next schema change is still `5.sqm`, for 1.14.
+- **The query.** `sortStampsOfList` returns (task, kind, stamp) rows: the newest and oldest of the task's own stamps (`sort_key` aside), `series_id`'s, the newer of `status_id` and `completed_at`, and the newest of its tag rows' stamps, tombstones included. The task parts use `field_clock`'s primary key. The tag part reads every `task_field` and `task_context` row once, because the indexes on `task_id` are partial (live rows only) and a removed tag counts. That's fine at a personal list's size; if it ever shows, a full index on `task_id` is the fix. Nothing in it is version-sensitive (`UNION ALL`, `GROUP BY`, a subquery in `FROM`), so it wasn't run on API 31.
+- **For 5.20 and 5.21.**
+  - Show `shown = contents.filtered(filter, days).sorted(sort)`. The filter's `shownCount` doesn't change with the sort.
+  - Turn dragging off unless `sort.allowsDrag`. A new task gets its manual place at the end (the repositories already do that) and shows where the sort puts it.
+  - Store `sort.encode()` next to the filter per list, and read it with `TaskSort.decode`, which takes anything unknown as Manual.
+  - Use `SortBy.label` and `TaskSort.directionLabel` ("Newest first", "A–Z", "Soonest first"…) so both apps say the same thing. Picking a sort is `TaskSort.of(by)`, its default direction; picking it again can be `reversed()`.
+  - Swift sees `ListContents.times` as a dictionary and `TaskTimes`' fields as `Int64`. No Swift code constructs `ListContents`; Android's previews and tests still compile through the parameter's default.
+- **Evidence, 16 Dec 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :shared:verifySqlDelightMigration :androidApp:assembleDebug`: BUILD SUCCESSFUL. 478 tests on jvm and the Android host and 480 on macosArm64, 0 failures. The 16 new ones are `TaskSortTest` 10, `SortTimesTest` 5 and `SortSyncTest` 1.
+  - The Done-when items map to these tests:
+    - each sort in both directions: `eachDateSortGoesBothWaysAndDefaultsToNewestFirst`, `titleIgnoresCaseAndAccentsAndTiesGoByTheListsOrder`, `dueDateGoesByDayThenAllDayThenTimeWithUndatedTasksLastEitherWay`, `manualKeepsTheListsOrderAndIsTheDefault`; ties: `tiesGoByTheListsOrderInEitherDirection`; the Completed group: `theCompletedGroupIsSortedTooAndTheGroupsStayApart`; after the filter: `theSortOrdersWhatTheFilterKept`;
+    - a next instance's Created: `aNextInstanceWasCreatedWhenItWasMadeAndItsSeriesIdIsStampedOnce`, which also completes, undoes, redoes, undoes, completes again and imports, and checks that `series_id` keeps one stamp and one logged change; a status that never changed: `aNewTaskWasCreatedModifiedAndStatusChangedWhenItWasMade`, `statusChangedFollowsTheStatusAndCompletionOnly`; what Modified counts: `modifiedCountsTheTasksFieldsContextsAndKeyValueFieldsButNotItsOrderOrSubtasks`;
+    - two devices: `twoDevicesThatEditAListShowTheSameOrderUnderEverySort`. One device's clock runs 20 s fast, so every `updated_at` differs; both make the same next instance offline; they end with equal times and the same open and Completed order under all 12 sorts, and each sort gives a different order there.
+  - Mutation check: counting `sort_key` in Modified, leaving out removed tags and letting the direction reverse ties each failed at least one test.
+  - `xcodegen generate && xcodebuild -scheme BackLog -destination 'platform=macOS,arch=arm64' test`: 249 tests passed. No Swift change was needed.
 
 ---
 
