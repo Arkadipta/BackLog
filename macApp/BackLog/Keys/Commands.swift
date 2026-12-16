@@ -326,7 +326,8 @@ extension ReadyModels {
         guard canPerform(.newTask) else { return }
         tasks.renamingId = nil
         switch selectedRow {
-        case .task(let summary) where isShowingList && !summary.task.isCompleted:
+        // Under a sort, a new task goes at the end and shows where the sort puts it (D46).
+        case .task(let summary) where isShowingList && !summary.task.isCompleted && taskList.sort.isManual:
             tasks.startAdding(after: summary.task.id)
         case .subtask(_, let parentId) where isShowingList:
             tasks.startAddingSubtask(to: parentId)
@@ -398,6 +399,8 @@ extension ReadyModels {
         guard isShowingList else {
             return navigation.show(notice: "Open the task’s list to make it a sub-task.")
         }
+        // The task above in the list's own order may not be the row above.
+        guard taskList.sort.isManual else { return navigation.show(notice: sortedNotice("make a sub-task")) }
         Task {
             if let refusal = await tasks.indent(summary.task.id) {
                 navigation.show(notice: refusal.message)
@@ -427,6 +430,7 @@ extension ReadyModels {
         let siblings: [String]
         switch row {
         case .task:
+            guard taskList.sort.allowsDrag else { return navigation.show(notice: sortedNotice("move a task")) }
             // Among the rows shown: a filter's hidden ones keep their places (D41).
             guard let contents = taskList.contents,
                   var order = taskList.shown?.groupOf(id: item.id)?.map(\.task.id),
@@ -447,6 +451,12 @@ extension ReadyModels {
         // Up goes after the one two above (or first); down goes after the next one.
         let afterId = offset < 0 ? (target > 0 ? siblings[target - 1] : nil) : siblings[target]
         Task { await tasks.reorder(item.id, after: afterId) }
+    }
+
+    /// Why a key that works on the list's own order doesn't under a sort (D46).
+    private func sortedNotice(_ action: String) -> String {
+        let by = taskList.sort.by.label.lowercased()
+        return "The list is sorted by \(by). Choose Manual in Sort to \(action) here."
     }
 
     /// Cmd+Backspace. Undo brings it back.

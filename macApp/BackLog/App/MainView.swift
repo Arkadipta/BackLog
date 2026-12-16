@@ -113,9 +113,12 @@ private struct MiddleColumn: View {
                 if !titleInContent { titleIcon }
                 // Without the title, nothing else pushes the items to the trailing edge.
                 if titleInContent { ToolbarSpacer(.flexible) }
-                // One glass group (D43). Filter only on a list's screen.
+                // One glass group (D43). Filter and Sort (5.20) only on a list's screen.
                 ToolbarItemGroup {
-                    if models.canFilter { FilterButton(models: models) }
+                    if models.canFilter {
+                        FilterButton(models: models)
+                        SortButton(models: models)
+                    }
                     Button("Calendar", systemImage: "calendar") { models.perform(.go(.calendar)) }
                         .help("Calendar (⌘3)")
                 }
@@ -401,6 +404,10 @@ enum MainWindowPreviewKind: String, CaseIterable {
     case filtered
     /// Personal filtered to nothing: the row that offers to clear it.
     case filteredToNothing
+    /// The Inbox sorted by title, A–Z (5.20): the Sort button lit and its capsule.
+    case sorted
+    /// Work filtered by priority and sorted by due date: both capsules.
+    case sortedAndFiltered
 }
 
 extension PreviewModels {
@@ -432,6 +439,8 @@ extension PreviewModels {
             models.navigation.go(to: .calendar)
         case .filterPopover, .filterManyStatuses, .filterTwoStatuses, .filtered, .filteredToNothing:
             await showFiltered(kind, in: models)
+        case .sorted, .sortedAndFiltered:
+            await showSorted(kind, in: models)
         case .manyLists, .manyContexts:
             try? await addMany(to: models)
             if kind == .manyContexts, let context = models.contexts.summaries.first(where: { $0.context.name == "home" }) {
@@ -482,6 +491,27 @@ extension PreviewModels {
         }
     }
 
+    /// A list with a sort on, and for one kind a filter too (5.20).
+    private static func showSorted(_ kind: MainWindowPreviewKind, in models: ReadyModels) async {
+        for _ in 0..<200 where models.lists.lists.count < PreviewData.lists.count {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        let name = kind == .sorted ? "Inbox" : "Work"
+        guard let list = models.lists.lists.first(where: { $0.name == name }) else { return }
+        models.navigation.go(to: .list(list.id))
+        models.taskList.show(list.id)
+        for _ in 0..<200 where models.taskList.contents?.list.id != list.id || models.dateViews.filterDays == nil {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        if kind == .sorted {
+            models.taskList.setSort(TaskSort.companion.of(by: .title))
+            models.taskList.showsCompleted = true
+        } else {
+            models.taskList.setSort(TaskSort.companion.of(by: .dueDate))
+            models.taskList.setFilter(TaskFilter(statusIds: [], due: nil, contextIds: [], priority: .high))
+        }
+    }
+
     /// Lists and contexts up to 300 and 50, named in order.
     static func addMany(to models: ReadyModels, lists: Int = 300, contexts: Int = 50) async throws {
         for _ in 0..<200 where models.lists.lists.count < PreviewData.lists.count {
@@ -522,4 +552,5 @@ struct MainWindowPreview: View {
 #Preview("Main window: filter popover") { MainWindowPreview(kind: .filterPopover) }
 #Preview("Main window: filtered") { MainWindowPreview(kind: .filtered) }
 #Preview("Main window: filtered to nothing") { MainWindowPreview(kind: .filteredToNothing) }
+#Preview("Main window: sorted") { MainWindowPreview(kind: .sorted) }
 #endif

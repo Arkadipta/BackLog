@@ -326,8 +326,9 @@ struct TitleFilterBar: View {
 
     var body: some View {
         let filter = models.taskList.filter
+        let sort = models.taskList.sort
         let quick = contents.statuses.filter { !$0.isBuiltIn }
-        if !quick.isEmpty || filter.isOn {
+        if !quick.isEmpty || filter.isOn || !sort.isManual {
             VStack(alignment: beside ? .trailing : .leading, spacing: 8) {
                 if !quick.isEmpty {
                     let chips = QuickStatusChips(statuses: quick, filter: filter) { models.taskList.setFilter($0) }
@@ -337,17 +338,23 @@ struct TitleFilterBar: View {
                         ScrollView(.horizontal) { chips.padding(.vertical, 1) }.scrollIndicators(.never)
                     }
                 }
-                if filter.isOn { capsules(filter) }
+                if filter.isOn || !sort.isManual { capsules(filter, sort: sort) }
             }
         }
     }
 
     /// Wraps under the title; beside it, the bar's at its full width anyway.
-    private func capsules(_ filter: TaskFilter) -> some View {
+    /// The sort's capsule (5.20) comes last: × goes back to manual order.
+    private func capsules(_ filter: TaskFilter, sort: TaskSort) -> some View {
         FlowLayout(spacing: 6) {
             ForEach(filter.groups, id: \.self) { group in
                 FilterCapsule(text: capsuleText(group, filter: filter)) {
                     models.taskList.setFilter(filter.without(group: group))
+                }
+            }
+            if let summary = sort.summary {
+                FilterCapsule(text: summary, removeHelp: "Back to the list’s own order") {
+                    models.taskList.setSort(TaskSort.companion.MANUAL)
                 }
             }
         }
@@ -427,6 +434,7 @@ private struct QuickChip: View {
 /// An active group, "Priority: High ×": the × takes that group off.
 private struct FilterCapsule: View {
     let text: String
+    var removeHelp = "Remove this part of the filter"
     let remove: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -446,7 +454,7 @@ private struct FilterCapsule: View {
                     .contentShape(.circle)
             }
             .buttonStyle(.plain)
-            .help("Remove this part of the filter")
+            .help(removeHelp)
             .accessibilityLabel("Remove \(text)")
         }
         .foregroundStyle(Color.accentColor.chipText(scheme))

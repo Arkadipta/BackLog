@@ -514,6 +514,11 @@ The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are i
 - **Title** compares a fold: lower case (Kotlin's invariant locale), the canonical decompositions of the Latin, Greek and Cyrillic blocks reduced to their base letter, combining marks dropped, and ß, æ, œ, ø, đ, ð, ł, ħ, ı, þ, ŀ and ŧ spelt out (`foldForSort`). The table is generated from Unicode 15's data, because common Kotlin has no normaliser. Digits compare as text, so "Task 10" comes before "Task 9".
 - The setting is stored as `TaskSort.encode()`: `manual`, or `<sort>:asc` / `<sort>:desc`.
 
+*Refined in 5.20 (Mac):*
+- The Sort control is a toolbar menu beside Filter: the six sorts, then the sort's two directions. Which sort is on shows as a capsule beside the title, after the filter's ("Sort: Title, A–Z"), whose × goes back to Manual.
+- "Rows can't be dragged" means task rows. Sub-tasks still drag within their checklist, since their manual order is what's shown.
+- Every move by the list's order is off with it: ⌘↑/⌘↓ on a task, and Tab (Make Sub-task), which would put the task under the one above it in manual order, not the row above. Both say so in a notice.
+
 **D47. What rows show: sub-tasks on Android, notes and fields on both.**
 - *Android sub-tasks.* A row whose task has sub-tasks can be expanded, wherever rows show the `2/5` chip: lists, Today, Planned, context views, search. The progress chip is the control, with a chevron that turns, since the checkbox has the row's left edge and the handoff has no chevron. Sub-task rows go under the task, indented to its title, with a checkbox and the title; ticking one works as in the task's details, and tapping one opens the parent's details. They can't be swiped or dragged in the list. Which tasks are open is kept per screen while the app runs, as on the Mac.
 - *Notes and fields.* A row whose task has notes shows a notes mark (an icon chip, no text): Material Symbols `notes` on Android, SF Symbol `note.text` on the Mac. A task with `key:value` fields shows a chip with a tag icon and the number of fields. On the Mac the chip's help tag lists them, on Android TalkBack reads them. They go after the contexts, before the due date on the Mac (D43's order) and last on Android. Notes that are only white space don't count.

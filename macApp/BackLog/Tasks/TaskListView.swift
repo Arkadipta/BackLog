@@ -29,7 +29,8 @@ struct TaskListView: View {
             ForEach(items) { item in
                 switch item {
                 case .row(let row, _):
-                    TaskRowView(models: models, row: row).taskListRow(row)
+                    // Under a sort, tasks don't drag (D46).
+                    TaskRowView(models: models, row: row).taskListRow(row, movable: model.canDrag(row))
                 case .filteredEmpty(let completedMatch):
                     FilteredEmptyRow(completedMatch: completedMatch) { model.setFilter(TaskFilter.companion.NONE) }
                         .plainListRow()
@@ -438,9 +439,9 @@ extension View {
             .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
     }
 
-    fileprivate func taskListRow(_ row: TaskRow) -> some View {
+    fileprivate func taskListRow(_ row: TaskRow, movable: Bool = true) -> some View {
         selectionDisabled(row.item == nil)
-            .moveDisabled(row.item == nil)
+            .moveDisabled(row.item == nil || !movable)
             .listRowSeparator(.hidden)
             // The handoff's 2 pt between rows, so a selected row's edge stands clear.
             .listRowInsets(EdgeInsets(top: 1, leading: 8, bottom: 1, trailing: 8))
