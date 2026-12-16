@@ -100,14 +100,15 @@ class TaskScreensTest : AppHarness() {
             data.tasks.complete(data.tasks.createSubtask(id, "Fill the can").id)
         }
         val before = values()
-        val shownBefore = contents()
+        // Without the sorts' times: an undo is an edit, so it moves Modified on (D46).
+        val shownBefore = contents().copy(times = emptyMap())
         launchInbox()
         swipe("Water plants", 200)
         shown("Completed “Water plants”").assertIsDisplayed()
         assertEquals(listOf("Water plants"), completed())
         assertEquals("the next instance", listOf(today.plus(1, DateTimeUnit.DAY)), contents().open.map { it.task.dueDate })
         compose.onNodeWithText("Undo").performClick()
-        eventually { contents() == shownBefore }
+        eventually { contents().copy(times = emptyMap()) == shownBefore }
         // The next instance stays as a tombstone (D15); every row from before is as it was.
         assertEquals(before, values(before.keys))
         // And the row is back on screen, not still swiped away.

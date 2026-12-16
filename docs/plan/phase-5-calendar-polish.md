@@ -955,6 +955,32 @@ The Mac redesign tasks (5.10–5.14) share these rules:
 - Screenshots in light and dark.
 
 **Notes:**
+- **Where things are:** `androidApp/…/ui/lists/`.
+
+  | Item | File |
+  | --- | --- |
+  | `SortButton` (the top bar's button, filled with `secondaryContainer` while a sort is on), `SortMenu` (the six sorts, then the two directions), `SortChip` ("Sort: Title, A–Z", tap for Manual), `TaskSort.words`, previews `SortMenuDark/Light/Black` | `SortMenu.kt` |
+  | `ListState.sort`; `shown` is `filtered(filter, days).sorted(sort)`; `setSort`; `moveTask` refuses a drop under a sort | `ListViewModel.kt` |
+  | The button between Filter and More, the chip after the quick chips, rows without `reorder` under a sort; previews `ListSorted`, `ListFilteredAndSorted` | `ListScreen.kt` |
+  | `AppSettings.listSorts` and `setListSort`: one `listSort.<list id>` preference per list, as `TaskSort.encode()` | `data/AppSettings.kt` |
+  | `ListSortTest` (3) | `androidTest/…/ListSortTest.kt` |
+  | `ic_sort` (Material Symbols Rounded `sort`, the handoff's three lines) | `res/drawable/` |
+
+- **The button** sits between Filter and More, the handoff's place. It opens Material 3 1.5's expressive grouped menu (`DropdownMenuPopup`, `DropdownMenuGroup`, `SelectableDropdownMenuItem`, `@ExperimentalMaterial3ExpressiveApi`; parameter names checked with `javap`): a "Sort by" group with `SortBy`'s six labels, then, for any sort but Manual, a "Direction" group with its two `directionLabel`s, the default first. The chosen ones are ticked on `secondaryContainer`, as the filter's chosen options; Material's default there is the tertiary container, which in BackLog's own scheme reads as a context's purple. Picking a sort starts it in its default direction, picking the one that's on keeps its direction, and every pick closes the menu, as on the Mac. TalkBack hears the button's state as "Manual" or "Title, A–Z". The button is in a `Box` of its own, so the menu opens under it rather than at the end of the bar.
+- **Which sort is on** shows as a chip under the title block, after the quick status chips: the sort icon, "Sort: Due date, Soonest first" and a ×, on `secondaryContainer`. A tap goes back to Manual, as the Mac capsule's × does. The counts line doesn't change with the sort.
+- **The list.** `ListState.shown` sorts after the filter, so both groups follow it, the Completed group included; Undo, the linger (5.4) and the all clear work on the sorted rows unchanged. Under a sort, rows get no `RowReorder`: a long press opens the row's menu (as Home's search does, 5.9), TalkBack has no Move up and Move down, and `moveTask` refuses a drop anyway. A new task takes the manual end (the repository already does) and shows where the sort puts it.
+- **Kept per list** in the app's settings, next to the filter. Manual removes the preference. As with filters, a deleted list's sort stays behind, unread.
+- **A test fixed from 1.13:** `TaskScreensTest.swipingRightCompletesAndUndoRestoresEverything` compared whole `ListContents` before and after an Undo. Since 1.13 that includes `times`, and an Undo is an edit, so Modified moves on and the test timed out. It now compares without `times`. 1.13 ran no connected tests, which is how it slipped by.
+- **Evidence, 16 Dec 2026.**
+  - `:androidApp:testDebugUnitTest`: 70 pass. `lintDebug`: 0 errors, the 1 known warning (no app icon).
+  - `ANDROID_SERIAL=emulator-5554 :androidApp:connectedDebugAndroidTest` on `BackLog_API_36`: 139 tests. The first full run failed only the Undo test above; after the fix `TaskScreensTest` passes (15), and `ListSortTest` and `PreviewsTest` pass again after the last change. `ListSortTest`:
+    - `eachSortOrdersTheListAndIsKeptForIt`: four open tasks made a second apart on the test clock, then a note, a status and a note, so each date sort has one answer; titles with case and an accent (`éclair`); two due the same day, all-day and 9:00. All five sorts in both directions are picked from the menu and checked against hand-written orders of the rows on screen, the Completed group in each default direction, plus the chip's text and the button's state. Then Title Z–A is stored as `title:desc`, Back to Home and in again keeps it, the chip goes back to Manual and removes it, and so does Manual in the menu.
+    - `theSortOrdersWhatTheFilterKeeps`: Title A–Z, then a TODO-only filter keeps three rows in title order, counts "3 of 4 open · 0 of 2 done".
+    - `dragIsOffUnderASort`: in manual order a drag moves a row and rows have Move up/down; under Title a long-press drag opens the row's menu and moves nothing (on screen or in `sort_key`), and the actions are gone; a new task "Avocado" takes the manual end and shows first; back to Manual, the actions return.
+  - `PreviewsTest` draws five new previews and checks `ListSorted`'s open rows are A–Z.
+  - Mutation checks: without `.sorted(sort)` in `ListState.shown` all three `ListSortTest`s fail; with drag left on under a sort, `dragIsOffUnderASort` fails.
+  - **Screenshots** on the API 36 emulator, BackLog's own colours, dark and light, seeded through a throwaway instrumented class (not committed), app data cleared afterwards: the Inbox in manual order with the menu open (one group, Manual ticked), by Title A–Z with the menu open (both groups), and by Due date (overdue, today, tomorrow, Friday, 25 Dec, then the undated task). The first pass showed the menu's ticks in purple, which led to the `secondaryContainer` fix above.
+  - Not tried on your phone, and not on API 31.
 
 ---
 

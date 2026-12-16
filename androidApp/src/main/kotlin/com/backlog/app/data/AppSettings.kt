@@ -58,11 +58,7 @@ class AppSettings(context: Context, name: String = "settings") {
         prefs.edit { putBoolean(CALENDAR_SHOWS_COMPLETED, on) }
     }
 
-    private val _listFilters = MutableStateFlow(
-        prefs.all.mapNotNull { (key, value) ->
-            if (key.startsWith(LIST_FILTER) && value is String) key.removePrefix(LIST_FILTER) to value else null
-        }.toMap(),
-    )
+    private val _listFilters = MutableStateFlow(byList(LIST_FILTER))
 
     /** Each list's filter (5.8, D41), by list id, as `TaskFilter.encode` wrote it. A list without one isn't here. */
     val listFilters: StateFlow<Map<String, String>> = _listFilters.asStateFlow()
@@ -72,6 +68,21 @@ class AppSettings(context: Context, name: String = "settings") {
         _listFilters.value = if (encoded == null) _listFilters.value - listId else _listFilters.value + (listId to encoded)
         prefs.edit { if (encoded == null) remove(LIST_FILTER + listId) else putString(LIST_FILTER + listId, encoded) }
     }
+
+    private val _listSorts = MutableStateFlow(byList(LIST_SORT))
+
+    /** Each list's sort (5.21, D46), by list id, as `TaskSort.encode` wrote it. A list in manual order isn't here. */
+    val listSorts: StateFlow<Map<String, String>> = _listSorts.asStateFlow()
+
+    /** [encoded] null puts the list back in manual order. */
+    fun setListSort(listId: String, encoded: String?) {
+        _listSorts.value = if (encoded == null) _listSorts.value - listId else _listSorts.value + (listId to encoded)
+        prefs.edit { if (encoded == null) remove(LIST_SORT + listId) else putString(LIST_SORT + listId, encoded) }
+    }
+
+    /** The string preferences named [prefix] + a list id, by list id. */
+    private fun byList(prefix: String): Map<String, String> =
+        prefs.all.mapNotNull { (key, value) -> if (key.startsWith(prefix) && value is String) key.removePrefix(prefix) to value else null }.toMap()
 
     /**
      * Whether the "all clear" may show on [screen] (a list's, Today's, …) on
@@ -141,6 +152,7 @@ class AppSettings(context: Context, name: String = "settings") {
         private const val ASKED_TO_NOTIFY = "askedToNotify"
         private const val CALENDAR_SHOWS_COMPLETED = "calendarShowsCompleted"
         private const val LIST_FILTER = "listFilter."
+        private const val LIST_SORT = "listSort."
         private const val ALL_CLEAR = "allClear"
         private const val DAY_MONTH = "dayMonth"
         private const val MONTH_DAY = "monthDay"

@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -52,6 +54,11 @@ import com.backlog.app.ui.lists.AllClearPreview
 import com.backlog.app.ui.lists.ListEmpty
 import com.backlog.app.ui.lists.ListFiltered
 import com.backlog.app.ui.lists.ListFilteredToNothing
+import com.backlog.app.ui.lists.ListFilteredAndSorted
+import com.backlog.app.ui.lists.ListSorted
+import com.backlog.app.ui.lists.SortMenuBlack
+import com.backlog.app.ui.lists.SortMenuDark
+import com.backlog.app.ui.lists.SortMenuLight
 import com.backlog.app.ui.lists.ListLargeText
 import com.backlog.app.ui.lists.ListLight
 import com.backlog.app.ui.lists.ListThreeHundred
@@ -108,6 +115,11 @@ class PreviewsTest {
         Shown("list-300", 800.dp) { ListThreeHundred() },
         Shown("list-filtered", 700.dp) { ListFiltered() },
         Shown("list-filtered-to-nothing", 700.dp) { ListFilteredToNothing() },
+        Shown("list-sorted", 1100.dp) { ListSorted() },
+        Shown("list-filtered-and-sorted", 700.dp) { ListFilteredAndSorted() },
+        Shown("sort-menu-dark", null) { SortMenuDark() },
+        Shown("sort-menu-light", null) { SortMenuLight() },
+        Shown("sort-menu-black", null) { SortMenuBlack() },
         Shown("filter-sheet-dark", null) { FilterSheetDark() },
         Shown("filter-sheet-light", null) { FilterSheetLight() },
         Shown("filter-sheet-black", null) { FilterSheetBlack() },
@@ -189,6 +201,18 @@ class PreviewsTest {
                     for (text in listOf("1 of 6 open · 0 of 1 done", "All", "ONGOING", "WAITING", "Hello Test Task.")) assertTrue(text, isShown(text))
                     assertTrue("filtered out", !isShown("Do laundry"))
                 }
+                "list-sorted" -> {
+                    for (text in listOf("Sort: Title, A–Z", "6 open · 1 done", "Hello Test Task.")) assertTrue(text, isShown(text))
+                    val titles = titlesFromTop()
+                    assertTrue("rows: $titles", titles.size > 2)
+                    assertEquals("A–Z", titles.sortedBy { it.lowercase() }, titles)
+                }
+                "list-filtered-and-sorted" -> assertTrue(isShown("Sort: Due date, Soonest first"))
+                "sort-menu-dark", "sort-menu-light", "sort-menu-black" -> {
+                    for (text in listOf("Sort by", "Manual", "Created", "Modified", "Status changed", "Title", "Due date")) assertTrue(text, isShown(text))
+                    // Only a sort has a direction.
+                    assertEquals(preview.name != "sort-menu-black", isShown("Direction"))
+                }
                 "list-filtered-to-nothing" -> for (text in listOf("No tasks match the filter", "Clear filter")) assertTrue(text, isShown(text))
                 "filter-sheet-dark", "filter-sheet-large-text" -> {
                     for (text in listOf("Filter Inbox", "Reset", "TODO", "ONGOING", "WAITING", "DONE", "Overdue", "This week", "No date", "@home", "Show 1 task")) {
@@ -240,4 +264,13 @@ class PreviewsTest {
     }
 
     private fun isShown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    /** The open tasks' titles, top to bottom, from their checkboxes' “Complete …” descriptions. */
+    private fun titlesFromTop(): List<String> = compose.onAllNodes(
+        SemanticsMatcher("a task's checkbox") { node ->
+            node.config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }.orEmpty().any { it.startsWith("Complete “") }
+        },
+    ).fetchSemanticsNodes()
+        .sortedBy { it.boundsInRoot.top }
+        .map { node -> node.config[SemanticsProperties.ContentDescription].first().removePrefix("Complete “").removeSuffix("”") }
 }

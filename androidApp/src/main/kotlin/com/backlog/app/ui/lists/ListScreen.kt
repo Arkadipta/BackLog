@@ -72,17 +72,21 @@ import com.backlog.app.ui.theme.drawable
 import com.backlog.app.ui.theme.listIcon
 import com.backlog.app.ui.theme.palette
 import com.backlog.model.DueFilter
+import com.backlog.model.SortBy
 import com.backlog.model.ListContents
 import com.backlog.model.TaskFilter
+import com.backlog.model.TaskSort
 import com.backlog.model.filtered
+import com.backlog.model.sorted
 import com.backlog.model.TaskList
 import com.backlog.model.TaskSummary
 import kotlinx.datetime.LocalDate
 
 /**
  * A list: its open tasks, then the Completed group, folded until it's opened.
- * The Filter button and the quick status chips narrow both (5.8). It closes
- * if the list is deleted, here or on another device.
+ * The Filter button and the quick status chips narrow both (5.8), and the
+ * Sort button orders both (5.21). It closes if the list is deleted, here or
+ * on another device.
  */
 @Composable
 fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
@@ -97,6 +101,7 @@ fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
     val formats = rememberDateFormats()
     val list = contents?.list
     val filter = state?.filter ?: TaskFilter.NONE
+    val sort = state?.sort ?: TaskSort.MANUAL
     val settings = LocalGraph.current.settings
     var filtering by rememberSaveable { mutableStateOf(false) }
     ListPage(
@@ -108,6 +113,7 @@ fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
         menu = {
             if (list != null) {
                 FilterButton(filter) { filtering = true }
+                SortButton(sort, model::setSort)
                 ListMenu(list, listActions)
             }
         },
@@ -115,6 +121,8 @@ fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
         filter = filter,
         unfiltered = contents,
         setFilter = model::setFilter,
+        sort = sort,
+        setSort = model::setSort,
         claimAllClear = { today -> settings.claimAllClear("list:$listId", today) },
     )
     val current = state
@@ -131,7 +139,9 @@ fun ListScreen(listId: String, open: (Route) -> Unit, onBack: () -> Unit) {
  * group, and the Completed pill with its own group under it. Nothing shows
  * under the bar until [contents] and [context] are read.
  *
- * [contents] is what [filter] shows of [unfiltered], the list as read.
+ * [contents] is what [filter] shows of [unfiltered], the list as read, in
+ * [sort]'s order. Rows can be dragged only in manual order (D46); under a
+ * sort, a long press opens a row's menu.
  */
 @Composable
 internal fun ListPage(
@@ -149,6 +159,8 @@ internal fun ListPage(
     filter: TaskFilter = TaskFilter.NONE,
     unfiltered: ListContents? = contents,
     setFilter: (TaskFilter) -> Unit = {},
+    sort: TaskSort = TaskSort.MANUAL,
+    setSort: (TaskSort) -> Unit = {},
     claimAllClear: (today: LocalDate) -> Boolean = { false },
 ) {
     var showsCompleted by rememberSaveable { mutableStateOf(completedOpenAtFirst) }
@@ -185,21 +197,27 @@ internal fun ListPage(
     TaskScreen(header, onBack, menu, button, column) {
         if (list == null || context == null) return@TaskScreen
         // Open and completed tasks are each a segmented group, in the order on screen, so a drag reshapes the corners as it goes.
+        val draggable = sort.allowsDrag
         fun rows(tasks: List<TaskSummary>) = segmentedItems(
-            tasks.inOrder(reorder.order) { it.task.id }, key = { it.task.id }, contentType = { "task" },
+            if (draggable) tasks.inOrder(reorder.order) { it.task.id } else tasks, key = { it.task.id }, contentType = { "task" },
         ) { summary, position ->
             val id = summary.task.id
             TaskRow(
                 summary, context, formats, actions,
                 onOpen = { openTask(id) },
-                modifier = Modifier.reorderable(this, reorder, id),
+                modifier = if (draggable) Modifier.reorderable(this, reorder, id) else Modifier.animateItem(),
                 position = position,
-                reorder = RowReorder(reorder) { by -> moveTaskBy(id, by) },
+                reorder = if (draggable) RowReorder(reorder) { by -> moveTaskBy(id, by) } else null,
             )
         }
         if (contents.statuses.any { !it.isBuiltIn }) {
             item("quick", contentType = "quick") {
-                QuickStatusChips(contents.statuses, filter, Modifier.padding(bottom = 16.dp), onChange = setFilter)
+                QuickStatusChips(contents.statuses, filter, Modifier.padding(bottom = if (sort.isManual) 16.dp else 8.dp), onChange = setFilter)
+            }
+        }
+        if (!sort.isManual) {
+            item("sort", contentType = "sort") {
+                SortChip(sort, Modifier.animateItem().padding(start = 4.dp, bottom = 16.dp)) { setSort(TaskSort.MANUAL) }
             }
         }
         if (openTasks.isEmpty() && filter.isOn) {
@@ -312,21 +330,24 @@ private fun ListPreview(
     fontScale: Float = 1f,
     completedOpen: Boolean = false,
     filter: TaskFilter = TaskFilter.NONE,
+    sort: TaskSort = TaskSort.MANUAL,
 ) =
     PreviewSurface(tone) {
         val density = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
             ListPage(
-                contents.filtered(filter, PreviewFilters.days), PreviewTasks.context, rememberDateFormats(), PreviewTasks.actions,
+                contents.filtered(filter, PreviewFilters.days).sorted(sort), PreviewTasks.context, rememberDateFormats(), PreviewTasks.actions,
                 moveTask = { _, _ -> }, moveTaskBy = { _, _ -> }, openTask = {}, onBack = {},
                 menu = {
                     FilterButton(filter) {}
+                    SortButton(sort) {}
                     IconButton(onClick = {}) { SymbolIcon(R.drawable.ic_more_vert, "More") }
                 },
                 button = { NewTaskButton(medium = true) {} },
                 completedOpenAtFirst = completedOpen,
                 filter = filter,
                 unfiltered = contents,
+                sort = sort,
             )
         }
     }
@@ -362,6 +383,15 @@ internal fun ListFiltered() = ListPreview(previewContents(), filter = PreviewFil
 @Preview(name = "List, a filter that matches nothing", widthDp = 390, heightDp = 700)
 @Composable
 internal fun ListFilteredToNothing() = ListPreview(previewContents(), filter = TaskFilter(due = DueFilter.OVERDUE, contextIds = setOf("home")))
+
+@Preview(name = "List, by title A–Z, Completed open", widthDp = 390, heightDp = 1100)
+@Composable
+internal fun ListSorted() = ListPreview(previewContents(), completedOpen = true, sort = TaskSort.of(SortBy.TITLE))
+
+@Preview(name = "List, ONGOING chosen, by due date, light", widthDp = 390, heightDp = 700)
+@Composable
+internal fun ListFilteredAndSorted() =
+    ListPreview(previewContents(), Tone.LIGHT, filter = PreviewFilters.ongoing, sort = TaskSort.of(SortBy.DUE_DATE))
 
 /** "1 of 5 open · 0 of 1 done": a filtered list's counts. */
 internal fun filteredCountsLine(open: Int, ofOpen: Int, done: Int, ofDone: Int): String =
