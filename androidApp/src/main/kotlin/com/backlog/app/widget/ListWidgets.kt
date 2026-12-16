@@ -36,9 +36,15 @@ interface WidgetSystem {
     /** Draws every list widget again, from the database. */
     suspend fun redraw()
 
+    /** Whether a smart-lists widget is on the home screen (D50). */
+    suspend fun smartListsPlaced(): Boolean = false
+
+    /** Draws every smart-lists widget again, from the database. */
+    suspend fun redrawSmartLists() = Unit
+
     /**
      * Wakes the app, but not the phone, just after local midnight, so a
-     * widget's dates roll over even when BackLog isn't running then. False
+     * widget's dates and counts roll over even when BackLog isn't running then. False
      * cancels it.
      */
     fun refreshAtMidnight(on: Boolean)
@@ -51,13 +57,15 @@ interface WidgetSystem {
 }
 
 /**
- * Keeps the list widgets (spec, Android app › Widgets) showing what the
- * database has: after an edit in the app, a sync, a reminder's button, or a
- * new day. It also draws every widget again when the Wallpaper colours
- * setting changes (D50). One per process, made when the database opens.
+ * Keeps the widgets that show data (spec, Android app › Widgets; D50) showing
+ * what the database has: the list widgets and the smart-lists widget's counts,
+ * after an edit in the app, a sync, a reminder's button, or a new day. It also
+ * draws every widget again when the Wallpaper colours setting changes (D50).
+ * One per process, made when the database opens.
  *
- * It follows what each placed widget shows and redraws them all when any of
- * it changes. A widget also follows the database itself while Glance keeps its
+ * It follows what each placed widget shows and redraws the list widgets when
+ * any list widget's data changes, and the smart-lists widgets when the counts
+ * do. A widget also follows the database itself while Glance keeps its
  * session, but that ends soon after it was last drawn, so this is what keeps a
  * widget current for as long as the process lives. Work that may be the
  * process's last calls [refresh]. Glance draws in a WorkManager job, which
@@ -82,18 +90,24 @@ class ListWidgets(
     val ticked: Flow<Set<String>> = ticks.map { it.keys }.distinctUntilChanged()
 
     /** Null until read once. */
-    private val targets = MutableStateFlow<Set<WidgetTarget>?>(null)
+    private val placed = MutableStateFlow<Placed?>(null)
 
     private val drawing = Mutex()
 
     /** What the widgets were last drawn from. */
-    private var drawn: List<WidgetData>? = null
+    private var drawn: Snapshot? = null
+
+    /** What's on the home screen: the list widgets' targets, and whether a smart-lists widget is there. */
+    private data class Placed(val targets: Set<WidgetTarget>, val smartLists: Boolean)
+
+    /** Everything the placed widgets draw. [counts] is null with no smart-lists widget. */
+    private data class Snapshot(val lists: List<WidgetData>, val counts: SmartCounts?)
 
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     fun start() {
         scope.launch { targetsChanged() }
         // One write can move several of the flows a snapshot is made of, one after another.
-        scope.launch { targets.filterNotNull().flatMapLatest(::snapshots).debounce(SETTLE).collect(::draw) }
+        scope.launch { placed.filterNotNull().flatMapLatest(::snapshots).debounce(SETTLE).collect(::draw) }
         // A widget whose session is running follows the setting itself; the rest are drawn again.
         scope.launch {
             var first = true
@@ -111,17 +125,19 @@ class ListWidgets(
         }
     }
 
-    /** A widget was set up, or set to show something else. */
+    /** A widget was set up, placed, or set to show something else. */
     suspend fun targetsChanged() {
-        targets.value = system.targets()
+        placed.value = placedNow()
     }
 
     /** Asks for every widget to be drawn again if what it shows has changed. Main thread. */
     suspend fun refresh() {
-        val now = system.targets()
-        targets.value = now
+        val now = placedNow()
+        placed.value = now
         draw(snapshots(now).first())
     }
+
+    private suspend fun placedNow() = Placed(system.targets(), system.smartListsPlaced())
 
     /**
      * The widget's checkbox. A tick shows the task done at once, but completes
@@ -164,18 +180,24 @@ class ListWidgets(
         }
     }
 
-    private fun snapshots(targets: Set<WidgetTarget>): Flow<List<WidgetData>> =
-        if (targets.isEmpty()) {
+    private fun snapshots(placed: Placed): Flow<Snapshot> {
+        val lists = if (placed.targets.isEmpty()) {
             flowOf(emptyList())
         } else {
-            combine(targets.map { data.widgetData(it, ticked) }) { it.toList() }
+            combine(placed.targets.map { data.widgetData(it, ticked) }) { it.toList() }
         }
+        val counts = if (placed.smartLists) data.smartCounts() else flowOf(null)
+        return combine(lists, counts, ::Snapshot)
+    }
 
-    private suspend fun draw(snapshot: List<WidgetData>) = drawing.withLock {
-        if (snapshot == drawn) return@withLock
+    private suspend fun draw(snapshot: Snapshot) = drawing.withLock {
+        val before = drawn
+        if (snapshot == before) return@withLock
         drawn = snapshot
-        system.refreshAtMidnight(snapshot.isNotEmpty())
-        system.redraw()
+        system.refreshAtMidnight(snapshot.lists.isNotEmpty() || snapshot.counts != null)
+        // The first time, both: a new process can't know what was drawn before it.
+        if (before == null || snapshot.lists != before.lists) system.redraw()
+        if (snapshot.counts != null && (before == null || snapshot.counts != before.counts)) system.redrawSmartLists()
     }
 
     companion object {

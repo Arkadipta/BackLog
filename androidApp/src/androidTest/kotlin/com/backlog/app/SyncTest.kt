@@ -26,8 +26,10 @@ import com.backlog.app.sync.SyncController
 import com.backlog.app.sync.SyncRecord
 import com.backlog.app.sync.SyncSystem
 import com.backlog.app.sync.SyncWorker
+import com.backlog.app.widget.SmartCounts
 import com.backlog.app.widget.WidgetSystem
 import com.backlog.app.widget.WidgetTarget
+import com.backlog.app.widget.smartCounts
 import com.backlog.app.widget.widgetData
 import com.backlog.model.ClearCompleted
 import com.backlog.openInMemoryLocalData
@@ -287,6 +289,24 @@ class SyncTest : AppHarness() {
         assertTrue(widgets.redraws.get() > before)
         val shown = runBlocking { data.widgetData(WidgetTarget.Today).first() }
         assertEquals(listOf("From the Mac"), shown.tasks!!.map { it.task.title })
+    }
+
+    /** 5.24: a task that arrives by sync changes the smart-lists widget's counts, drawn before the job returns. */
+    @Test fun aBackgroundSyncRedrawsTheSmartListsBeforeItReturns() {
+        val widgets = FakeWidgetSystem(smartLists = true)
+        val phone = startProcess(widgets = widgets).paired()
+        phone.work()
+        eventually { widgets.smartListRedraws.get() > 0 }
+        Thread.sleep(500)
+        val before = widgets.smartListRedraws.get()
+        val counted = runBlocking { data.smartCounts().first() }
+        val today = runBlocking { data.dates.currentDate.first() }
+        runBlocking { mac.tasks.create(mac.lists.lists().first().first { it.list.isInbox }.list.id, TaskDraft("From the Mac", dueDate = today)) }
+        syncMac()
+
+        phone.work()
+        assertTrue(widgets.smartListRedraws.get() > before)
+        assertEquals(SmartCounts(counted.today + 1, counted.planned + 1), runBlocking { data.smartCounts().first() })
     }
 
     @Test fun aChangeInTheBackgroundOrJustBeforeLeavingIsSentSoon() {

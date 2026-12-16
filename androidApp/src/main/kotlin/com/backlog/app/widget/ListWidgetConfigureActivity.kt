@@ -56,7 +56,6 @@ import com.backlog.app.ui.theme.listIcon
 import com.backlog.model.ListSummary
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -96,9 +95,7 @@ class ListWidgetConfigureActivity : ComponentActivity() {
                 val lists: Flow<List<ListSummary>?> = remember(graph) { graph?.data?.lists?.lists() ?: flowOf(null) }
                 val todayCount: Flow<Int> = remember(graph) { graph?.data?.dates?.todayCount() ?: flowOf(0) }
                 // Home's Planned tile counts the same.
-                val plannedCount: Flow<Int> = remember(graph) {
-                    graph?.data?.dates?.planned()?.map { sections -> sections.sumOf { it.tasks.size } } ?: flowOf(0)
-                }
+                val plannedCount: Flow<Int> = remember(graph) { graph?.data?.plannedCount() ?: flowOf(0) }
                 ChooseTarget(
                     lists = lists.collectAsState(null).value,
                     todayCount = todayCount.collectAsState(0).value,

@@ -607,6 +607,11 @@ The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are i
   - **"N open"** is left out at 0, where the "All clear" row says it. The compact header gives the count alone, as the handoff draws it.
   - **"Today" tags** use the app's Today chip colours (primaryContainer and onPrimaryContainer), as "primary" in the handoff is read.
   - **Wallpaper colours on:** the surfaces (background, rows, neutral tags) are Android 14's surface containers, and on Android 12 and 13, which have none, the nearest tones of the wallpaper's neutral palettes. Overdue tags keep the error colours in both schemes.
+- *Refined in 5.24:*
+  - **Smart lists' counts** come from the database, as Home's do, so a task ticked in a list widget leaves them when it's written, 3 s later, not at the tap.
+  - **TalkBack** reads its buttons as Home's tiles: "Today, 2 tasks", "Planned, 5 tasks", and "New task".
+  - **Narrower than a phone's 4×1** (under 330 dp, such as 3×1) it leaves the icons out, so the counts and names keep their room. It resizes across only.
+  - **The 1×1** fills its cell's shorter side with the cookie; the handoff's 88 dp is about a phone's cell.
 
 ## Later phases
 

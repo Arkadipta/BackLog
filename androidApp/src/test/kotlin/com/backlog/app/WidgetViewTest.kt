@@ -4,6 +4,7 @@ import com.backlog.app.ui.tasks.DateFormats
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.backlog.app.widget.ListWidgetLayout
+import com.backlog.app.widget.SmartListsLayout
 import com.backlog.app.widget.TagKind
 import com.backlog.app.widget.WidgetData
 import com.backlog.app.widget.WidgetTag
@@ -248,5 +249,21 @@ class WidgetViewTest {
             }
             assertEquals(expected, ListWidgetLayout.of(size))
         }
+    }
+
+    /** 5.24: the smart-lists widget leaves its icons out when narrower than a phone's 4×1. */
+    @Test fun theSmartListsLayoutFollowsTheWidth() {
+        fun shown(widget: DpSize): SmartListsLayout {
+            val fits = SmartListsLayout.sizes.filter { it.width <= widget.width && it.height <= widget.height }
+            val size = fits.minByOrNull { (widget.width - it.width).value.let { w -> w * w } + (widget.height - it.height).value.let { h -> h * h } }
+                ?: SmartListsLayout.sizes.minBy { it.width.value * it.height.value }
+            return SmartListsLayout.of(size)
+        }
+        assertEquals("the handoff's 4×1", SmartListsLayout.FULL, shown(DpSize(358.dp, 80.dp)))
+        assertEquals("Pixel launcher 4×1", SmartListsLayout.FULL, shown(DpSize(360.dp, 117.dp)))
+        assertEquals("Pixel launcher 3×1", SmartListsLayout.NARROW, shown(DpSize(266.dp, 117.dp)))
+        assertEquals("its narrowest", SmartListsLayout.NARROW, shown(DpSize(180.dp, 60.dp)))
+        assertEquals("a tablet's 5×1", SmartListsLayout.FULL, shown(DpSize(480.dp, 100.dp)))
+        assertEquals("smaller than every size", SmartListsLayout.NARROW, shown(DpSize(150.dp, 40.dp)))
     }
 }

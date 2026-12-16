@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The smart-lists widget's last button, the + (D50): 12 dp at the join, 32 dp at the outer end. White, tinted with the button's colour. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@android:color/white" />
+    <corners
+        android:topLeftRadius="12dp"
+        android:bottomLeftRadius="12dp"
+        android:topRightRadius="32dp"
+        android:bottomRightRadius="32dp" />
+</shape>

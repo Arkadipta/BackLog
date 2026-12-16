@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  How the widget picker shows the smart-lists widget on Android 12 to 14
+  (5.24), in the wallpaper's tones, with the handoff's counts. Android 15 and
+  later draw `SmartListsWidget.providePreview` instead.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="80dp"
+    android:layout_gravity="center"
+    android:background="@drawable/widget_preview_pill"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingHorizontal="8dp"
+    tools:ignore="HardcodedText">
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="64dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_segment_start"
+        android:backgroundTint="@color/widget_preview_accent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp">
+        <ImageView
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/widget_preview_circle"
+            android:backgroundTint="@color/widget_preview_primary"
+            android:importantForAccessibility="no"
+            android:padding="9dp"
+            android:src="@drawable/ic_sunny"
+            android:tint="@color/widget_preview_on_primary" />
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:orientation="vertical">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="2"
+                android:textColor="@color/widget_preview_on_accent"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="Today"
+                android:textColor="@color/widget_preview_on_accent"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="64dp"
+        android:layout_marginStart="6dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_segment_middle"
+        android:backgroundTint="@color/widget_preview_tertiary_container"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp">
+        <ImageView
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/widget_segment_middle"
+            android:backgroundTint="@color/widget_preview_tertiary"
+            android:importantForAccessibility="no"
+            android:padding="9dp"
+            android:src="@drawable/ic_calendar_clock"
+            android:tint="@color/widget_preview_on_tertiary" />
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:orientation="vertical">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="5"
+                android:textColor="@color/widget_preview_on_tertiary_container"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="Planned"
+                android:textColor="@color/widget_preview_on_tertiary_container"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+    <ImageView
+        android:layout_width="64dp"
+        android:layout_height="64dp"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/widget_segment_end"
+        android:backgroundTint="@color/widget_preview_primary"
+        android:importantForAccessibility="no"
+        android:padding="18dp"
+        android:src="@drawable/ic_add"
+        android:tint="@color/widget_preview_on_primary" />
+</LinearLayout>

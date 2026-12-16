@@ -69,6 +69,16 @@ fun LocalData.widgetData(target: WidgetTarget, ticked: Flow<Set<String>> = flowO
     }.distinctUntilChanged()
 }
 
+/** What the smart-lists widget shows (D50): the counts on Home's Today and Planned tiles. */
+data class SmartCounts(val today: Int, val planned: Int)
+
+/** Home's Planned tile's count: every open dated task, as Planned lists them. */
+fun LocalData.plannedCount(): Flow<Int> =
+    dates.planned().map { sections -> sections.sumOf { it.tasks.size } }.distinctUntilChanged()
+
+fun LocalData.smartCounts(): Flow<SmartCounts> =
+    combine(dates.todayCount(), plannedCount(), ::SmartCounts).distinctUntilChanged()
+
 /** A widget's text, worked out from [WidgetData] so it can be tested without a home screen. */
 data class WidgetView(
     val target: WidgetTarget,
