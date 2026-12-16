@@ -368,3 +368,6 @@ Gate (spec): every scripted scenario converges, and a 7-day soak stays under 5% 
   | 14 Dec | 1,334 | 168 | 0.03% / 0.17% | Read at 12:05, the first full day with the Mac and the phone both in daily use; 975 read and 114 write queries |
   | 15 Dec | 2,793 | 552 | 0.06% / 0.55% | Read at 20:07, with the Mac and the phone in daily use; 1,602 read and 351 write queries. Writes are the highest since setup day, still about a ninth of the gate |
   | 16 Dec | 1,318 | 195 | 0.03% / 0.20% | Read at 12:08, the seventh day; the Mac and the phone in daily use; 934 read and 133 write queries |
+  | 17 Dec | 2,046 | 473 | 0.04% / 0.47% | Read at 01:07, the soak's end. Its 24 h overlap the 16 Dec reading by 11 h; the Mac and the phone in daily use; 988 read and 287 write queries |
+
+  **Result (17 Dec 2026): met.** No day came near the gate. The highest were 3,517 rows read (0.07%, the phone's pairing day) and 684 rows written (0.68%, the setup day). After setup, ordinary days with both devices stayed under 0.06% of reads and 0.55% of writes, so the 30 s foreground pulls (D38) leave ample headroom. The database is 389 KB.
