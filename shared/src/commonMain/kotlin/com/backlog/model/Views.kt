@@ -48,6 +48,8 @@ data class ListContents(
      * added to it. With only those two, the list hides all status UI (D33).
      */
     val statuses: List<TaskStatus>,
+    /** Each top-level task's times, by id, for [sorted]'s date sorts (D46). Read them with [timesOf]. */
+    val times: Map<String, TaskTimes> = emptyMap(),
 )
 
 /** A task's live sub-tasks in checklist order. */

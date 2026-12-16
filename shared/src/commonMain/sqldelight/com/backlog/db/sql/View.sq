@@ -145,6 +145,48 @@ SELECT task_id, 'f', key, value FROM task_field
 WHERE deleted_at IS NULL AND key <> '' AND value <> ''
   AND task_id IN (SELECT id FROM task WHERE list_id = :list_id AND parent_id IS NULL AND deleted_at IS NULL);
 
+-- The stamps D46's sorts read, for a list's live top-level tasks, from
+-- field_clock, which is synced (updated_at is local). One row per task and
+-- kind, absent when there's no stamp:
+--   'm' the newest of the task's own fields, sort_key aside (1.13): a
+--       sibling's insert can rewrite a task's key without anyone editing it;
+--   'f' the oldest of its own fields, for Created when the id isn't a UUIDv7
+--       and there's no series_id;
+--   's' series_id, written once when a next instance is made (D21, D46);
+--   'c' the newer of status_id and completed_at;
+--   't' the newest of its key:value fields and context links, tombstones
+--       included, so removing one counts as an edit.
+-- Text order is clock order (D11). A sub-task's stamps don't count.
+sortStampsOfList:
+SELECT row_id AS task_id, 'm' AS kind, max(hlc) AS hlc FROM field_clock
+WHERE tbl = 'task' AND field <> 'sort_key'
+  AND row_id IN (SELECT id FROM task WHERE list_id = :list_id AND parent_id IS NULL AND deleted_at IS NULL)
+GROUP BY row_id
+UNION ALL
+SELECT row_id, 'f', min(hlc) FROM field_clock
+WHERE tbl = 'task' AND field <> 'sort_key'
+  AND row_id IN (SELECT id FROM task WHERE list_id = :list_id AND parent_id IS NULL AND deleted_at IS NULL)
+GROUP BY row_id
+UNION ALL
+SELECT row_id, 's', hlc FROM field_clock
+WHERE tbl = 'task' AND field = 'series_id'
+  AND row_id IN (SELECT id FROM task WHERE list_id = :list_id AND parent_id IS NULL AND deleted_at IS NULL)
+UNION ALL
+SELECT row_id, 'c', max(hlc) FROM field_clock
+WHERE tbl = 'task' AND field IN ('status_id', 'completed_at')
+  AND row_id IN (SELECT id FROM task WHERE list_id = :list_id AND parent_id IS NULL AND deleted_at IS NULL)
+GROUP BY row_id
+UNION ALL
+SELECT tag.task_id, 't', max(field_clock.hlc)
+FROM (
+    SELECT id, task_id, 'task_field' AS tbl FROM task_field
+    UNION ALL
+    SELECT id, task_id, 'task_context' FROM task_context
+) tag
+JOIN field_clock ON field_clock.tbl = tag.tbl AND field_clock.row_id = tag.id
+WHERE tag.task_id IN (SELECT id FROM task WHERE list_id = :list_id AND parent_id IS NULL AND deleted_at IS NULL)
+GROUP BY tag.task_id;
+
 -- For the tasks openDatedThrough returns with the same :last_day.
 tagsOfDatedThrough:
 SELECT task_context.task_id, 'c' AS kind, context.id AS a, context.name AS b
