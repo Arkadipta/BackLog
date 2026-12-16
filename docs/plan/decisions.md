@@ -564,6 +564,45 @@ The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are i
 - **Undo.** Android shows no snackbar for the choice. The Mac puts it on Edit › Undo like any list edit; that brings the setting back, not the tasks the sweep deleted.
 - **Words.** Android: "Delete completed tasks" › Never, After a day, After a week, After a month, After a year. The Mac's menu is in title case: "Delete Completed Tasks" › "After a Day".
 
+## Widget redesign (16 Dec 2026)
+
+**D50. Android widget redesign.** Your handoff in [docs/design/widget-redesign/](../design/widget-redesign/HANDOFF.md) restyles the list widget and the two quick-add widgets in the redesign's look (D41), and adds a fourth widget: Today and Planned counts with a new-task button. Tasks 5.23 and 5.24 build them. Where the handoff and this entry disagree, this entry wins.
+- **Colour (your call, 16 Dec 2026).** The widgets follow the app's Wallpaper colours setting. With it on (the default), they use the wallpaper's scheme, as they do now. With it off, they use BackLog's own light and dark schemes (D41), which the handoff's screenshots show. Changing the setting redraws placed widgets.
+  - Light or dark follows the phone, not the app's Theme setting.
+  - The Black background doesn't apply: a widget sits on the wallpaper, not in the app's window.
+  - List badges and status glyphs use the list's accent and container (D41), which don't follow the wallpaper.
+- **Android 12 and later only.** minSdk is 31, so the handoff's Android 8–11 fallbacks don't apply.
+  - The outer corners use `system_app_widget_background_radius`.
+  - Shapes with uneven corners (the grouped rows, the joined buttons, the cookie) are shape and vector drawables, tinted with the scheme's colours.
+- **Status glyphs replace Glance's `CheckBox`.** The widget draws vector drawables of `StatusCheckbox`'s five categories in the list's accent. That also removes 4.7's pitfall of a checkbox refusing theme colours.
+  - Tapping a glyph completes the task as D40 says: a 3 s wait, a plain DONE, and open sub-tasks stay open, whatever its status was.
+  - While it waits, the row shows Done's glyph and a struck title, and a second tap takes it back.
+  - TalkBack reads the glyph as the app's checkbox ("Not done", "Done"), not as an image.
+- **One tag per row (your call, 16 Dec 2026).** A row shows the first of these that applies:
+  1. the overdue date, in red ("14 Dec", "14 Dec · 1:00 pm");
+  2. "Today" in primary, with the time if there is one;
+  3. a future date, neutral, worded as the app's due chip words it ("Tomorrow", "Fri · 5:00 pm");
+  4. sub-task progress, "0/1" with the checklist icon.
+
+  On the Today widget, today's tag is only the time, and an untimed task due today has no date tag. Rows no longer show their list name.
+- **Header.** The list badge, the name, and "N open · M overdue", with the overdue part in the error colour and left out at 0. Then the `+`, which opens quick-add as it does now: the list preset, due today on Today. Tapping the badge or name still opens the list in the app.
+- **Planned, a third choice** (the handoff's addition). The configuration screen offers Today, Planned, then the lists.
+  - Planned shows what the app's Planned shows (open dated tasks, overdue first), as one list in the same order.
+  - Its `+` opens quick-add with no preset, as Planned's own button does.
+- **Sizes.** The list widget switches between three layouts with `SizeMode.Responsive`: compact (2×2), medium (4×2: the header and two rows) and large (4×3 and up: the header and a scrolling list).
+  - Sizes between them take the nearest layout that fits. 5.23 chooses the breakpoints in dp and lists them in its Notes.
+  - A narrow, tall widget uses the compact layout with as many rows as fit, then "+N more".
+  - In the compact layout, a row's glyph completes the task, through a touch area larger than the 16 dp glyph, and its title opens the task.
+  - An empty list or Today shows the single "All clear" row. The not-set-up and deleted-list notices stay.
+- **Quick-add hint.** The bar's hint is `@context +list fri`, not the handoff's `@context +list due:`. Quick-add has no `due:` word, and `due:fri` would make a field (5.14).
+- **Placed widgets keep working.** The new-task 1×1 and the quick-add bar keep their receivers and provider files, so placed widgets take the new look instead of disappearing. The new widget gets its own receiver.
+- **Smart lists (new, 4×1).**
+  - Its counts are Home's tiles': `todayCount()` and Planned's tasks.
+  - Today and Planned open those screens in the app; `+` opens quick-add with no preset.
+  - It refreshes as the list widgets do (`ListWidgets`, the midnight alarm and the background paths' `refresh()`), since it shows data from the database.
+- **Previews.** Each widget gets a generated preview (`providePreview`) on Android 15 and later. The XML `previewLayout` stays for Android 12–14. Every widget and size also has a Glance `@Preview`.
+- **Unchanged:** D40, reconfiguring from the widget, the midnight rollover, the quick-add window and its taps (list preset, Today's due today, the bar's mic), and the system font (D41).
+
 ## Later phases
 
 **D27. Purging tombstones (task 6.1).** The data model says a tombstone is purged once it's more than 90 days old and every device has synced past it, but the roadmap never schedules this. Task 6.1 owns it:

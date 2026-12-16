@@ -8,6 +8,8 @@ Tasks 5.10–5.14 (added 14 Dec 2026) build your Mac redesign ([handoff](../desi
 
 Tasks 5.15–5.22 (added 15 Dec 2026) come from using both apps ([dogfood.md](dogfood.md) items 16–26, D44–D49). Fixes first: 5.15, 5.16, 5.17; then sorting, 1.13, 5.20, 5.21; then 5.18 and 5.19; last, 1.14 and 5.22. Item 22 is part of 5.4's phone check.
 
+Tasks 5.23 and 5.24 (added 16 Dec 2026) build your widget redesign ([handoff](../design/widget-redesign/HANDOFF.md), D50): 5.23 the widgets' theme and the list widget, then 5.24 the quick-add widgets and the new smart-lists widget. They replace the widget's look that 5.4 checked. 5.4's phone check doesn't need to look at the widget; 5.23's and 5.24's do.
+
 ---
 
 ### 5.1 Calendar data and Mac calendar
@@ -1084,3 +1086,73 @@ The Mac redesign tasks (5.10–5.14) share these rules:
   - Mutation check: without the daily alarm's sweep `theDailyAlarmSweepsBeforeItReturns` fails, and without `afterCycle` the sync test fails.
   - **Screenshots** on the API 36 emulator, dark: the More menu ("Delete completed tasks", "Never" under it, chevron) and the choices page (Never checked). App data cleared afterwards. The Mac submenu wasn't looked at: a context menu can't be opened by script without Accessibility.
   - Not tried on your phone or Mac, and not on API 31 (nothing version-sensitive: the queries are 1.14's).
+
+---
+
+The widget tasks (5.23, 5.24) share these rules:
+- Read [HANDOFF.md](../design/widget-redesign/HANDOFF.md), its screenshots and `designs/widgets.html` for exact sizes, and D50, which overrides the handoff where they disagree. Read 4.6's and 4.7's Notes first: they explain the receivers, `ListWidgets`, ticks, the midnight alarm and Glance's pitfalls.
+- Check every Glance API against Glance 1.2.0 (`javap` on the jar, as 5.5 did for material3) before using it: `background(ImageProvider, colorFilter)` for tinted shapes, `SizeMode.Responsive`, `providePreview` and the `@Preview` support. Where one is missing, say so in the commit and in the Notes, and use the closest workaround from the handoff's table.
+- Don't change the data layer, sync or quick-add parsing. A value a widget needs that `widgetData()` doesn't give yet goes in `WidgetContent.kt`, and the Notes say so.
+- Keep every behaviour the widgets have today, as D50's "Unchanged" lists it. Change tests only where text or structure changed, never to drop a check.
+- No `Color(0x…)` outside `ui/theme/`. The widgets take the app's schemes and list palettes from there.
+- One widget per commit, in the handoff's order.
+- Every **Done when** includes:
+  - each widget on the API 36 emulator's home screen next to the handoff's screenshot, in dark with Wallpaper colours off (to match it), then in light, and with Wallpaper colours on;
+  - generated previews in the widget picker, and Glance `@Preview`s for every widget and size;
+  - `:androidApp:testDebugUnitTest :androidApp:lintDebug` and `ANDROID_SERIAL=emulator-5554 :androidApp:connectedDebugAndroidTest` on API 36 passing.
+
+---
+
+### 5.23 Widget redesign A: theme, shapes and the list widget
+**Depends on:** 4.7, 5.5 · **Spec:** Android app › Widgets (List) · **Decisions:** D50, D40, D41 · **Design:** Ground rules; Glance constraints and workarounds; 1. List widget
+
+**Build**
+- **The widgets' theme** (D50), for all four widgets to use: Glance's wallpaper scheme while the app's Wallpaper colours setting is on, and BackLog's light and dark schemes while it's off. Light or dark follows the phone. Turning the setting on or off redraws every placed widget. The quick-add widgets move to it in 5.24.
+- **Drawables:**
+  - the five status glyphs, matching `StatusCheckbox` (Open, Active, Stalled, Done, Cancelled);
+  - the grouped rows' shapes: top (20 dp corners above, 6 dp below), middle (6 dp), bottom (the reverse of top) and single (20 dp all round).
+- **Planned as a target** (D50): `WidgetTarget.Planned`, the third choice in `ListWidgetConfigureActivity`, its rows from `dates.planned()`, its `+` with no preset, and its badge and title.
+- **`WidgetView`:**
+  - the header's "N open · M overdue";
+  - one tag per row, in D50's order;
+  - "All clear" for an empty target.
+
+  Unit tests in `WidgetViewTest` cover each tag, the Today widget's time-only tag, and the counts.
+- **The layouts** with `SizeMode.Responsive`: compact, medium and large as the handoff draws them, with D50's narrow, tall case. The breakpoints are in dp, in the Notes.
+- **Rows:** the glyph ticks through `TickAction` (D40), and the rest of the row opens the task. Large rows scroll in a `LazyColumn` of grouped shapes. The medium layout shows two rows and doesn't scroll.
+- **Previews:** `providePreview` for the picker on Android 15 and later, `widget_preview_list.xml` redrawn in the new look for 12–14, and `@Preview`s for the three layouts, Today and Planned, and the empty, not-set-up and deleted-list states.
+
+**Done when**
+- Resizing one placed widget on the emulator between 2×2, 4×2 and 4×3 or larger switches its layout, and each matches the handoff's screenshot. An empty list shows "All clear".
+- Ticking a glyph shows Done at once and completes the task 3 s later, and a second tap within the 3 s takes it back. The app shows the change, and a sync from `synctest device` (against `wrangler dev`) shows in the widget.
+- A connected test (`ListWidgetHostTest`) binds the widget at each layout's size and finds the right rows and tags, ticks through the glyph, and shows Planned.
+- Turning Wallpaper colours off and on redraws a placed widget in the other scheme.
+- After the clock passes midnight, overdue tags and Today are right without opening the app: the existing midnight alarm, checked once with the new layout.
+
+**Notes:**
+
+---
+
+### 5.24 Widget redesign B: quick add, new task and smart lists
+**Depends on:** 5.23, 4.6 · **Spec:** Android app › Widgets (Quick add) · **Decisions:** D50, D41 · **Design:** 2. Quick add; 3. Smart lists + new task; 4. New task 1×1
+
+**Build**
+- **Quick add (4×1):** the handoff's pill, `primaryContainer` circle with `+`, "New task" over the hint `@context +list fri` (D50, monospace), and the rounded-square mic. The mic opens the window listening, and any other tap opens it typing, as now. Same receiver.
+- **New task (1×1):** the 9-lobed cookie (the mockup's path as a vector drawable) in `primary`, with `+` in `onPrimary`, sized to the cell. Same receiver.
+- **Smart lists (4×1), new:**
+  - a receiver, a provider file (4×1, horizontally resizable), an XML preview and a description in the picker;
+  - three joined buttons: Today on `primaryContainer`, Planned on `tertiaryContainer` and `+` on `primary`, with shape drawables for the left, middle and right segments (32 dp at the outer ends, 12 dp at the joins);
+  - the counts from `todayCount()` and Planned's tasks, as Home's tiles count them;
+  - taps that open Today and Planned in the app (`WidgetIntents`, through `Route`) and quick-add with no preset;
+  - refreshes through `ListWidgets` with the list widgets: when its counts change, at midnight and from the background paths. The midnight alarm runs while any data widget is placed.
+- All three use 5.23's widget theme.
+- **Previews:** `providePreview` for each on Android 15 and later, XML previews for 12–14, and `@Preview`s.
+
+**Done when**
+- Each widget matches its handoff screenshot on the emulator.
+- A quick-add bar and a 1×1 placed before this task take the new look after an update, without being placed again.
+- The quick-add bar's mic opens the window listening, and its other taps open it typing.
+- Smart lists' counts match Home's tiles. Its counts change when a task is added in the app, completed in a list widget, or arrives by sync, and when the clock passes midnight. Its buttons open Today, Planned and quick-add.
+- A connected test binds the smart-lists widget and checks its counts and its three taps' intents. `ListWidgetTest` covers its refreshes against `FakeWidgetSystem`.
+
+**Notes:**
