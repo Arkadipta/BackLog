@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -41,12 +42,19 @@ interface WidgetSystem {
      * cancels it.
      */
     fun refreshAtMidnight(on: Boolean)
+
+    /** Draws every widget again, list widgets or not, after the app's Wallpaper colours setting changed (D50). */
+    suspend fun restyle() = redraw()
+
+    /** Gives the widget picker the previews drawn in [wallpaperColors]'s scheme, where Android takes them. */
+    suspend fun publishPreviews(wallpaperColors: Boolean) = Unit
 }
 
 /**
  * Keeps the list widgets (spec, Android app › Widgets) showing what the
  * database has: after an edit in the app, a sync, a reminder's button, or a
- * new day. One per process, made when the database opens.
+ * new day. It also draws every widget again when the Wallpaper colours
+ * setting changes (D50). One per process, made when the database opens.
  *
  * It follows what each placed widget shows and redraws them all when any of
  * it changes. A widget also follows the database itself while Glance keeps its
@@ -61,6 +69,8 @@ class ListWidgets(
     private val scope: CoroutineScope,
     /** How long a ticked task waits before it's completed, so a second tap can take it back. */
     private val tickDelay: Duration = TICK_DELAY,
+    /** The app's Wallpaper colours setting, which picks the widgets' scheme (D50). */
+    private val wallpaperColors: Flow<Boolean> = emptyFlow(),
     /** After a tick is written: what a background write must do before the process may stop, such as re-planning reminders. */
     private val afterWrite: suspend () -> Unit = {},
 ) {
@@ -84,6 +94,21 @@ class ListWidgets(
         scope.launch { targetsChanged() }
         // One write can move several of the flows a snapshot is made of, one after another.
         scope.launch { targets.filterNotNull().flatMapLatest(::snapshots).debounce(SETTLE).collect(::draw) }
+        // A widget whose session is running follows the setting itself; the rest are drawn again.
+        scope.launch {
+            var first = true
+            wallpaperColors.distinctUntilChanged().collect { on ->
+                if (!first) system.restyle()
+                first = false
+                try {
+                    system.publishPreviews(on)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Couldn’t set the widget picker's previews", e)
+                }
+            }
+        }
     }
 
     /** A widget was set up, or set to show something else. */

@@ -6,6 +6,7 @@ import com.backlog.app.data.AppContainer
 import com.backlog.app.data.AppGraph
 import com.backlog.app.remind.ReminderEvent
 import com.backlog.app.ui.ListRoute
+import com.backlog.app.ui.PlannedRoute
 import com.backlog.app.ui.TaskRoute
 import com.backlog.app.ui.TodayRoute
 import com.backlog.app.widget.WidgetData
@@ -32,8 +33,8 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * What keeps the list widgets current (4.7), with a fake home screen that
- * counts redraws. `ListWidgetHostTest` draws the real widget.
+ * What keeps the list widgets current (4.7, 5.23), with a fake home screen
+ * that counts redraws. `ListWidgetHostTest` draws the real widget.
  */
 @RunWith(AndroidJUnit4::class)
 class ListWidgetTest : AppHarness() {
@@ -192,7 +193,40 @@ class ListWidgetTest : AppHarness() {
         assertNull(shown(graph, WidgetTarget.OneList(home)).tasks)
     }
 
+    /** D50: the widgets follow the Wallpaper colours setting, and changing it draws every widget again. */
+    @Test fun turningWallpaperColoursOffAndOnRestylesEveryWidget() {
+        settings.setWallpaperColors(true)
+        startProcess()
+        eventually { widgets.redraws.get() == 1 }
+        eventually { widgets.previews.toList() == listOf(true) }
+        assertEquals("not at start", 0, widgets.restyles.get())
+
+        settings.setWallpaperColors(false)
+        eventually { widgets.restyles.get() == 1 }
+        eventually { widgets.previews.toList() == listOf(true, false) }
+        settings.setWallpaperColors(true)
+        eventually { widgets.restyles.get() == 2 }
+        eventually { widgets.previews.toList() == listOf(true, false, true) }
+    }
+
+    @Test fun plannedFollowsEveryDatedTask() {
+        val home = list("Home")
+        val day = today()
+        val later = add(home, "Book flights", day.plus(9, DateTimeUnit.DAY))
+        val late = add(data.inbox(), "Pay rent", day.plus(-2, DateTimeUnit.DAY))
+        add(home, "Someday")
+        widgets.targets = setOf(WidgetTarget.Planned)
+        val (_, graph) = startProcess()
+        eventually { widgets.redraws.get() == 1 }
+        assertEquals("overdue first, undated left out", listOf(late, later), shown(graph, WidgetTarget.Planned).tasks!!.map { it.task.id })
+
+        nothingRedrawn { add(home, "Also someday") }
+        redrawn { add(home, "Call the bank", day) }
+        assertEquals(3, shown(graph, WidgetTarget.Planned).tasks!!.size)
+    }
+
     @Test fun aTapOpensItsScreenInTheApp() {
+        assertEquals(PlannedRoute, WidgetIntents.route(WidgetIntents.openTarget(context, WidgetTarget.Planned)))
         assertEquals(TaskRoute("019b-a"), WidgetIntents.route(WidgetIntents.openTask(context, "019b-a")))
         assertEquals(TodayRoute, WidgetIntents.route(WidgetIntents.openTarget(context, WidgetTarget.Today)))
         assertEquals(ListRoute("019b-l"), WidgetIntents.route(WidgetIntents.openTarget(context, WidgetTarget.OneList("019b-l"))))

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cancelled's glyph in the widget (D50): a disc with the cross cut out, as StatusCheckbox cuts it out of its fill, so what's behind shows through on any surface. Tinted with the list's accent. The cross is the outline of the strokes M8.5,8.5 L15.5,15.5 and M15.5,8.5 L8.5,15.5, 2.4 wide with round ends. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,0A12,12 0,1 1,12 24A12,12 0,1 1,12 0Z M13.697,12L16.349,14.651A1.2,1.2 0,0 1 14.651,16.349L12,13.697L9.349,16.349A1.2,1.2 0,0 1 7.651,14.651L10.303,12L7.651,9.349A1.2,1.2 0,0 1 9.349,7.651L12,10.303L14.651,7.651A1.2,1.2 0,0 1 16.349,9.349Z" />
+</vector>

@@ -13,5 +13,5 @@
 
     <!-- List widget (4.7) -->
     <string name="widget_list_label">List</string>
-    <string name="widget_list_description">A list or Today, with tasks to tick</string>
+    <string name="widget_list_description">A list, Today or Planned, with tasks to tick</string>
 </resources>

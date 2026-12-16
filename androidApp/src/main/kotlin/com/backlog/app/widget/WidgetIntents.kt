@@ -5,11 +5,12 @@ import android.content.Intent
 import android.net.Uri
 import com.backlog.app.MainActivity
 import com.backlog.app.ui.ListRoute
+import com.backlog.app.ui.PlannedRoute
 import com.backlog.app.ui.Route
 import com.backlog.app.ui.TaskRoute
 import com.backlog.app.ui.TodayRoute
 
-/** What a tap on a list widget opens in the app: its list, Today, or a task. */
+/** What a tap on a list widget opens in the app: its list, Today, Planned, or a task. */
 object WidgetIntents {
     private const val OPEN = "com.backlog.app.action.WIDGET_OPEN"
     private const val SCHEME = "backlog-widget"
@@ -18,6 +19,7 @@ object WidgetIntents {
 
     fun openTarget(context: Context, target: WidgetTarget): Intent = when (target) {
         WidgetTarget.Today -> open(context, "today", "")
+        WidgetTarget.Planned -> open(context, "planned", "")
         is WidgetTarget.OneList -> open(context, "list", target.listId)
     }
 
@@ -27,6 +29,7 @@ object WidgetIntents {
         val id = uri.fragment.orEmpty()
         return when (uri.schemeSpecificPart) {
             "today" -> TodayRoute
+            "planned" -> PlannedRoute
             "list" -> ListRoute(id).takeIf { id.isNotEmpty() }
             "task" -> TaskRoute(id).takeIf { id.isNotEmpty() }
             else -> null
