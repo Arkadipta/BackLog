@@ -153,7 +153,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.21 | Sorting on Android | 1.13, 5.8 | done |
 | 5.22 | The list setting to delete completed tasks | 1.14 | done |
 | 5.23 | Widget redesign A: theme, shapes and the list widget | 4.7, 5.5 | done |
-| 5.24 | Widget redesign B: quick add, new task and smart lists | 5.23, 4.6 | todo |
+| 5.24 | Widget redesign B: quick add, new task and smart lists | 5.23, 4.6 | done |
 
 ### Phase 6: hardening and Syncthing ([phase-6-hardening-syncthing.md](phase-6-hardening-syncthing.md))
 
