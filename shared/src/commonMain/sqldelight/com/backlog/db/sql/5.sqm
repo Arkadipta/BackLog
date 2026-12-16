@@ -1,0 +1,13 @@
+-- Schema version 5 to 6 (task 1.14): a list can delete its completed tasks
+-- after a while (D49).
+
+-- 'day', 'week', 'month' or 'year' (ClearCompleted); NULL means never, the
+-- default. Each device's sweep tombstones a completed top-level task, with its
+-- sub-tasks, once that long has passed since its completed_at, and writes
+-- deleted_at = completed_at + the period, so every device writes the same
+-- value. A token this version doesn't know reads as never.
+ALTER TABLE list ADD COLUMN clear_completed TEXT;
+
+-- A new synced field: bootstrap each transport again, to fetch values that the
+-- previous version skipped (1.3). Applying them again is harmless.
+UPDATE sync_state SET pull_cursor = NULL;

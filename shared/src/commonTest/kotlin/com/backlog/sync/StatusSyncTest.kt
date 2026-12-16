@@ -312,7 +312,8 @@ class StatusSyncTest {
         BackLogDatabase.Schema.migrate(driver, 1, 4)
         driver.exec("INSERT INTO list(id, name, sort_key) VALUES ('l1', 'Work', 'a1')")
         driver.exec("INSERT INTO field_clock(tbl, row_id, field, hlc) VALUES ('list', 'l1', 'name', '1763700000000-0000-old')")
-        BackLogDatabase.Schema.migrate(driver, 4, 5)
+        // On to the current version, as the platform driver does before the first query.
+        BackLogDatabase.Schema.migrate(driver, 4, BackLogDatabase.Schema.version)
 
         val clock = TestClock(1_763_800_000_000)
         val data = LocalData.open(driver, clock)

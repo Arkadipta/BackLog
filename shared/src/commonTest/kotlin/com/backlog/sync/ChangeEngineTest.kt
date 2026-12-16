@@ -182,7 +182,7 @@ class ChangeEngineTest {
         val d = Device("Mac")
         d.edit(newTask("t1", title = "Hi"))
         val dump = d.engine.dump().lines()
-        assertEquals("list ${Seeds.INBOX_ID} name=\"Inbox\" color=\"sky\" icon=null sort_key=\"a0\" is_inbox=1 deleted_at=null", dump[0])
+        assertEquals("list ${Seeds.INBOX_ID} name=\"Inbox\" color=\"sky\" icon=null sort_key=\"a0\" is_inbox=1 deleted_at=null clear_completed=null", dump[0])
         // Then the seeded statuses and the Inbox's two list_status rows (D33), then tasks.
         val task = dump.indexOfFirst { it.startsWith("task ") }
         assertEquals(1 + 9 + 2, task)

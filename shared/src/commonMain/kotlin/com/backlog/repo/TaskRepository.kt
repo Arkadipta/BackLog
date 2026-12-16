@@ -6,6 +6,7 @@ import com.backlog.db.minutesToLocalTimeOrNull
 import com.backlog.db.parseLocalDateOrNull
 import com.backlog.db.toMinutes
 import com.backlog.model.Checklist
+import com.backlog.model.ClearCompleted
 import com.backlog.model.ListContents
 import com.backlog.model.Priority
 import com.backlog.model.RepeatFrom
@@ -475,6 +476,35 @@ class TaskRepository internal constructor(private val store: Store) {
         liveTask(taskId)
         val rows = listOf(taskId) + q.liveChildren(taskId).executeAsList().map { it.id }
         commit(rows.map { integer(it, "deleted_at", now) })
+    }
+
+    /**
+     * Deletes old completed tasks (D49). In every live list with a
+     * [com.backlog.model.ClearCompleted] period, tombstones each completed
+     * top-level task, with its live sub-tasks, once the period has passed
+     * since its `completed_at`. `deleted_at` is `completed_at` plus the
+     * period, not now, so two devices that sweep the same task write the same
+     * value. Completed sub-tasks of an open task stay: they're its checklist.
+     *
+     * The apps run it at launch, after each sync, at midnight and in the
+     * background sync. It has no undo. Returns how many top-level tasks it
+     * deleted.
+     */
+    @Throws(Exception::class)
+    suspend fun sweepCompleted(): Int = store.write {
+        val edits = mutableListOf<FieldEdit>()
+        var swept = 0
+        for (list in q.liveListsClearingCompleted().executeAsList()) {
+            val period = ClearCompleted.fromTokenOrNull(list.clear_completed) ?: continue
+            for (task in q.completedTopLevelBefore(list.id, now - period.periodMillis).executeAsList()) {
+                val deletedAt = requireNotNull(task.completed_at) + period.periodMillis
+                swept++
+                edits += integer(task.id, "deleted_at", deletedAt)
+                for (child in q.liveChildren(task.id).executeAsList()) edits += integer(child.id, "deleted_at", deletedAt)
+            }
+        }
+        commit(edits)
+        swept
     }
 
     /**

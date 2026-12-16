@@ -1,6 +1,7 @@
 package com.backlog.repo
 
 import com.backlog.db.Seeds
+import com.backlog.model.ClearCompleted
 import com.backlog.model.ListColor
 import com.backlog.model.ListSummary
 import com.backlog.model.TaskList
@@ -25,6 +26,7 @@ class ListRepository internal constructor(private val store: Store) {
                     icon = it.icon,
                     sortKey = it.sort_key,
                     isInbox = it.is_inbox != 0L,
+                    clearCompleted = ClearCompleted.fromTokenOrNull(it.clear_completed),
                 ),
                 it.open_count.toInt(),
             )
@@ -65,6 +67,28 @@ class ListRepository internal constructor(private val store: Store) {
     suspend fun setIcon(listId: String, icon: String?): UndoSet = store.write {
         liveList(listId)
         commit(listOf(text(listId, "icon", icon?.takeIf { it.isNotBlank() })))
+    }
+
+    /**
+     * Sets when the list deletes its completed tasks (D49); null means never.
+     * The tasks go at the next [TaskRepository.sweepCompleted], not here. Ask
+     * [completedToClear] first, for the confirmation.
+     */
+    @Throws(Exception::class)
+    suspend fun setClearCompleted(listId: String, period: ClearCompleted?): UndoSet = store.write {
+        liveList(listId)
+        commit(listOf(text(listId, "clear_completed", period?.token)))
+    }
+
+    /**
+     * How many of [listId]'s completed tasks a sweep would delete now under
+     * [period], for the confirmation (D49). Counts top-level tasks: their
+     * sub-tasks go with them.
+     */
+    @Throws(Exception::class)
+    suspend fun completedToClear(listId: String, period: ClearCompleted): Int = store.transact {
+        val cutoff = store.clock.nowMillis() - period.periodMillis
+        store.queries.completedTopLevelBefore(listId, cutoff).executeAsList().size
     }
 
     /** Moves the list to just after [afterListId], or to the top when it's null. */

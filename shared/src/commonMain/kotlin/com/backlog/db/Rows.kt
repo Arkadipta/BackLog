@@ -1,5 +1,6 @@
 package com.backlog.db
 
+import com.backlog.model.ClearCompleted
 import com.backlog.model.ListColor
 import com.backlog.model.Priority
 import com.backlog.model.Reminder
@@ -26,6 +27,7 @@ internal fun ListRow.toModel(): TaskList = TaskList(
     icon = icon,
     sortKey = sort_key,
     isInbox = is_inbox != 0L,
+    clearCompleted = ClearCompleted.fromTokenOrNull(clear_completed),
 )
 
 internal fun TaskRow.toModel(): TaskItem = TaskItem(

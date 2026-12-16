@@ -13,7 +13,7 @@ struct FieldFragmentTests {
         listNames: ["Inbox", "Work", "Home admin", "Home"], contextNames: [], literalRanges: []
     )
     let lists: [TaskList] = ["Inbox", "Work", "Home admin", "Home"].enumerated().map { index, name in
-        TaskList(id: "list-\(index)", name: name, color: .sky, icon: nil, sortKey: "a\(index)", isInbox: index == 0)
+        TaskList(id: "list-\(index)", name: name, color: .sky, icon: nil, sortKey: "a\(index)", isInbox: index == 0, clearCompleted: nil)
     }
     let dueDate = Kotlinx_datetimeLocalDate(year: 2027, month: 3, day: 10)
 
@@ -170,7 +170,7 @@ struct PaletteTests {
     }
 
     @Test func itemsRankCommandsListsAndTasks() {
-        let lists = (0..<8).map { TaskList(id: "l\($0)", name: "List \($0)", color: .sky, icon: nil, sortKey: "a\($0)", isInbox: $0 == 0) }
+        let lists = (0..<8).map { TaskList(id: "l\($0)", name: "List \($0)", color: .sky, icon: nil, sortKey: "a\($0)", isInbox: $0 == 0, clearCompleted: nil) }
         let commands: [(Command, String)] = [(.complete, "Complete"), (.delete, "Delete")]
         let tasks = [task("1", "Compile report", done: true), task("2", "Compile notes"), task("3", "Walk dog")]
 

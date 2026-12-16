@@ -10,7 +10,7 @@ class DatabaseSchemaTest {
     @Test
     fun driverCreatesTheCurrentVersion() {
         // Derived from the migrations: version = highest N.sqm + 1.
-        assertEquals(5, schema.version)
+        assertEquals(6, schema.version)
         assertEquals(schema.version, testDriver().userVersion())
     }
 
@@ -76,6 +76,22 @@ class DatabaseSchemaTest {
     }
 
     @Test
+    fun version5MigratesWithItsData() {
+        val driver = emptyTestDriver()
+        schema.migrate(driver, 1, 5)
+        driver.exec("INSERT INTO list(id, name, icon) VALUES ('l1', 'Work', 'briefcase')")
+        driver.exec("INSERT INTO task(id, list_id, title, completed_at) VALUES ('t1', 'l1', 'Call bank', 1763700000000)")
+        driver.exec("INSERT INTO sync_state(transport, pushed_seq, pull_cursor) VALUES ('cloudflare', 7, '42')")
+        schema.migrate(driver, 5, 6)
+        // Every existing list never deletes its completed tasks (D49) until someone sets it.
+        assertEquals(listOf(listOf("Work", "briefcase", null)), driver.rows("SELECT name, icon, clear_completed FROM list", 3))
+        assertEquals(listOf(listOf("Call bank", "1763700000000")), driver.rows("SELECT title, completed_at FROM task", 2))
+        // A new synced field: pull everything again, but push from where it was.
+        assertEquals(listOf(listOf("7", null)), driver.rows("SELECT pushed_seq, pull_cursor FROM sync_state", 2))
+        driver.exec("INSERT INTO task_fts(task_fts) VALUES ('integrity-check')")
+    }
+
+    @Test
     fun aNewDatabaseNeedsNoBackfill() {
         assertEquals(emptyList(), testDriver().column("SELECT value FROM local_meta WHERE key = 'status_backfill'"))
     }
@@ -112,6 +128,7 @@ class DatabaseSchemaTest {
             "context_tombstones", "task_context_tombstones", "task_field_tombstones",
             // 4.sqm (1.12):
             "status", "list_status", "list_status_by_list", "task_by_status", "status_tombstones", "list_status_tombstones",
+            // 5.sqm (1.14) adds a column only.
         )
         assertEquals(expected, names)
         assertTrue("spike_note" !in names)
@@ -142,6 +159,6 @@ class DatabaseSchemaTest {
         assertEquals(listOf(listOf("", "open", "", "", "")), driver.rows("SELECT s.name, s.category, s.sort_key, ls.list_id, ls.status_id FROM status s, list_status ls WHERE s.id = 's1'", 5))
         assertEquals(listOf(listOf("", "", "", "")), driver.rows("SELECT name, tc.task_id, tc.context_id, f.value FROM context, task_context tc, task_field f", 4))
         assertEquals(listOf(listOf("", "", "0", "due", "")), driver.rows("SELECT list_id, title, priority, repeat_from, sort_key FROM task", 5))
-        assertEquals(listOf(listOf("", "sky", "0")), driver.rows("SELECT name, color, is_inbox FROM list", 3))
+        assertEquals(listOf(listOf("", "sky", "0", null)), driver.rows("SELECT name, color, is_inbox, clear_completed FROM list", 4))
     }
 }

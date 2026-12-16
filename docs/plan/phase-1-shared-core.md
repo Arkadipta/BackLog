@@ -941,4 +941,38 @@ Swift sees every public type in this module. Follow 0.2's notes on how Kotlin ty
 - the setting syncing, and an export round trip.
 
 **Notes:**
+- **Where things are.**
 
+  | Item | Visibility | File |
+  | --- | --- | --- |
+  | `ClearCompleted` (`DAY`, `WEEK`, `MONTH`, `YEAR`; `token`, `periodMillis`, `fromTokenOrNull`) | public | `model/Values.kt` |
+  | `TaskList.clearCompleted` (null = never) | public | `model/Entities.kt` |
+  | `ListRepository.setClearCompleted(listId, period)`: `UndoSet`; `completedToClear(listId, period)`: `Int` | public | `repo/ListRepository.kt` |
+  | `TaskRepository.sweepCompleted()`: `Int` | public | `repo/TaskRepository.kt` |
+  | `liveListsClearingCompleted`, `completedTopLevelBefore` | generated `RepoQueries` | `db/sql/Repo.sq` |
+  | `list.clear_completed` | migration | `db/sql/5.sqm` |
+
+- **Schema version 6.** `5.sqm` adds `list.clear_completed` (TEXT, NULL) and resets every `pull_cursor`, as a new synced field does. No index: the sweep reads the few lists with a setting, then each one's top-level tasks through `task_by_list`. The next schema change is `6.sqm`.
+- **Rules as built.** decisions.md has them under D49's 1.14 refinement. In short: a task goes at `completed_at` + period ≤ now, with `deleted_at` = `completed_at` + period; its live sub-tasks go with it, open ones too; completed sub-tasks of an open task stay; unknown tokens read as never; no repair for a task reopened on one device while another sweeps it.
+- **Export and import** needed no code: `BackupFormat` walks `FieldRegistry`, so the field travels with the rest of `list` (D34).
+- **Swift.** `TaskList` gained a parameter, and SKIE doesn't give Swift Kotlin's default arguments, so `PreviewData` and `FieldFragmentTests` pass `clearCompleted: nil`. Kotlin callers (Android's previews and tests) compile through the default.
+- **Older tests that changed.** `LocalDatabaseTest` counts one more seeded `field_clock` row (the Inbox's new field), `ChangeEngineTest`'s dump line has `clear_completed=null`, and `theMigrationWritesEachListsTwoStatusesAsLoggedChangesOnce` now migrates its version 4 database to the current version, as the driver does, rather than to 5.
+- **For 5.22.**
+  - The menu's checkmark is `TaskList.clearCompleted` (from `lists()` or `ListContents.list`). Picking one is `setClearCompleted`, which returns an `UndoSet` like any list write.
+  - Before turning it on or shortening it, ask `completedToClear(listId, newPeriod)`; confirm only when it's above 0. It counts top-level tasks, the way the Completed group does.
+  - Call `sweepCompleted()` at launch, after each sync, at midnight (the date ticker) and in `AppContainer.syncInBackground()`, then re-plan reminders and refresh widgets there. It's cheap when no list has a setting: one query over `list`.
+  - Swift reads `ClearCompleted` as an enum and `clearCompleted` as an optional; `sweepCompleted` returns `Int32`.
+- **Evidence, 16 Dec 2026.**
+  - `./gradlew :shared:allTests :shared:testAndroidHostTest :shared:verifySqlDelightMigration :androidApp:assembleDebug`: BUILD SUCCESSFUL. 493 tests on jvm and the Android host and 495 on macosArm64, 0 failures. The new ones are `ClearCompletedTest` 10, `ClearCompletedSyncTest` 3 and `DatabaseSchemaTest` +1 (`version5MigratesWithItsData`); `BackupTest`'s `fill()` now sets the field on one list and sets and clears it on another, so every round-trip test covers it.
+  - The Done-when items map to these tests:
+    - each period's boundary: `eachPeriodSweepsJustAfterItsTimeAndNotJustBefore` (each of the four, 1 ms before and at the period, the count with it), and `deletedAtIsTheCompletionPlusThePeriodHoweverLateTheSweepRuns`;
+    - closed statuses: `closedStatusesCountAndOpenOnesDont` (CANCELLED goes, ONGOING stays);
+    - completed sub-tasks of an open task: `completedSubtasksOfAnOpenTaskStay`; a swept task's sub-tasks: `aSweptTaskTakesAllItsSubtasksWithItAndRestoreBringsThemBack`;
+    - a recurring task's next instance: `aRecurringTasksNextInstanceStays`;
+    - two devices sweeping the same task: `twoDevicesThatBothSweepTheSameTaskWriteTheSameDeletedAt` (B's clock 20 s fast, sweeping a day after A; both end with `completed_at` + a day on the task and its sub-task, and equal dumps);
+    - the setting syncing: `theSettingSyncsAndTurnsOffAgain` (paired with a secret, so sealed); an export round trip: `BackupTest` (`exportWipeImportGivesTheSameDump` also checks the field in the file and the copy);
+    - also `theSettingIsReadWrittenAndUndone`, `onlyLiveListsWithASettingAreSwept`, `aSecondSweepChangesNothingAndLogsNothing`, `aSettingThisVersionDoesntKnowReadsAsNever`, and the repair decision, `aTaskReopenedOnOneDeviceWhileTheOtherSweepsItStaysDeleted`.
+  - Mutation check: writing `deleted_at = now`, a strict `<` at the boundary, sweeping sub-tasks on their own, leaving a swept task's sub-tasks behind and dropping the `FieldRegistry` entry each failed at least one test.
+  - Migration on a copy of the Mac app's database (version 5, 8 lists, 107 tasks, taken with `.backup`), opened through `synctest device --db COPY dump`, the real open path: afterwards it was at version 6, with `integrity_check` ok and the FTS check passing. Every list read NULL, `pushed_seq` stayed 621, `pull_cursor` was reset, and nothing was logged. `5.sqm` is one `ALTER TABLE … ADD COLUMN` and the new queries use nothing version-sensitive, so it wasn't run on API 31. The copy was deleted afterwards.
+  - `xcodegen generate && xcodebuild -scheme BackLog -destination 'platform=macOS,arch=arm64' test`: 254 tests passed.
+  - `synctest/run.sh`: all 9 scenarios converged against a local `wrangler dev`.

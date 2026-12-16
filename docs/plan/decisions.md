@@ -550,6 +550,14 @@ The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are i
 - No Undo snackbar, since the sweep runs on its own. Turning the setting on asks first, with the number of completed tasks it would delete now.
 - The setting is in each app's list menu (the Mac's sidebar context menu for a list, Android's More menu in a list's top bar), as "Delete completed tasks: Never, After a day, After a week, After a month, After a year".
 
+*Refined in 1.14:*
+- **Schema.** `5.sqm` adds `list.clear_completed`, a text token (`day`, `week`, `month`, `year`) or NULL. A token this version doesn't know reads as never, so a newer device's setting can't make an older one delete. The Inbox can have it too. Its seed stamps the field at HLC zero, like its other fields. The next schema change is `6.sqm`.
+- **When a task goes.** A task goes once `completed_at` + the period ≤ now, so at exactly the period it goes, and 1 ms before it stays. `deleted_at` is `completed_at` + the period whenever the sweep runs, so it's never in the future, and a sweep that runs weeks late writes the same value as a punctual one.
+- **What goes.** Every live sub-task of a swept task goes with it, open ones too, with the parent's `deleted_at`, so `restore` brings them back together. Completed sub-tasks of an open task stay. Only live lists are swept: a deleted list's tasks already carry the list's deletion.
+- **The sweep** is `TaskRepository.sweepCompleted()`, with no argument: it reads the data's clock, as every write does, so tests that move the clock move it. It's one write, returns the number of top-level tasks it deleted, and has no undo. A second sweep finds nothing and logs nothing. The confirmation's count, `ListRepository.completedToClear(listId, period)`, counts the same top-level tasks under a period not yet saved.
+- **Who runs it.** Shared code doesn't run it by itself, on open or after a sync: the apps do, at the times above (5.22), because Android must re-plan reminders and refresh widgets afterwards.
+- **No repair for a reopened-and-swept task.** A task reopened on one device while another sweeps it stays deleted and open after the merge, on both devices. A repair can't tell it from an open task the user deleted, because its `completed_at` is now NULL, and bringing back deleted open tasks would undo real deletions. Nothing else breaks: no D14 rule looks at a tombstone's completion, it's never swept again, and a sub-task added to it meanwhile is deleted with it by D14's rule. `aTaskReopenedOnOneDeviceWhileTheOtherSweepsItStaysDeleted` pins this.
+
 ## Later phases
 
 **D27. Purging tombstones (task 6.1).** The data model says a tombstone is purged once it's more than 90 days old and every device has synced past it, but the roadmap never schedules this. Task 6.1 owns it:

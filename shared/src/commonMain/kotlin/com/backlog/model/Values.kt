@@ -61,6 +61,27 @@ enum class ListColor(val token: String) {
 }
 
 /**
+ * How long after its completion a list's completed task is deleted (D49),
+ * stored in `list.clear_completed`; a list that never deletes them stores
+ * NULL, which is the default. Periods are fixed lengths counted from
+ * `completedAt`: a month is 30 days and a year 365, whatever the calendar.
+ */
+enum class ClearCompleted(val token: String, val periodMillis: Long) {
+    DAY("day", DAY_MILLIS),
+    WEEK("week", 7 * DAY_MILLIS),
+    MONTH("month", 30 * DAY_MILLIS),
+    YEAR("year", 365 * DAY_MILLIS),
+    ;
+
+    companion object {
+        /** Unknown tokens read as null, never: a setting from a newer version never deletes anything here. */
+        fun fromTokenOrNull(token: String?): ClearCompleted? = entries.firstOrNull { it.token == token }
+    }
+}
+
+private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
+
+/**
  * A status's category (D33), stored in `status.category`. Fixed in code: logic
  * checks the category, never a status's name. A status's category is chosen
  * when it's made and never changes.

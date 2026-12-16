@@ -1,6 +1,8 @@
 package com.backlog.backup
 
 import com.backlog.db.Seeds
+import com.backlog.db.column
+import com.backlog.model.ClearCompleted
 import com.backlog.model.ListColor
 import com.backlog.model.Priority
 import com.backlog.model.RepeatFrom
@@ -77,6 +79,10 @@ class BackupTest {
         tasks.setStatus(tasks.create(work, TaskDraft("in review")).id, review)
         tasks.setStatus(absolute, StatusSeeds.ONGOING_ID)
         tasks.setStatus(tasks.create(inbox, TaskDraft("cancelled")).id, StatusSeeds.CANCELLED_ID)
+        // Deleting completed tasks after a while (D49): one list set, one set and turned off again.
+        lists.setClearCompleted(work, ClearCompleted.WEEK)
+        lists.setClearCompleted(inbox, ClearCompleted.DAY)
+        lists.setClearCompleted(inbox, null)
         return full
     }
 
@@ -99,6 +105,9 @@ class BackupTest {
         for (table in listOf("context", "task_context", "task_field")) {
             assertTrue(fresh.dump().lines().count { it.startsWith("$table ") } >= 2, "$table rows")
         }
+        // D49's list setting travels with the rest of list, its turned-off value included.
+        assertEquals(2, Regex("\"clear_completed\"").findAll(file).count(), file)
+        assertEquals(listOf(null, "week", null), fresh.db.driver.column("SELECT clear_completed FROM list ORDER BY sort_key, id"))
         // And the copy exports the same file, apart from when.
         fresh.clock.set(f.clock.nowMillis())
         assertEquals(file, fresh.backups.exportJson())
