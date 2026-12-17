@@ -613,6 +613,50 @@ The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are i
   - **Narrower than a phone's 4×1** (under 330 dp, such as 3×1) it leaves the icons out, so the counts and names keep their room. It resizes across only.
   - **The 1×1** fills its cell's shorter side with the cookie; the handoff's 88 dp is about a phone's cell.
 
+## Device calendar events (17 Dec 2026)
+
+**D51. Read-only device calendar events (spec delta).** Each app shows the events in its own OS calendars beside the tasks. Tasks 5.25–5.27 build it.
+- **Spec delta.** The spec's calendar view is "tasks only" (Overview's table, and the Features heading). It now shows events too, read-only. Today gets a Schedule strip, Settings gets a calendar picker on each device, the Mac gets the Calendars entitlement and Android the `READ_CALENDAR` permission. Nothing else in the spec changes.
+- **Source.** Each app reads its own OS's calendars live, with no OAuth and no login:
+  - Android: `CalendarContract.Instances`, after asking for `READ_CALENDAR` at runtime.
+  - Mac: EventKit (`EKEventStore.requestFullAccessToEvents`), with the sandbox entitlement `com.apple.security.personal-information.calendars` and an `NSCalendarsFullAccessUsageDescription`.
+  - Accounts the user adds to the OS (iCloud, Google, Exchange, a CalDAV server) come along with no work in BackLog.
+- **Never stored, never synced.** Events don't enter the database, the change log, the export (D20), the Worker or encryption (D18). There's no schema change and no `.sqm`. The phone and the Mac can show different events on the same day, and that's fine. `synctest` doesn't change.
+- **No recurrence.** Both OS APIs return each occurrence of a repeating event. The recurrence engine (1.6) isn't involved, and events never have ghosts (D26).
+- **Time.** A timed event is a fixed instant, unlike a task's floating time (D6). It's shown in the device's current zone, and laid out again when the zone changes (the same signals that call `timeChanged()`, D10). An all-day event is a run of dates, as the OS gives it. It never moves between days when the zone changes.
+  - A multi-day event shows on each day it covers. A timed event that ends exactly at midnight doesn't cover the next day. One with no length covers the day it starts.
+- **Read-only, like ghosts (D26).** An event can't be dragged, completed, rescheduled, edited or given a reminder. It has no checkbox and is never selected:
+  - in the Mac calendar, J and K step over events, and the keys that act on the selected task (Space, D, R, E, P, M, C, S, ⌘⌫, Option+Left/Right) never reach one;
+  - a drag can't start on one;
+  - a drop on a day that has events reschedules onto that day as before.
+- **Looks.** An event is drawn in its calendar's colour, with a coloured bar and no checkbox, so it never looks like a task or a ghost. The colour comes from the OS at run time. That's the one exception to D43's "no hex", and it's never a constant in code.
+- **Where events show:**
+  - **Calendar view, both apps:** every event from the chosen calendars.
+    - In a day's list (the Mac's all-day band, Android's agenda), events come before the tasks, as Today's strip sits above its tasks.
+    - In the Mac's month cells, tasks come first: a cell shows only what fits, and "n more" should hide events before tasks.
+    - In the Mac's week, timed events sit on the timeline at their real length, beside timed tasks' 30-minute blocks.
+  - **Today, both apps:** a compact Schedule strip above Overdue and Today, with today's all-day events, then the timed ones that haven't ended yet, by start time. It's hidden when there are none. It isn't in Planned, context views, lists, search or the filter.
+  - **Nowhere else.** Events never count anywhere: not Today's badge or tile, `todayCount()`, the menu bar's count, the widgets, the D42 all clear, or a list's counts. Today with events and no tasks shows the all clear or the empty state, under the strip.
+- **Settings, per device (not synced):**
+  - A "Show calendar events" switch, off by default. Turning it on asks for the OS permission.
+  - Under it, every calendar the OS has, grouped by account, with its colour and a checkbox, so Birthdays or Holidays can be turned off.
+  - The setting stores the hidden calendars' ids, so a calendar added later shows until it's turned off.
+  - If access is refused or later revoked, events disappear quietly. Settings says access is off and links to the OS's settings screen. Nothing asks again on its own.
+- **Left out (my call, 17 Dec 2026; reopen any time):**
+  - *The Mac menu bar* (`upcoming()` and its Today view) shows no events. Its window is for capture and ticking, and its height logic is fragile (5.17). It can come later as its own task, using 5.26's event source.
+  - *The Android list widget and smart-lists widget* show no events. Widgets redraw when the database changes (`ListWidgets`), and events change outside it. Showing them would need a calendar observer in the background, and a Today widget whose events don't match its own count.
+- **Shared rules, platform reads.** `shared` owns the event model and the layout onto days and the strip (5.25), with tests, so both apps put the same event on the same days in the same order. Each app owns its OS reader, the permission flow and the picker (5.26, 5.27). `calendarRange`, `today()`, `todayCount()` and `CalendarLayout` don't change: events are a separate input to the screens, never a `CalendarEntry`. So code that walks a day's entries (keys, drops, `visibleRows`) can't reach an event.
+- **CalDAV (phase 7) is unaffected, both ways.** Neither uses the other's code, and the OS already parses events, so 7.1's iCalendar reader isn't needed here. A BackLog task synced through CalDAV never shows twice:
+  - on the Mac, the OS gives it to Reminders as an `EKReminder`, and events access returns only `EKEvent`s;
+  - on Android, DAVx⁵ puts VTODOs in a tasks provider (OpenTasks, jtx Board), not in `CalendarContract`.
+- **Open (answer before 5.26 and 5.27).** The tasks build the proposal unless you say otherwise:
+  1. *Today's strip after an event ends.* Proposed: drop timed events once they've ended (above). The alternative keeps the whole day, with ended events faded.
+  2. *Clicking an event.* Proposed: on the Mac, a read-only popover with the title, time, calendar and location, because Calendar.app has no public link to one event. On Android, a tap opens the event in the phone's calendar app.
+  3. *Android's month grid.* 5.2 gives a day up to three task dots. Proposed: a day with events also gets a thin bar under the dots, in its first event's colour, which isn't counted as a dot.
+  4. *Declined invitations.* Proposed: hide events you've declined (Android's `SELF_ATTENDEE_STATUS`, EventKit's participant status for the current user). Tentative and unanswered ones show.
+  5. *New calendars.* Proposed: every calendar shows until it's turned off (above). The alternative starts Birthdays and subscribed holiday calendars hidden.
+  6. *The menu bar and the widgets* are left out (above). Say if you want either in this round.
+
 ## Later phases
 
 **D27. Purging tombstones (task 6.1).** The data model says a tombstone is purged once it's more than 90 days old and every device has synced past it, but the roadmap never schedules this. Task 6.1 owns it:
