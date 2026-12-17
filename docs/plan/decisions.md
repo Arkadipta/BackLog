@@ -732,6 +732,10 @@ Items 27–28 in [dogfood.md](dogfood.md).
   - The line's date is the locale's `EEEdMMM` ("Thu 17 Dec", or "Thu, Dec 17" in US English). Its events part goes when the Schedule is gone, not when it's collapsed.
   - Planned's group names stay without counts; the label rows' "N open" is Today's.
   - Hide and Show is a 32 dp text button whose touch area is 48 dp.
+- *Refined in 5.31 (the calendar):*
+  - The agenda's label rows are Today's: "Schedule" then "N events" in `onSurfaceVariant`, with no Hide or Show, and "Tasks" with no count (the day's tasks include ghosts and completed ones, so "N open" wouldn't say what's shown).
+  - A day with events and no tasks shows the "Tasks" label row above the empty text, which is about tasks. A day without events has neither label row, as before.
+  - The Mac keeps its own `ScheduleStrip` (5.26): only Android's is removed.
 
 ## Later phases
 
