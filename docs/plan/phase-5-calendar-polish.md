@@ -1590,6 +1590,55 @@ The Android event restyle tasks (5.29–5.31) share these rules:
 - **You check, on your phone:** Today with your real calendars, expanded and collapsed, with collapsed kept after the app is closed and reopened. Each calendar's tag is readable. Tapping an event opens it in the calendar app.
 
 **Notes:**
+- Built 17 Dec 2026 on `task/5.30-today-event-rows`, in the handoff's three commits (header and label rows, event rows, Hide and Show) plus a fix the previews found. Every Done when item is met except your check on the phone, which is still to do; the status stays `doing` until then.
+- **Where things are:**
+
+  | Item | File |
+  | --- | --- |
+  | `DateScreen` (state) and `DatePage` (drawn, for previews); `ScheduleToggle`; the Today previews | `ui/lists/DateScreen.kt` |
+  | `GroupHeader`'s new `count`, `trailing` and `bottom`; `counted`, `todayLine` | `ui/lists/TaskScreen.kt` |
+  | `EventRow`, `EventText.tag`/`reply`/`spoken`, `ENDED_TAG_ALPHA`, `EventColorsPreview` | `events/EventViews.kt` |
+  | `EventColors`, `EventPair`, `eventColors(argb)` | `ui/theme/EventColors.kt` |
+  | `MetaChip`'s `container`/`content` overrides and `leading` slot | `ui/tasks/MetaChip.kt` |
+  | `DateFormats.timeSpan` | `ui/tasks/Dates.kt` |
+  | `AppSettings.scheduleCollapsed` (key `scheduleCollapsed`) | `data/AppSettings.kt` |
+  | `PreviewEvents.sixEvents()`, `handoffSchedule()`, `handoffCalendar`, `lightYellow`, `darkBlue`, `allById` | `events/PreviewEvents.kt` |
+  | `ic_calendar_today` (Material Symbols Rounded, as 4.1's Notes say) | `res/drawable/` |
+
+- **Header.** "Thu 17 Dec · 5 tasks · 2 events" is `todayLine(formats.weekdayAndDay(today), …)`, so the date is the locale's (`Thu, Dec 17` on the US-English emulator). "N tasks" is the open rows shown, as "N open" was; the events part is the Schedule's count and goes when the Schedule is gone, not when it's collapsed (the handoff's collapsed screenshot keeps it). The badge is `BackLogShapes.iconContainer(52.dp)`, 18.2 dp corners, the same shape as Planned's. Planned's header and its group names don't change.
+- **Label rows** are `GroupHeader` with a `count` (rolling, `onSurfaceVariant`, regular weight), read with the name as one heading. Today's sit 22 dp below the group before and 10 dp above their rows, as `today.html`; the first, under the title block's 16 dp, 6 dp. With a trailing button the name and count take all the room it leaves: the first version split it with a spacer, and the 1.3× preview cut "6 events" to "6 eve".
+- **Event rows** are laid out as `TaskRow` is (the 48 dp leading slot at 4 dp, title at 17 sp from 21 dp, chips 6 dp apart), so the two groups line up. Tags: the time tag is a `MetaChip` with the event's pair and `ChipEmphasis.TODAY`'s semibold weight; the calendar tag is a plain `MetaChip` with the dot in `leading`; the reply tag is a plain `MetaChip`. An event whose calendar isn't known has no calendar tag. Ended: title `onSurfaceVariant`, badge and tags at 60 %. `EventRow(live = false)` is for 5.31's agenda: nothing faded, no "Now", no state in TalkBack's words. The tap, long-press and swipe handling and `clearAndSetSemantics` are 5.27's, unchanged.
+- **The time tag** says a shared am or pm once, as the handoff does: `DateFormats.timeSpan` formats both ends and drops the marker from the first when both end with it ("5:30 – 6:00 PM"), or from the second when the locale puts it first ("오후 5:30 – 6:00"). 24-hour locales get "17:30 – 18:00". An overnight event reads "10:30 PM – 6:15 AM".
+- **Colours (`EventColors`).** Container: the event's colour at 22 % over the scheme's `surfaceContainer`, so the black theme's lower container is used. Content: the colour moved toward white (dark container) or black (light one) in 1 % steps of an sRGB mix until it reaches **6.5:1** on the container, and is lighter (or darker) than it. Pairs are cached by colour and `surfaceContainer`.
+  - *Why 6.5 and not 4.5:* at 4.5:1 the handoff's green hardly moves (content `#1CBB62` against the handoff's `#6FDDA8`), because the bright green already has about 4.5:1 on its dark container. The handoff's own example has 6.8:1. At 6.5:1 the green gives container `#19412F` (the handoff's, exactly) and content `#79D7A2`. Every pair still clears WCAG's 4.5:1, which the tests check. D53 is refined to say so.
+  - *Why not `ColorUtils`:* it calls `android.graphics.Color`, which is a stub that throws in plain JVM unit tests, and the app has no Robolectric. Compose's `Color.luminance()` is WCAG's relative luminance in pure Kotlin, so the same maths runs in the app and in `EventColorsTest`.
+  - The pairs, on BackLog's own schemes:
+
+    | Calendar | Light | Dark | Black |
+    | --- | --- | --- | --- |
+    | light yellow `#FFF59D` | `#575335` on `#F1EFE1`, 6.75:1 | `#FFF59D` on `#4F4F3F`, 7.45:1 (kept as it is) | `#FFF59D` on `#434231`, 9.12:1 |
+    | dark blue `#1A237E` | `#1A237E` on `#BFC1DA`, 7.48:1 | `#A1A5CA` on `#1C2138`, 6.61:1 | `#9398C2` on `#11132A`, 6.53:1 |
+    | green `#0BB656` | `#055227` on `#BBE1D1`, 6.60:1 | `#79D7A2` on `#19412F`, 6.56:1 | `#4AC982` on `#0D3421`, 6.51:1 |
+
+    A light yellow's container in the light scheme is barely darker than the row; its content and dot carry the colour.
+- **Hide and Show.** `ScheduleToggle` is a 32 dp pill (text 13 sp medium, a 16 dp chevron) in the label row. Compose stretches its touch area to 48 dp without moving the row (uiautomator reports 48 dp bounds). TalkBack reads "Hide schedule" or "Show schedule". Collapsed, the event rows leave the lazy column with `animateItem()`, which is instant with "Remove animations". The setting is SharedPreferences (`AppSettings`, D53), read on start.
+- **Kept for 5.31:** `ScheduleStrip`, `AllDayChip`, `TimedLine`, `ENDED_ALPHA`, `asSchedule` and the strip's previews, which the agenda still uses. The strip's TalkBack words now include the reply too.
+- **TalkBack:** "Event, Standup, 10:00 to 10:30, Work, tentative, now on"; "…, not responded"; "…, ended". Accepted, declined and none add nothing.
+- **Previews** (in `PreviewsTest`): `TodayNoEvents`, `TodayTwoEvents` (the handoff's), `TodaySixEvents` (all-day, ended, in progress and unanswered, tentative, declined, overnight) in dark, light and 1.3× text, `TodayScheduleHidden`, and `EventColorsPreview` (light yellow, dark blue and the green, in light, dark and black).
+- **Seeding the emulator for screenshots** (a throwaway instrumented class, not committed, wrote the handoff's lists and tasks to the real database):
+  - `AppSettings` written from an instrumented process is lost: `edit {}` applies asynchronously and the process ends first. Write `shared_prefs/settings.xml` through `run-as` with the app stopped instead (`showsEvents`, `wallpaperColors`, `blackBackground`).
+  - The emulator's clock can be set without root: `settings put global auto_time 0`, then `cmd alarm set-time <ms>`. Put `auto_time` back to 1 afterwards. A jump fires reminders that fall due.
+  - `wm density 443` gives the handoff's 390 dp on the 1080-px screen; `wm density reset` afterwards.
+- **Evidence, 17 Dec 2026.**
+  - `:androidApp:testDebugUnitTest`: 99 pass. New: `EventColorsTest` (5): every calendar at least 4.5:1 and on the right side of its container in light, dark and black; the container is the colour at 22 %; the green within 3/255 of `#19412F` and 16/255 of `#6FDDA8` per channel; a colour that already reads is kept; pairs are cached. `EventRowsTest` (+3): the reply and the state in TalkBack's words, the time tag's "Now", and `timeSpan` in UK 12-hour, Korean and 24-hour. `TextsTest.todaysLine`. `lintDebug`: 0 errors, the 1 warning already there (no app icon).
+  - `ANDROID_SERIAL=emulator-5554 … connectedDebugAndroidTest` on `BackLog_API_36`: **177 pass**. `DeviceEventsTest` has 8 (3 new):
+    - `todayAndTheAgendaShowEventsAndOnlyTodaysLineCountsThem`: the Schedule label with "2 events"; the line reads "… · 1 task · 2 events" while Home's tile and `todayCount()` stay at 1; the all-day event above the timed one, both above the task, by TalkBack's words.
+    - `hideLeavesTheLabelRowAndIsKeptOnThisPhone`: no events, no section and no events part; then Hide leaves the label row and its count, and the setting is saved; a new `AppSettings` and container on the same file (the activity recreated) open Today collapsed; Show brings the rows back.
+    - `anEventReadsNowOnWhileItsOnThenEnded`: an event starting 3 s later turns "now on" on the strip's timer alone, with nothing new from the source; past its end on `clockOffset` and `timeChanged()`, "ended".
+    - `tentativeAndUnansweredInvitationsSaySo`: "tentative", "not responded", and neither for an accepted one.
+    - The existing ones, updated where text changed, still pass, and now also check the line has no events part with access off, the setting off and every event ended under "Hide events that have ended". `PreviewsTest` checks the six new previews.
+  - On `BackLog_API_31` (Android 12): **176 of 177 pass**. The failure is still the known `PreviewsTest` list-light check (5.27's Notes; line 227 now). It stops `everyPreviewDraws` before the new previews, so they were also run there with the list checks skipped in a local edit, not committed: every Today and event-colour preview passes. That run then fails at the `calendar-events-*` check ("Water the plants" not found, though the PNG draws it), which `main` does too on API 31 (checked in a worktree): another existing API 31 issue the list-light failure had been hiding. Neither is this task's.
+  - Screenshots on `BackLog_API_36` at 390 dp, reading the emulator's own provider (a local green calendar "Test" with two "Tentative" events, 5:30–6:00 pm and 9:00–10:00 pm), BackLog's own colours, the clock set to 16:00: Today expanded and collapsed in dark next to `today.png` and `today-schedule-hidden.png`, plus light, black and 1.3× text. They match the handoff's layout, sizes and colours: the 52 dp badge, the line, the label rows and their spacing (58 dp between the two collapsed label rows, as in the handoff), Hide ⌃ and Show ⌄, the 30 dp badges, the green time tags and the "Test" tags. What differs is D53's: no Filter button, and "Today" where the mockup says "Tasks". At 1.3× nothing clips. At 21:15 (clock moved) the first event is faded and the second reads "Now – 10:00 PM". The calendar, the tasks and the app's data were deleted afterwards and the emulator's clock, density and night mode put back.
 
 ---
 

@@ -727,6 +727,11 @@ Items 27–28 in [dogfood.md](dogfood.md).
 - **Removed:** the strip's outlined card, its coloured side bars and its all-day chips (`ScheduleStrip` and its previews). The handoff's "calendar-name tag at the top" was one of those all-day chips.
 - **Unchanged:** where events show and where they don't (D51), the settings, access, the reader, the order, and Planned.
 - *Refined in 5.29:* any reply the OS has that isn't one of the four (EventKit's delegated, completed, in process or unknown; an unknown provider value) reads as none. An event with no length is never in progress, since it has ended at its start.
+- *Refined in 5.30 (Today):*
+  - The content colour moves until it has **6.5:1** on its container, not 4.5:1, which every pair still clears. At 4.5:1 a bright green barely changed; the handoff's own example (`#6FDDA8` on `#19412F`) has 6.8:1, and 6.5:1 comes within a few steps of it. The contrast maths is Compose's (WCAG luminance), not `ColorUtils`, so it runs in plain unit tests.
+  - The line's date is the locale's `EEEdMMM` ("Thu 17 Dec", or "Thu, Dec 17" in US English). Its events part goes when the Schedule is gone, not when it's collapsed.
+  - Planned's group names stay without counts; the label rows' "N open" is Today's.
+  - Hide and Show is a 32 dp text button whose touch area is 48 dp.
 
 ## Later phases
 
