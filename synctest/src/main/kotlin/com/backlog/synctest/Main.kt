@@ -35,15 +35,21 @@ Usage:
       DEV_MODE Worker with PURGE_AFTER_MS=3000, as run.sh starts it.
   synctest list
       Names the scenarios.
-  synctest device --db FILE [--url URL] [--secret SECRET] [--name NAME] COMMAND
+  synctest device --db FILE [--url URL] [--secret SECRET] [--name NAME]
+                  [--clock-offset-days N] COMMAND
       One device, kept in FILE between runs, for checking another client
-      (3.5). COMMAND is one of:
+      (3.5). --clock-offset-days moves the device's clock N days (negative
+      for the past); the offset learned from the Worker is kept in FILE,
+      so pass the same N on every run with FILE. A new FILE with N = -91
+      stamps what it does before its first sync 91 days back, which makes
+      a tombstone old enough to purge (6.1b). COMMAND is one of:
         sync          one sync cycle; prints the report
         purge         puts this device's tombstones older than 90 days
                       forward and drops those the Worker purged (6.1);
                       prints the rows dropped
         devices       prints the devices the Worker waits for (D27)
         add TITLE     adds a task to the Inbox
+        delete ID     deletes a task
         tasks         prints the live tasks
         dump          prints every row with values and stamps
         calendar FROM TO
@@ -157,7 +163,13 @@ private suspend fun runDevice(options: Options): Int {
     val db = options.flags["--db"] ?: throw UsageError("device needs --db FILE")
     val action = options.positional.firstOrNull() ?: throw UsageError("device needs a command")
     File(db).absoluteFile.parentFile.mkdirs()
-    val device = SimDevice.open(options.flags["--name"] ?: "synctest", File(db), options.url, options.secret)
+    val offsetDays = options.flags["--clock-offset-days"]?.let {
+        it.toLongOrNull() ?: throw UsageError("--clock-offset-days needs a whole number")
+    } ?: 0
+    val device = SimDevice.open(
+        options.flags["--name"] ?: "synctest", File(db), options.url, options.secret,
+        clockOffsetMillis = offsetDays * 24 * 60 * 60 * 1000,
+    )
     try {
         when (action) {
             "sync" -> {
@@ -174,6 +186,10 @@ private suspend fun runDevice(options: Options): Int {
                 val title = options.positional.drop(1).joinToString(" ").ifBlank { throw UsageError("add needs a title") }
                 val inbox = device.lists.lists().first().first { it.list.isInbox }.list.id
                 println(device.tasks.create(inbox, TaskDraft(title)).id)
+            }
+            "delete" -> {
+                val id = options.positional.getOrNull(1) ?: throw UsageError("delete needs a task ID")
+                device.tasks.delete(id)
             }
             "tasks" -> for (t in device.tasks.allTasks().first()) {
                 println("${if (t.isCompleted) "[x]" else "[ ]"} ${if (t.isSubtask) "    " else ""}${t.title}  (${t.id})")

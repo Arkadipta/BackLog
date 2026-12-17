@@ -69,7 +69,24 @@ This is the spec roadmap's phase 6. Its end-to-end encryption already happened i
   - Check with `SELECT`s that only the test task's rows went, and that `purge_seq` rose.
 - Settings › Sync lists the real devices on both platforms.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Deployed, 18 Dec 2026.** `0002_purge.sql` was applied to the remote D1 (the only pending migration), then the Worker was deployed (version `b19a7d68-6bc5-4f71-a276-e4f4334e715e`), each with your go-ahead. Before that, Worker tests (96) and the type check passed. The Mac's `/Applications` copy was updated from a Release build (`codesign --verify --deep --strict` passed); you updated the phone from the debug APK.
+- **No write to remote D1 to back-date.** `synctest device` gained `--clock-offset-days N` and `delete ID`. A new database opened with `--clock-offset-days -91` adds and deletes a task before its first sync, so every stamp of it is 91 days old. A slow clock is never re-stamped (D17 re-stamps only stamps past the server's limit); the first sync learns the offset, which the database keeps, so pass the same N on every run with it. The device's own id is a UUIDv7 from the slow clock too.
+- **Rehearsed first** against a throwaway local Worker with the real 90-day age: a purge before the other device had pulled twice kept the task; after it, the purge removed exactly its 5 rows, `purge_seq` rose from 0 to 5, and the other device's own `purge` then dropped its copy.
+- **On the deployed Worker.**
+
+  | | Before | After |
+  | --- | --- | --- |
+  | Devices | your phone and Mac at 1140, `Synctest` (the 3.5 client) at 330, last seen 9 Dec | your phone and Mac at 1145 |
+  | Rows in `state` | 1086, then 1091 with the test task (`seq` 1141–1145, stamped 17 Sep 2026) | 1086, and none of the test task's |
+  | `purge_seq` / `seq` | 0 / 1145 | 1145 / 1145 |
+
+  - `Synctest` held every purge back at 330. You forgot it in the Mac's Settings, and the phone's list lacked it too.
+  - The test device (`purge-check`) synced twice and its `purge` removed one group: the task's 5 rows, and nothing else (1091 → 1086). The phone synced six seconds before the purge, so the deployed Worker was never seen keeping the task because of the horizon; the rehearsal and `test/purge.test.ts` cover that.
+  - The test device dropped its own copy and synced again unrefused. You ran Sync Now twice on both devices with no errors (each at `purge_seq`, so vouched for), then forgot `purge-check`. The secret file and the test databases were deleted.
+- **Settings › Sync** lists the real devices on both platforms: Testbook and Arkadipta's S24, where "Couldn't load the devices" showed before the deploy.
+- **Still on your devices:** the test task's tombstone, never shown. Each drops it at its next daily purge check: its stamp is 91 days old, so the device puts it forward, and the Worker reports it purged because the row is gone.
+- **A first sync pushes everything** (3.2, `SyncEngine.outbox`, `FULL_PUSH`): the test device offered all 1091 rows and only its own 5 were accepted, so nothing else changed. That's by design, not a side effect of the slow clock: a normal new device does the same.
 
 ---
 
