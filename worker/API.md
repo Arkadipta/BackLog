@@ -87,9 +87,57 @@ Returns the rows with `seq > since`, in `seq` order. Each field is stored once, 
 - `next_seq` is the last returned row's `seq`, or `since` when the page is empty. Pass it as the next `since`.
 - `more` is `true` only when there are rows after this page; the Worker reads one row past the page to know. Keep pulling while it's `true`.
 - `max_seq` is the highest `seq` handed out. It can be above the last row's `seq`, because a replaced row takes a new number and leaves a gap.
-- The Worker records `since` as the device's `last_pull_seq`: the client is saying it has applied everything up to there. **Send only a `since` you have applied.** 6.1 purges tombstones by it (D27).
+- The Worker records `since` as the device's `last_pull_seq`: the client is saying it has applied everything up to there. **Send only a `since` you have applied.** Purging goes by it (D27), so it lags one cycle: a device's last pull is recorded when it next pulls.
+- **Purged cursors (6.1).** A pull with `0 < since < purge_seq` from a device the Worker can't vouch for gets `409 resync_required` with `reason: "purged"`. Rows the device hadn't pulled may be gone. The Worker vouches for a device that's in `devices` with a `last_pull_seq` that isn't `null` and isn't above `since`: one that has been pulling steadily since before the purge, or one paging through a bootstrap. An unknown or forgotten device, one that has never pulled, and a cursor that went back are refused. The 409 sets the device's `last_pull_seq` to `null`, so it's refused until it pulls from `0`. A pull from `0` is always allowed.
 
 The query walks the `state_seq` index (`SEARCH state USING INDEX state_seq (seq>?)`); a test checks the plan.
+
+### `POST /v1/purge`
+
+Removes old tombstoned rows from `state` (6.1, D27). Needs `X-BackLog-Device`, or it's a 400; the device is recorded first, so it counts toward the horizon. Values are sealed, so the Worker can't see which rows are deleted: a device puts them forward, and the Worker checks what it can.
+
+Request, at most **100** groups and **500** rows across them, roots included:
+
+```json
+{ "groups": [
+  { "tbl": "task", "row_id": "r1", "deleted_hlc": "1788681052000-0000-devA",
+    "with": [{ "tbl": "task_context", "row_id": "r1:c1" }, { "tbl": "task_field", "row_id": "r1:due" }] }
+] }
+```
+
+- The root is the deleted row. `deleted_hlc` is its `deleted_at` stamp as the device has it, or `null` for a root the device doesn't have.
+- `with` lists the rows that go with it: a task's `task_context` and `task_field` rows, a list's and a status's `list_status` rows, a context's `task_context` rows. Each row is a (`tbl`, `row_id`) pair, and every field of it goes.
+
+A group is purged, whole and in one D1 batch, when both of these hold:
+- The root's stored `deleted_at` has exactly `deleted_hlc`, and that stamp's wall time is at least the purge age (**90 days**) old. Or the root has no rows left in `state`.
+- No row of the group has a `seq` above the **horizon**: the lowest `last_pull_seq` in `devices`, where a device that never pulled counts as 0. Every device has then pulled each row's last change. Forgetting a device (below) takes it out.
+
+Otherwise the group is kept, untouched. Purging raises `purge_seq` to the highest `seq` among the rows it removed. Response `200`, with `results` in request order:
+
+```json
+{ "results": ["purged", "kept"], "purge_seq": 41, "server_time": 1796457052431 }
+```
+
+A repeated group whose rows are already gone answers `purged`. `PURGE_AFTER_MS` replaces the 90 days only when the Worker runs with `DEV_MODE=1`, for 3.4's purge scenarios.
+
+### `GET /v1/devices`
+
+The devices the horizon waits for, most recently seen first. `X-BackLog-Device` is optional here.
+
+```json
+{
+  "devices": [{ "device_id": "devA", "name": "Mac", "last_pull_seq": 40, "last_seen_at": 1796457052000 }],
+  "horizon": 40,
+  "purge_seq": 12,
+  "server_time": 1796457052478
+}
+```
+
+`last_pull_seq` is `null` for a device that hasn't pulled since it was recorded. `last_seen_at` is accurate to an hour.
+
+### `POST /v1/devices/forget`
+
+Settings' "Forget device" (D27). Request `{ "device_id": "devB" }`. Response `200`: `{ "forgotten": true, "server_time": … }`, or `false` when there was no such device. The device stops holding the horizon back. If it syncs again it's recorded again; if a purge passed its cursor meanwhile, its next pull gets `resync_required` with `reason: "purged"`.
 
 ## Errors
 
@@ -101,7 +149,7 @@ Every error body is `{ "error": "<code>", … }`.
 | 401 | `unauthorized` | Missing or wrong bearer token. Carries `WWW-Authenticate: Bearer` | Stop syncing and show the pairing error |
 | 404 | `not_found` | Unknown path | |
 | 405 | `method_not_allowed` | Wrong method. `Allow` names the right one | |
-| 409 | `resync_required` | `since` is above `max_seq`: the Worker never handed that number out, so its database was replaced. Carries `max_seq` | Pull again from `since=0`, and push every local field again (reset the pushed cursor), so the new database gets everything. 6.1 will also send this when a cursor is older than the purge horizon |
+| 409 | `resync_required` | Carries `reason`, `max_seq` and `purge_seq`. `reason: "replaced"`: `since` is above `max_seq`, so the Worker never handed that number out, and its database was replaced. `reason: "purged"`: rows past the device's cursor were purged (6.1, under pull) | `replaced`: pull again from `since=0`, and push every local field again (reset the pushed cursor), so the new database gets everything. `purged`: pull everything from `since=0`, then drop the synced rows the Worker no longer has, with their unpushed edits, and push only what's left (D27). Pushing it all back would bring purged rows back |
 | 429 | `d1_daily_limit` | D1's free-tier daily row read or write limit is used up. Carries `limit` (`read` or `write`), `retry_at` (epoch ms of the next 00:00 UTC) and `Retry-After` as an HTTP date (`Sun, 06 Dec 2026 00:00:00 GMT`) | Pause pushes and pulls until `retry_at`; the sync dot turns amber (D17) |
 | 500 | `not_configured` | The `AUTH_TOKEN` secret isn't set | Show it as a setup error |
 | 500 | `internal` | Anything else. The message is logged, not returned | Back off and retry (D17) |
@@ -115,6 +163,7 @@ Rough D1 cost per request, against the free tier's 5,000,000 rows read and 100,0
 - **Push:** about 3 reads per change (the field's row, the counter and the top of `state_seq`). An accepted change writes 2 rows (the row and its `state_seq` entry). The counter adds 1 write per push that accepted anything.
 - **Pull:** 1 read per returned row, plus 2 (the counter and the look-ahead row).
 - **Device bookkeeping:** 1 read per request. A write only when something changed, or once an hour.
+- **Purge:** per group, a few reads per row for its checks, run three times (the check, `purge_seq` and the delete), plus the horizon. Each purged row writes 2 rows (the row and its `state_seq` entry). Clients send one purge a day at most, and only when they have tombstones past the age.
 
 ## Running it locally
 

@@ -20,7 +20,54 @@ This is the spec roadmap's phase 6. Its end-to-end encryption already happened i
 
 **Done when**
 - The new scenarios pass.
-- On the deployed Worker, a purge removes only test tombstones that are past the horizon. To check, back-date some test data, then confirm each step with you first.
+- On the deployed Worker, a purge removes only test tombstones that are past the horizon. To check, back-date some test data, then confirm each step with you first. *Moved to 6.1b.*
+
+**Notes:**
+- **Design.** D27 is refined in decisions.md. In short: there's no cron. Values are sealed, so devices put old tombstones forward in groups (`POST /v1/purge`), and the Worker checks each group's stamp, age and horizon before deleting it, whole. A device behind a purge is refused with `reason: "purged"` and rebases. worker/API.md is the contract.
+- **Where things are.**
+
+  | Item | File |
+  | --- | --- |
+  | `purge`, `listDevices`, `forgetDevice`; the checks as SQL (`CHECK`, `RAISE_PURGE_SEQ`, `DELETE_GROUP`) | `worker/src/purge.ts` |
+  | The refusal on pull (`ResyncRequired`, `UNVERIFY_DEVICE`) | `worker/src/sync.ts` |
+  | `meta.purge_seq` | `worker/migrations/0002_purge.sql` |
+  | `Purger`: candidates, local purge, rebase, rehoming; `DEPENDENTS` | `shared/…/sync/Purge.kt` |
+  | The daily check (`purgeIfDue`, `purgeTombstones`), the rebase in `pull`, `devices()`, `forgetDevice()` | `shared/…/sync/SyncEngine.kt` |
+  | `SyncedDevice`, `SyncedDevices`, `ForgetDeviceResult`, `SyncReport.purged` | `shared/…/sync/SyncStatus.kt` |
+  | Mac: the Devices section (`DevicesSection`, `DeviceRow`), `SyncModel.syncedDevices()` and `forgetDevice(id:)` | `macApp/BackLog/Sync/` |
+  | Android: `Devices` in Settings › Sync, `SyncController.devices()` and `forgetDevice()` | `androidApp/…/ui/settings/SyncSettings.kt`, `sync/SyncController.kt` |
+
+- **Local state.** `local_meta` gains `sync_rebase_pending` (a rebase under way: the pull cursor isn't saved per page, and nothing is pushed until it ends) and `sync_purge_checked_at` (the daily check). `resetCloudflareSync()` clears both. Otherwise pairing again with an empty Worker would rebase and drop every synced row.
+- **Seeds.** `Purger.candidates` skips the Inbox, the nine statuses and the Inbox's `list_status` rows, and any row whose stamp is zero. `purge` skips them as well, whatever it's given.
+- **The refusal needed a second rule.** A rebase pages from 0, so its later pages have `0 < since < purge_seq`, and the first version refused them. The Worker now refuses only a device it can't vouch for: unknown, never pulled, or a cursor below its recorded one. The refusal sets `last_pull_seq` to `null`, so the device stays refused until it pulls from 0. Worker tests cover paging a bootstrap past a purge, a cursor that went back, and a device that pushed before pulling.
+- **Horizon lag.** `last_pull_seq` is the `since` of a pull, so a change is past the horizon only after every device has pulled twice since it: once to get it, and once more to report that. The 3.4 scenarios sync each device again before they purge. A real cycle pulls before it purges, so a device that syncs daily moves the horizon each day.
+- **Tests.**
+  - Worker: 96 tests, 20 of them in `test/purge.test.ts`. They cover dependents, a young tombstone, a restored stamp, orphans, the horizon and forgetting, atomicity, request limits, the refusal rules, and EXPLAIN plans with no table scan.
+  - Shared: `PurgeSyncTest` (7 tests, on `FakeWorker`, which implements the new endpoints and both 409 reasons) and `CloudflareTransportTest`'s literal bodies for purge, devices and forget.
+  - Mac: the whole suite passes (275).
+  - Android: `SyncTest.settingsListsTheDevicesAndForgetsOne`, on the emulator, with `TestWorker` answering `/v1/devices` and `/v1/devices/forget`.
+- **3.4 scenarios.** `purge-offline-past-horizon` and `purge-forgotten-device` run before `clock-10-min-fast`. After that scenario, stamps on the Worker are up to 5 minutes ahead, so a tombstone's age would be wrong. `run.sh` starts the Worker with `PURGE_AFTER_MS=3000` (dev only, with `DEV_MODE=1`), and `SCENARIO_PURGE_AFTER_MS` in `Main.kt` must match it. Each scenario waits on the deletion's own stamp (`waitToPurge`). `synctest/run.sh` converged on all 11 scenarios. In the offline scenario the tablet rebased: it pulled 177 changes, dropped 9 purged rows and pushed 9 of its own.
+- **`synctest device`** gains `purge` (puts this device's tombstones older than 90 days forward) and `devices` (the Worker's list, with each device's last pull). They're for 6.1b's check.
+- **Settings.** Both apps list the devices, most recently seen first: this device with no button, the others with Forget and a confirmation. "Last seen" is to the hour, because the Worker keeps it to the hour. Checked on screen: on the Mac in a hosted window against `wrangler dev`, light and dark; on the emulator against `wrangler dev` through `adb reverse`, including forgetting a device, which the Worker's list then lacked. A forgotten device is recorded again when it next syncs, including when it opens Settings.
+- **Until 6.1b deploys the Worker,** the deployed one has no `/v1/devices`, so the Devices section shows "Couldn't load the devices". Nothing else changes, because the daily check sends nothing while no tombstone is 90 days old (the oldest real data dates from Nov 2026).
+- **Old builds.** A build from before 6.1 reads any 409 as a replaced database and pushes everything back, which could bring purged rows back whole. Update every device before tombstones turn 90 days old, which is around Feb 2027 for this data.
+
+---
+
+### 6.1b Purging on the deployed Worker
+**Depends on:** 6.1 · **Decisions:** D27
+
+**Build**
+- Deploy the Worker and apply migration `0002_purge.sql` to the remote D1, each with your go-ahead.
+- Update the Mac's `/Applications` build and the phone, so every device runs 6.1.
+
+**Done when**
+- On the deployed Worker, a purge removes only test tombstones that are past the horizon. To check, back-date some test data, then confirm each step with you first. One way:
+  - Add and delete a test task with `synctest device` and the secret from the pairing link.
+  - Back-date its `deleted_at` stamp in remote D1, which needs your go-ahead.
+  - Sync every device twice, then run `synctest device … purge`.
+  - Check with `SELECT`s that only the test task's rows went, and that `purge_seq` rose.
+- Settings › Sync lists the real devices on both platforms.
 
 **Notes:** _(filled in by the session)_
 
