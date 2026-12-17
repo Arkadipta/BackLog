@@ -726,6 +726,7 @@ Items 27–28 in [dogfood.md](dogfood.md).
   - The month grid's event bar (D51) takes its first event's content colour, so a dark calendar's bar still shows on the dark grid.
 - **Removed:** the strip's outlined card, its coloured side bars and its all-day chips (`ScheduleStrip` and its previews). The handoff's "calendar-name tag at the top" was one of those all-day chips.
 - **Unchanged:** where events show and where they don't (D51), the settings, access, the reader, the order, and Planned.
+- *Refined in 5.29:* any reply the OS has that isn't one of the four (EventKit's delegated, completed, in process or unknown; an unknown provider value) reads as none. An event with no length is never in progress, since it has ended at its start.
 
 ## Later phases
 
