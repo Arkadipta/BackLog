@@ -666,6 +666,11 @@ The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are i
   - Today's strip has a "Schedule" heading with no count. An event's popover also says when you've declined it.
   - VoiceOver adds "ended" to an ended event in the strip.
   - Scratch profiles seeded with `BACKLOG_SEED=preview`, and previews, use made-up events, never the Mac's own calendars.
+- *Refined in 5.27 (Android):*
+  - Settings › Calendar events sits after Organise. Only turning the switch on asks for `READ_CALENDAR`; access is checked again whenever the app comes to the front.
+  - Today's strip has a "Schedule" group header, like the Mac's. The calendar's agenda shows the selected day's events in the same strip, whole and unfaded: only Today's strip fades or hides ended events.
+  - A tap opens the event in the phone's calendar app; a long press or a swipe on an event does nothing.
+  - The picker lists every calendar the provider has, whatever its visibility in the phone's calendar app. An event with no colour is grey, and one with no title reads "(No title)".
 
 ## Later phases
 

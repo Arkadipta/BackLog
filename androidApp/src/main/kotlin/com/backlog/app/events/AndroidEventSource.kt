@@ -17,6 +17,7 @@ import com.backlog.model.DeviceEvent
 import com.backlog.model.EventWindow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
@@ -59,18 +60,31 @@ class AndroidEventSource(context: Context) : EventSource {
     }
 
     /** [read] now, then after each change to the provider, while collected. */
-    private fun <T> observing(read: () -> List<T>): Flow<List<T>> = changes().map {
-        if (!hasAccess()) {
-            emptyList()
-        } else {
+    private fun <T> observing(read: () -> List<T>): Flow<List<T>> = changes().map { readGranted(read) }.flowOn(Dispatchers.IO)
+
+    /**
+     * [read], or nothing without access. Just after a grant, the provider can
+     * still refuse for a moment, though BackLog's own check already passes
+     * (seen on Android 12), so a refusal while access holds is tried again a
+     * few times before giving up. A refusal once access is gone is a
+     * revocation, and gives nothing.
+     */
+    private suspend fun <T> readGranted(read: () -> List<T>): List<T> {
+        repeat(GRANT_RETRIES) {
+            if (!hasAccess()) return emptyList()
             try {
-                read()
+                return read()
             } catch (_: SecurityException) {
-                // Revoked between the check and the query.
-                emptyList()
+                delay(GRANT_RETRY_MILLIS)
             }
         }
-    }.flowOn(Dispatchers.IO)
+        return emptyList()
+    }
+
+    private companion object {
+        const val GRANT_RETRIES = 10
+        const val GRANT_RETRY_MILLIS = 200L
+    }
 
     private fun changes(): Flow<Unit> = callbackFlow {
         val observer = object : ContentObserver(null) {

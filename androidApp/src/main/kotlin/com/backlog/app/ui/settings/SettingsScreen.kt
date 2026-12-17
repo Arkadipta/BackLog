@@ -78,9 +78,6 @@ fun SettingsScreen(open: (Route) -> Unit, onBack: () -> Unit) {
             SettingsHeader("Appearance")
             Appearance(settings)
 
-            SettingsHeader("Calendar events")
-            EventsSettings(graph)
-
             graph.sync?.let { sync ->
                 val status by sync.status.collectAsStateWithLifecycle()
                 SettingsHeader("Sync")
@@ -93,6 +90,9 @@ fun SettingsScreen(open: (Route) -> Unit, onBack: () -> Unit) {
             SettingsHeader("Organise")
             SettingsRow("Contexts", "Rename, merge and delete", chevron = true) { open(ContextsSettingsRoute) }
             SettingsRow("Statuses", "Add, rename, reorder and delete", chevron = true) { open(StatusesSettingsRoute) }
+
+            SettingsHeader("Calendar events")
+            EventsSettings(graph)
 
             SettingsHeader("Data")
             Data(scroll)
