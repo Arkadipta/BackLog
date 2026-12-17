@@ -759,6 +759,12 @@ Items 27–28 in [dogfood.md](dogfood.md).
 - Readers consume only complete lines that end in `\n`, because Syncthing can deliver a file while it's still being written. A cursor is a (file, byte offset) pair.
 - Each line carries the D18 envelope, so the shared folder never holds plaintext.
 - A reader that finds a snapshot newer than its cursor reads the snapshot. Applying changes is idempotent, so any overlap is harmless.
+- *Refined in 6.2:*
+  - Files are `<date>-<n>.ndjson`, sorted by (date, n). `n` counts the files begun on that date, and a date never goes back past the device's last file.
+  - A snapshot is `<date>-<n>.snapshot.ndjson`. It holds the device's whole state, pulled fields included, and ends with `{"snapshot_end":<count>}`. A reader reads it only once that line is there. Writing it deletes the device's older files.
+  - The cursor keeps a byte offset for every file after the newest snapshot read, not a single (file, offset) pair. Syncthing can deliver a later file before an earlier one, or an earlier one's last lines after a later file, and each file is still read in full.
+  - A writer never appends to a file that doesn't end in `\n`. It begins a new file instead, so every whole line is a change, and readers fail closed on any line that isn't.
+  - The selected transport is `sync_state.selected` (`6.sqm`). Switching forgets every transport's place and starts the new one with a full push.
 
 **D29. CalDAV mapping.** Timed tasks map to `DUE` as a floating local time with no `TZID`, which matches D6. All-day tasks map to `DUE;VALUE=DATE`.
 - Store each object's raw iCalendar text and ETag. On push, change only the properties BackLog owns, so fields set by Apple Reminders or Tasks.org survive.
