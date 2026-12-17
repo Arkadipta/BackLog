@@ -5,22 +5,22 @@ import SwiftUI
 import Testing
 @testable import BackLog
 
-/// The menu bar window's views and expanded tasks (2.12), against a real
-/// database file.
+/// The menu bar window's views (2.12, D52) and expanded tasks, against a
+/// real database file.
 @MainActor
 struct MenuBarViewsTests {
     let data: LocalData
     let models: ReadyModels
     let work: String
     let home: String
-    let errands: String
 
     init() async throws {
         data = try await TestDatabase().open()
         models = ReadyModels(data: data, settings: AppSettings(defaults: scratchDefaults("MenuBarViewsTests")))
         work = try await data.lists.create(name: "Work", color: .sky, icon: nil).id
         home = try await data.lists.create(name: "Home", color: .rose, icon: nil).id
-        errands = try await data.contexts.create(name: "errands").id
+        // Contexts aren't menu bar views (D52).
+        _ = try await data.contexts.create(name: "errands")
         _ = try await data.contexts.create(name: "Desk")
         let models = models
         try await eventually { models.lists.lists.count == 3 && models.contexts.summaries.count == 2 }
@@ -43,10 +43,13 @@ struct MenuBarViewsTests {
 
     // MARK: - Stepping
 
-    @Test func steppingGoesThroughTheSidebarsViewsAndWrapsEitherWay() {
+    /// Today, Planned, then each list in the sidebar's order, and round
+    /// again: no calendar and no contexts (D52).
+    @Test func steppingGoesThroughTodayPlannedAndTheListsAndWrapsEitherWay() {
         let inbox = models.lists.lists[0]
         #expect(inbox.isInbox)
-        let names = ["Today", "Planned", "Calendar", inbox.name, "Work", "Home", "Desk", "errands"]
+        #expect(menuBar.views == [.today, .planned, .list(inbox.id), .list(work), .list(home)])
+        let names = ["Today", "Planned", inbox.name, "Work", "Home"]
         var forward: [String] = [], back: [String] = []
         for _ in names {
             forward.append(menuBar.title)
@@ -61,6 +64,18 @@ struct MenuBarViewsTests {
         }
         #expect(back == names.reversed())
         #expect(menuBar.shown == .today)
+        // Contexts and the calendar never show.
+        #expect(!menuBar.views.contains { if case .context = $0 { true } else { false } })
+        #expect(!menuBar.views.contains(.calendar))
+    }
+
+    @Test func aNewListJoinsTheViews() async throws {
+        let garden = try await data.lists.create(name: "Garden", color: .mint, icon: nil).id
+        _ = try await data.contexts.create(name: "phone")
+        try await eventually { menuBar.views.count == 6 }
+        #expect(menuBar.views.last == .list(garden))
+        try await eventually { models.contexts.summaries.count == 3 }
+        #expect(menuBar.views.count == 6)
     }
 
     @Test func eachViewShowsItsOpenTasks() async throws {
@@ -77,8 +92,6 @@ struct MenuBarViewsTests {
         try await eventually { titles == ["Report"] }
         #expect(menuBar.sections?.map(\.title) == [nil])
         try show(.list(home))
-        try await eventually { titles == ["Stamps"] }
-        try show(.context(errands))
         try await eventually { titles == ["Stamps"] }
         // It follows later changes, and the main window stays where it was.
         try await add("Parcel")
@@ -111,7 +124,9 @@ struct MenuBarViewsTests {
 
     // MARK: - Adding to the view
 
-    @Test func aTaskGoesToTheShownListOrGetsTheShownContext() async throws {
+    /// Today and Planned file as quick-add does; a list's view files into
+    /// the list. No view presets a context, though `@name` still works (D52).
+    @Test func aTaskGoesToTheShownList() async throws {
         let inbox = models.lists.lists[0].id
         #expect(try await add("From Today").listId == inbox)
         try show(.planned)
@@ -123,14 +138,13 @@ struct MenuBarViewsTests {
         #expect(try await add("Dishes +home").listId == home)
         try await eventually { titles == ["Report"] }
 
-        try show(.context(errands))
-        #expect(try await add("Stamps").listId == inbox)
-        try await eventually { titles == ["Stamps"] }
-
         menuBar.willShow()
+        #expect(models.menuBarQuickAdd.defaults == .quickAdd)
         #expect(try await add("From Today again").listId == inbox)
-        try show(.context(errands))
-        try await eventually { titles == ["Stamps"] }
+        let stamps = try await add("Stamps @errands")
+        #expect(stamps.listId == inbox)
+        let errands = try #require(models.contexts.summaries.first { $0.context.name == "errands" })
+        try await eventually { models.contexts.summaries.first { $0.context.id == errands.context.id }?.openCount == 1 }
     }
 
     // MARK: - Sub-tasks
