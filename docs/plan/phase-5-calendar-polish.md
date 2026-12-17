@@ -1427,7 +1427,7 @@ The device-event tasks (5.25–5.27) share these rules:
   Nothing is written to the phone's calendars.
 
 **Notes:**
-- Built 17 Dec 2026. Every Done when item is met except your check on the phone, which is still to do (below).
+- Built 17 Dec 2026. Every Done when item is met, including your check on the phone (below).
 - **Where things are:** `androidApp/…/events/`, plus the screens.
 
   | Item | File |
@@ -1470,5 +1470,5 @@ The device-event tasks (5.25–5.27) share these rules:
     - `CalendarProviderTest`: on the emulator's provider, a 23:00–01:00 event, a two-day all-day event, a daily ×3 repeat and a declined invitation, each on the right days in the shared order, with the calendar's colour made opaque; and an event inserted while the flow is collected arrives through the observer.
   - On `BackLog_API_31` (Android 12, the minSdk): **173 of 174 pass**. The one failure is `PreviewsTest.everyPreviewDraws`'s list-light check (line 212, "Sync from Mac" shown in the Completed group). It fails the same way on `main` (line 199 there; this task added 13 lines above it), so it's an existing issue on API 31 that this task didn't cause. The first API 31 run also found the grant timing above; after the fix, both `CalendarProviderTest`s pass.
   - **Screenshots on API 36** of the real app, reading the emulator's own provider (three local calendars, nine events, seeded as the shell) with `READ_CALENDAR` granted: Today, the calendar and its agenda, in light, dark, black background and 1.3× text, plus Settings › Calendar events in dark. Checked by eye: the strip above Today's tasks, with the standup and design review faded at 13:15; the flight across midnight; all-day chips in their colours; the bars under the 15th to the 18th and the 20th; Today's count staying at "1 open". Previews (`ScheduleStripPreview`, `CalendarEvents*`) saved and checked the same way. The seeded calendars were deleted afterwards and the emulator's night mode set back to auto.
-- **Your check on the phone** is still to do: grant access and see your events, untick Birthdays and see its events go, add an event in the phone's calendar app and see it appear without reopening BackLog. BackLog never writes to the phone's calendars: it doesn't hold `WRITE_CALENDAR`.
+- **Your check on the phone, 17 Dec 2026** (the debug build from `main` at the merge): with access granted, your calendars and their events showed, and you could tick and untick calendars in Settings. An event added in the phone's calendar app showed up in BackLog at once, without reopening it. Nothing can be written to the phone's calendars: the app doesn't hold `WRITE_CALENDAR`, which `CalendarProviderTest` checks.
 
