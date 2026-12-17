@@ -388,7 +388,7 @@ internal fun ScheduleStripLargePreview() = PreviewSurface(Tone.LIGHT) {
 
 /**
  * Each calendar's pair in light, dark and black (D53): the hard cases, a
- * light yellow and a dark blue (drawn ended), and the handoff's green.
+ * light yellow and a dark blue, and the handoff's green.
  */
 @Preview(name = "Event colours", widthDp = 390)
 @Composable
@@ -400,7 +400,7 @@ internal fun EventColorsPreview() = PreviewTones {
     Column(Modifier.padding(12.dp)) {
         SegmentedGroup(calendars) { calendar, position ->
             val event = base.event.copy(id = "colours-${calendar.id}", calendarId = calendar.id, title = calendar.title, color = calendar.color)
-            EventRow(base.copy(onDay = base.onDay.copy(event = event), ended = calendar == PreviewEvents.darkBlue), calendar, formats, onOpen = {}, position = position)
+            EventRow(base.copy(onDay = base.onDay.copy(event = event)), calendar, formats, onOpen = {}, position = position)
         }
     }
 }

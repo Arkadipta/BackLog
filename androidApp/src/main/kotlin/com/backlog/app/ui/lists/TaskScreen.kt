@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -168,7 +167,8 @@ internal fun GroupHeader(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f, fill = false).semantics(mergeDescendants = true) { heading() },
+            // All the room the trailing button leaves: the count never gives way to empty space.
+            modifier = Modifier.weight(1f).semantics(mergeDescendants = true) { heading() },
         ) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = color, maxLines = 1)
             if (count != null) {
@@ -180,10 +180,7 @@ internal fun GroupHeader(
                 )
             }
         }
-        if (trailing != null) {
-            Spacer(Modifier.weight(1f))
-            trailing()
-        }
+        trailing?.invoke()
     }
 }
 
