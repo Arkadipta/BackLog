@@ -1665,7 +1665,7 @@ The Android event restyle tasks (5.29–5.31) share these rules:
 - **You check, on your phone:** the calendar's agenda and month grid with your real calendars.
 
 **Notes:**
-- Built 17 Dec 2026 on `task/5.31-calendar-event-rows`. Every Done when item is met except your check on the phone, which is still to come, so the status is `doing`.
+- Built 17 Dec 2026 on `task/5.31-calendar-event-rows`. Every Done when item is met, including your check on the phone (below).
 - **Where things are:**
 
   | Item | File |
@@ -1692,3 +1692,4 @@ The Android event restyle tasks (5.29–5.31) share these rules:
   - Not run on `BackLog_API_31` this time: nothing here is version-sensitive (no SQL, no new API), and 5.30's Notes list the two `PreviewsTest` failures already there on API 31.
   - **Screenshots** on `BackLog_API_36` of the real app, reading the emulator's own provider: three local calendars (Lemon `#FFF59D`, Navy `#1A237E`, Test `#0BB656`) and seven events, seeded as the shell (5.27's Notes), and two tasks added through the calendar's +. At 21:57, so Standup and Lunch had ended and "Call with Sam" (9:30–10:30 PM) was on. The calendar's top and its scrolled agenda in dark, light, black and 1.3× text, and Today beside the agenda in dark. Checked by eye: the event rows are Today's, apart from what the agenda doesn't fade (Today greys Standup and Lunch and says "Now – 10:30 PM"; the agenda shows all four at full strength with "9:30 – 10:30 PM"); "Schedule 4 events", then "Tasks" and Pay rent; the bars under the 15th (green), 17th, 18th (Lemon) and 20th (Navy), each visible in every scheme; at 1.3× nothing clips. The calendars, their events and the app's data were deleted afterwards, and night mode and font scale put back.
 - *Seeding tip:* text shared to `QuickAddActivity` (`ACTION_SEND`) becomes the title as it is, with no date parsed, so for dated tasks use the calendar's + (its quick-add presets the selected day) with `adb shell input text`.
+- **Your check on the phone, 17 Dec 2026** (the debug build from `main` at the merge): the calendar's agenda and month grid with your real calendars.
