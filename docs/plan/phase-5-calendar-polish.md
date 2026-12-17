@@ -1238,7 +1238,7 @@ The widget tasks (5.23, 5.24) share these rules:
 ---
 
 The device-event tasks (5.25–5.27) share these rules:
-- Read D51 first. It says what events are, where they show and where they don't, and lists the open questions the tasks build a proposal for.
+- Read D51 first. It says what events are, where they show and where they don't, with your answers to its open questions (17 Dec 2026).
 - Events never reach the database, sync, export or the Worker. A change to a `.sq` or `.sqm` file, `FieldRegistry`, `com.backlog.sync` or `worker/` is out of scope.
 - `calendarRange`, `today()`, `todayCount()`, `CalendarLayout` and `CalendarEntry` stay as they are, and their tests pass unchanged. Events reach the screens as a separate input, so code that walks a day's entries can't reach one.
 - Tests and previews use a fake event source. Only the manual checks read a real OS calendar. Nothing ever writes to a calendar on your phone or your Mac.
@@ -1257,7 +1257,8 @@ The device-event tasks (5.25–5.27) share these rules:
     - its calendar's id;
     - the title and an optional location;
     - the colour (ARGB), the event's own or its calendar's, as the OS resolves it;
-    - its timing: all-day, as an inclusive first and last `LocalDate`, or timed, as a start and end in epoch ms.
+    - its timing: all-day, as an inclusive first and last `LocalDate`, or timed, as a start and end in epoch ms;
+    - whether you've declined it (`declined`), for D51's "Hide declined invitations".
 
     Use epoch ms, not `Instant`, as `reminder_at` does, so Swift passes plain numbers.
 - `DeviceEventLayout`, pure functions with no database:
@@ -1269,8 +1270,8 @@ The device-event tasks (5.25–5.27) share these rules:
 
     `zone` is a zone id string, so Swift can pass `TimeZone.current.identifier`.
   - The order within a day is all-day events, then timed ones by start, then by end, then by title (`foldForSort`, 1.13), then by id. Both apps use this order everywhere.
-  - `schedule(events, today, nowMs, zone)` gives what Today's strip shows (D51): today's all-day events, then the timed events that cover today and haven't ended at `nowMs`, in that order.
-  - `shown(events, hiddenCalendarIds)` drops hidden calendars, so both apps filter the same way.
+  - `schedule(events, today, nowMs, zone, hideEnded)` gives what Today's strip shows (D51): today's all-day events, then the timed events that cover today, in that order. Each timed one says whether it has ended at `nowMs`, so the apps fade it; with `hideEnded`, ended ones are left out. It also gives the next time the strip changes (the next end), so the apps set a timer instead of polling.
+  - `shown(events, hiddenCalendarIds, hideDeclined)` drops hidden calendars, and declined events when `hideDeclined`, so both apps filter the same way.
 - No change to `calendarRange`, `today()`, `CalendarDay` or `CalendarEntry` (D51).
 
 **Done when** `:shared:allTests :shared:testAndroidHostTest` pass. Existing tests don't change. New tests in `DeviceEventLayoutTest` cover:
@@ -1281,8 +1282,8 @@ The device-event tasks (5.25–5.27) share these rules:
 - events across both of Europe/London's DST changes, with minutes by the wall clock;
 - events clipped to the range, empty days, and `window` covering a range's days in a zone far from UTC;
 - the order within a day, ties included;
-- the strip: all-day events first, an event that ended at `nowMs` left out, one in progress kept, tomorrow's left out;
-- hidden calendars filtered out.
+- the strip: all-day events first; an event that ended at `nowMs` kept and marked ended, or left out with `hideEnded`; one in progress kept and not ended; tomorrow's left out; the next change time;
+- hidden calendars filtered out, and declined events kept unless `hideDeclined`.
 
 **Notes:** _(filled in by the session)_
 
@@ -1296,11 +1297,11 @@ The device-event tasks (5.25–5.27) share these rules:
 - **The event source** goes in `macApp/BackLog/Events/`. It's a protocol, with an EventKit implementation and a fake for tests and previews. The EventKit one:
   - calls `requestFullAccessToEvents()` when the setting is turned on;
   - lists the picker's calendars with `calendars(for: .event)`;
-  - reads a range with `events(matching: predicateForEvents(withStart:end:calendars:))` off the main actor, over 5.25's `window`, and turns the results into `DeviceEvent`s;
+  - reads a range with `events(matching: predicateForEvents(withStart:end:calendars:))` off the main actor, over 5.25's `window`, and turns the results into `DeviceEvent`s, with `declined` from the current user's `EKParticipant` status;
   - reads again on `.EKEventStoreChanged`, and when the date or the zone changes (the signals that call `timeChanged()`);
   - turns an all-day event into its first and last date. Check how EventKit reports an all-day event's end (the last day's end, or the next midnight) and record it in the Notes.
 - **Settings › Calendars**, a new tab:
-  - D51's switch;
+  - D51's switch, then its "Hide events that have ended" and "Hide declined invitations" switches;
   - the access state, with "Open System Settings" when access is refused;
   - the calendars, grouped by account, with their colours and checkboxes.
 
@@ -1311,7 +1312,7 @@ The device-event tasks (5.25–5.27) share these rules:
   - The keys, `visibleRows` and `CalendarModel.drop` never see an event. A click on one shows D51's read-only popover and doesn't select anything.
 - **Today:**
   - The Schedule strip goes above Overdue and Today, from `schedule(…)`: one line per timed event, and chips for all-day ones.
-  - It drops an event when the event ends, with a timer set to the next end, not polling.
+  - An event that has ended is faded, or dropped with "Hide events that have ended". A timer at `schedule`'s next change time updates it, with no polling.
   - The counts, the sidebar tile, the menu bar and the all clear don't change.
 - **VoiceOver** reads an event as "Event, Standup, 10:00 to 10:30, Work".
 - **Previews:** `PreviewData` gets fake events, so `BACKLOG_SEED=preview` and `MainWindowPreviewKind` show the calendar and Today with events.
@@ -1321,8 +1322,9 @@ The device-event tasks (5.25–5.27) share these rules:
   - events show on the right days in 5.25's order, in the month and the week, and a timed event that crosses midnight shows on both days;
   - J and K step over a day's events, a key on a day that holds only events changes nothing, and a drop on a day with events reschedules onto that day;
   - Today's strip shows what `schedule` gives, and adding events changes neither Today's count nor the sidebar tile;
+  - an event fades in the strip when the test's clock passes its end, and leaves it instead with "Hide events that have ended";
   - with the setting off, or access refused, no event shows anywhere;
-  - a hidden calendar's events don't show.
+  - a hidden calendar's events don't show, and a declined event shows until "Hide declined invitations" is on.
 - Screenshots of the month, the week and Today with events, in light and dark mode, checked by eye.
 - **You check, in a Release build of the real app:**
   - Turn the setting on and grant access. macOS asks once, and the prompt needs your click.
@@ -1343,21 +1345,21 @@ The device-event tasks (5.25–5.27) share these rules:
 - **Access.** Add `READ_CALENDAR` to the manifest, and ask for it at runtime when the setting is turned on. The app gets no `WRITE_CALENDAR`.
 - **The event source** goes in `androidApp/…/events/`, behind an interface with a fake for tests and previews.
   - The picker reads `CalendarContract.Calendars`: display name, account name and colour.
-  - Events come from `CalendarContract.Instances`, over 5.25's `window`, off the main thread: `EVENT_ID`, `BEGIN`, `END`, `ALL_DAY`, `TITLE`, `EVENT_LOCATION`, `DISPLAY_COLOR` and `CALENDAR_ID`.
+  - Events come from `CalendarContract.Instances`, over 5.25's `window`, off the main thread: `EVENT_ID`, `BEGIN`, `END`, `ALL_DAY`, `TITLE`, `EVENT_LOCATION`, `DISPLAY_COLOR`, `CALENDAR_ID` and `SELF_ATTENDEE_STATUS` (declined is `ATTENDEE_STATUS_DECLINED`).
   - An all-day instance's `BEGIN` and `END` are UTC midnights, and `END` is exclusive. Read them in UTC, never in the device's zone, or west of Greenwich the event moves to the day before. Unit-test the conversion.
   - It's a `callbackFlow` with a `ContentObserver` on `CalendarContract.CONTENT_URI` while a screen collects it. It reads again when the date or the zone changes (`currentDate`, `timeChanged()`).
   - When the permission is missing or revoked, it emits nothing and doesn't throw.
 - **Settings:** a "Calendar events" section with:
-  - D51's switch;
+  - D51's switch, then its "Hide events that have ended" and "Hide declined invitations" switches;
   - the access state, with a button to the app's system settings when access is refused;
   - the calendars by account, with their colours and checkboxes.
 
   The hidden ids go in `AppSettings`.
 - **Calendar:**
   - The agenda shows the Schedule strip (the same component as Today's) above the selected day's tasks.
-  - The month grid marks days with events apart from the task dots (D51's open question 3).
+  - The month grid marks a day with events with D51's thin bar under the task dots, in its first event's colour.
   - An event has no checkbox, no swipe, no long-press menu and no drag, and `CalendarDrag` never starts on one. A tap opens it in the phone's calendar app (`ACTION_VIEW` on the event's URI, with `EXTRA_EVENT_BEGIN_TIME` and `EXTRA_EVENT_END_TIME`).
-- **Today** (`DateScreen`'s Today) shows the strip above Overdue and Today. Planned doesn't. Home's Today tile, `todayCount()`, the widgets (D51) and the all clear don't change.
+- **Today** (`DateScreen`'s Today) shows the strip above Overdue and Today, fading ended events, or dropping them with "Hide events that have ended", on a timer at `schedule`'s next change time. Planned doesn't. Home's Today tile, `todayCount()`, the widgets (D51) and the all clear don't change.
 - **TalkBack** reads an event as "Event, Standup, 10:00 to 10:30, Work".
 - **Previews:** `@Preview`s with fake events of the strip, the agenda and the grid.
 
@@ -1366,9 +1368,10 @@ The device-event tasks (5.25–5.27) share these rules:
 - `ANDROID_SERIAL=emulator-5554 ./gradlew :androidApp:connectedDebugAndroidTest` passes on `BackLog_API_36` and `BackLog_API_31` (the minSdk). New tests run through `AppHarness` with the fake source:
   - the agenda and Today show the strip, and neither Today's count nor Home's tile changes;
   - an event can't be ticked, swiped or dragged, and dragging a task onto a day with events still reschedules it;
-  - a hidden calendar's events are gone, and with the setting off, all events are.
+  - an ended event is faded in Today's strip (on `clockOffset`), and gone with "Hide events that have ended";
+  - a hidden calendar's events are gone, a declined event shows until "Hide declined invitations" is on, and with the setting off, all events are gone.
 - One connected test reads real instances from the emulator's calendar provider:
-  - it adds a local calendar (`ACCOUNT_TYPE_LOCAL`) with a timed, an all-day and a repeating event, and finds each on the right days;
+  - it adds a local calendar (`ACCOUNT_TYPE_LOCAL`) with a timed, an all-day and a repeating event, and a declined one, and finds each on the right days, with `declined` read right;
   - it doesn't give the app `WRITE_CALENDAR`: use the shell's identity through `UiAutomation`, or a debug-only manifest, and record which in the Notes;
   - it runs on the emulator only.
 - Screenshots on API 36 of the calendar, the agenda and Today with events: light, dark, black background and 1.3× text.

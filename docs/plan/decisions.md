@@ -635,27 +635,31 @@ The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are i
     - In a day's list (the Mac's all-day band, Android's agenda), events come before the tasks, as Today's strip sits above its tasks.
     - In the Mac's month cells, tasks come first: a cell shows only what fits, and "n more" should hide events before tasks.
     - In the Mac's week, timed events sit on the timeline at their real length, beside timed tasks' 30-minute blocks.
-  - **Today, both apps:** a compact Schedule strip above Overdue and Today, with today's all-day events, then the timed ones that haven't ended yet, by start time. It's hidden when there are none. It isn't in Planned, context views, lists, search or the filter.
+  - **Today, both apps:** a compact Schedule strip above Overdue and Today, with today's all-day events, then today's timed events by start time. A timed event stays for the rest of the day once it has ended, faded; the "Hide events that have ended" setting drops it instead. The strip is hidden when it has nothing to show. It isn't in Planned, context views, lists, search or the filter.
   - **Nowhere else.** Events never count anywhere: not Today's badge or tile, `todayCount()`, the menu bar's count, the widgets, the D42 all clear, or a list's counts. Today with events and no tasks shows the all clear or the empty state, under the strip.
 - **Settings, per device (not synced):**
   - A "Show calendar events" switch, off by default. Turning it on asks for the OS permission.
   - Under it, every calendar the OS has, grouped by account, with its colour and a checkbox, so Birthdays or Holidays can be turned off.
   - The setting stores the hidden calendars' ids, so a calendar added later shows until it's turned off.
+  - "Hide events that have ended", off by default: Today's strip drops a timed event once it ends, instead of fading it. It changes only the strip; the calendar shows the whole day either way.
+  - "Hide declined invitations", off by default: events you've declined are shown, like any other event, until this is turned on. It then hides them everywhere events show. Tentative and unanswered invitations always show.
   - If access is refused or later revoked, events disappear quietly. Settings says access is off and links to the OS's settings screen. Nothing asks again on its own.
-- **Left out (my call, 17 Dec 2026; reopen any time):**
+- **Clicking an event.** On the Mac, a read-only popover with the title, time, calendar and location, because Calendar.app has no public link to one event. On Android, a tap opens the event in the phone's calendar app.
+- **Android's month grid.** 5.2 gives a day up to three task dots. A day with events also gets a thin bar under the dots, in its first event's colour, which isn't counted as a dot.
+- **Left out of this round (your call, 17 Dec 2026):**
   - *The Mac menu bar* (`upcoming()` and its Today view) shows no events. Its window is for capture and ticking, and its height logic is fragile (5.17). It can come later as its own task, using 5.26's event source.
   - *The Android list widget and smart-lists widget* show no events. Widgets redraw when the database changes (`ListWidgets`), and events change outside it. Showing them would need a calendar observer in the background, and a Today widget whose events don't match its own count.
 - **Shared rules, platform reads.** `shared` owns the event model and the layout onto days and the strip (5.25), with tests, so both apps put the same event on the same days in the same order. Each app owns its OS reader, the permission flow and the picker (5.26, 5.27). `calendarRange`, `today()`, `todayCount()` and `CalendarLayout` don't change: events are a separate input to the screens, never a `CalendarEntry`. So code that walks a day's entries (keys, drops, `visibleRows`) can't reach an event.
 - **CalDAV (phase 7) is unaffected, both ways.** Neither uses the other's code, and the OS already parses events, so 7.1's iCalendar reader isn't needed here. A BackLog task synced through CalDAV never shows twice:
   - on the Mac, the OS gives it to Reminders as an `EKReminder`, and events access returns only `EKEvent`s;
   - on Android, DAVx⁵ puts VTODOs in a tasks provider (OpenTasks, jtx Board), not in `CalendarContract`.
-- **Open (answer before 5.26 and 5.27).** The tasks build the proposal unless you say otherwise:
-  1. *Today's strip after an event ends.* Proposed: drop timed events once they've ended (above). The alternative keeps the whole day, with ended events faded.
-  2. *Clicking an event.* Proposed: on the Mac, a read-only popover with the title, time, calendar and location, because Calendar.app has no public link to one event. On Android, a tap opens the event in the phone's calendar app.
-  3. *Android's month grid.* 5.2 gives a day up to three task dots. Proposed: a day with events also gets a thin bar under the dots, in its first event's colour, which isn't counted as a dot.
-  4. *Declined invitations.* Proposed: hide events you've declined (Android's `SELF_ATTENDEE_STATUS`, EventKit's participant status for the current user). Tentative and unanswered ones show.
-  5. *New calendars.* Proposed: every calendar shows until it's turned off (above). The alternative starts Birthdays and subscribed holiday calendars hidden.
-  6. *The menu bar and the widgets* are left out (above). Say if you want either in this round.
+- **Your answers (17 Dec 2026)** to the open questions this entry first listed are folded in above:
+  1. Today's strip keeps a timed event for the rest of the day once it has ended, faded, with a setting to hide ended events instead. (The first proposal dropped them.)
+  2. Clicking an event: as proposed.
+  3. Android's month grid: as proposed.
+  4. Declined invitations show, with a setting to hide them. (The first proposal hid them.)
+  5. New calendars show until turned off: as proposed.
+  6. No menu bar or widgets in this round.
 
 ## Later phases
 
