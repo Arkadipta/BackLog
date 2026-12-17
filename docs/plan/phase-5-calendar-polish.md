@@ -1346,7 +1346,7 @@ The device-event tasks (5.25–5.27) share these rules:
   macOS keeps the Calendars grant per signed app, so a Debug build may ask again. Record what happens. Scratch profiles share the bundle id, so they share the grant.
 
 **Notes:**
-- Built 17 Dec 2026. **Waiting on your check** in the installed Release build (below); everything else in Done when is met.
+- Done 17 Dec 2026. Every Done when item is met, your check in the installed Release build included (below).
 - **Where things are:** `macApp/BackLog/`.
 
   | Item | File |
@@ -1377,7 +1377,7 @@ The device-event tasks (5.25–5.27) share these rules:
   - Debug and Release build. The only Swift warnings are three already there (`CalendarView.swift`'s `TimelineDropMinutes`, and two `KotlinLong` inits).
   - **Screenshots** of the month, the week and Today in dark and light mode, from the scratch profile with `BACKLOG_SEED=preview` at 1200 × 760, checked by eye: events in their colours with bars and no checkbox; the week's events at their lengths beside timed tasks (Standup next to "Send the agenda", Design review next to "Book a table"); the band with events first; the strip above Overdue with ended events faded; a month cell's "8 more" taking events first. The scratch profile was then emptied and relaunched once (to clear its reminders), deleted, and the real BackLog reopened.
   - The Release build was `ditto`ed over `/Applications/BackLog.app`; its binary matches the build and `codesign --verify --deep --strict` passes.
-- **You check, in the installed Release build** (not done yet): turn on Settings › Calendars › Show calendar events and grant access (macOS asks once); your events show in the calendar and in Today; unticking a calendar removes its events; an event added in Calendar.app appears without a relaunch. Also say whether a Debug build asks again.
+- **You checked it on 17 Dec 2026** in the installed Release build: turning on Show calendar events and granting access worked, your events showed in the calendar and in Today, choosing calendars hid the unticked ones' events, and an event added in Calendar.app showed in BackLog at once, with no relaunch. Not tried: whether a Debug build asks for access again.
 
 
 ---
