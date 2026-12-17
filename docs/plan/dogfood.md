@@ -1,6 +1,6 @@
 # Trial log
 
-Findings from using the apps day to day: items 1–15 from the week-long Mac trial (phase 2's gate), items 16–26 from both apps after the redesigns (15 Dec 2026). Each item gets a triage: **blocks** (fix before 3.5 as a 2.x task), **fix** (worth doing, doesn't block daily use), **later** (an idea, for phase 5's polish or after v1), **works as built** (already there, and the answer is below), or **feature** (a new request, scheduled as a task, with the priority you gave it).
+Findings from using the apps day to day: items 1–15 from the week-long Mac trial (phase 2's gate), items 16–26 from both apps after the redesigns (15 Dec 2026), and items 27–28 from the Mac's menu bar (17 Dec 2026). Each item gets a triage: **blocks** (fix before 3.5 as a 2.x task), **fix** (worth doing, doesn't block daily use), **later** (an idea, for phase 5's polish or after v1), **works as built** (already there, and the answer is below), or **feature** (a new request, scheduled as a task, with the priority you gave it).
 
 | # | Reported | Finding | Triage | Goes to |
 | --- | --- | --- | --- | --- |
@@ -30,8 +30,10 @@ Findings from using the apps day to day: items 1–15 from the week-long Mac tri
 | 24 | 15 Dec 2026 | Mac: a completed task's strike-through is brighter than its greyed text | Fix (low) | 5.17 |
 | 25 | 15 Dec 2026 | Android: swipe left on a completed task to delete it | Feature (low) | 5.16 |
 | 26 | 15 Dec 2026 | A list setting that deletes completed tasks after a day, week, month or year | Feature (low) | 1.14, 5.22 |
+| 27 | 17 Dec 2026 | Mac menu bar: Today's and Planned's rows are cut off at both sides | Fix | 5.28 |
+| 28 | 17 Dec 2026 | Mac menu bar: step through Today, Planned and the lists only, with no calendar or contexts | Fix | 5.28 |
 
-None of these blocks daily use. Items 6–15 came in on 11 Dec 2026, and 16–26 on 15 Dec 2026 (decisions D44–D49). Their source notes are in the wiki (`Projects/BackLog`), and decisions D30–D35 settle the design questions they raised.
+None of these blocks daily use. Items 6–15 came in on 11 Dec 2026, 16–26 on 15 Dec 2026 (decisions D44–D49), and 27–28 on 17 Dec 2026 (D52). Their source notes are in the wiki (`Projects/BackLog`), and decisions D30–D35 settle the design questions they raised.
 
 ## 1. Creating a list from quick-add
 
@@ -212,3 +214,18 @@ None of these blocks daily use. Items 6–15 came in on 11 Dec 2026, and 16–26
 
 **Decision (15 Dec 2026).** Feature (low), as D49: the data and the sweep in `shared` (1.14), the setting in both apps (5.22).
 
+## 27. Rows cut off in the menu bar's Today and Planned
+
+**Report.** In the menu bar window's Today and Planned views, rows are cut off at both sides: the sub-task chevron on the left and the chips on the right (Walking's "!! Medium", Pillow x3's "!!! High", Clean up Masala container's "Today"). Lists such as Personal and Shopping are fine. Screenshots, 17 Dec 2026.
+
+**Finding.** Likely cause, to confirm in the task. Both ends are lost, not just the right one, so the rows aren't merely running past the right edge: something in those views lays out wider than the window's 360 pt (`MenuBarContent.width`), and the over-wide content is centred, losing equal amounts at each side. Even short rows lose their ends (Walking: "Habits", repeat, "!! Medium"), and the long rows' titles and list names aren't truncated, which a row held to 360 pt would do before overflowing. Only Today, Planned and the calendar show the task's list after the title (`MenuBarTaskRow.showsList`). That name is a plain `Text` outside `RowChips.Fit`'s steps (5.19). A list's own view leaves it out, and lists fit. 5.19's check (`aLongRowStillFitsItsDueChip`) measured one row in isolation, with a long title that truncates. It didn't measure the whole window with short titles, list names and a timed due chip. The quick-add hint isn't the cause: it's an overlay, so it doesn't size the window.
+
+**Decision (17 Dec 2026).** Fix, task 5.28.
+
+## 28. The menu bar's views
+
+**Report.** The menu bar window shows the calendar and every context as well as the lists, which is too much. It should step through Today, then Planned, then the lists. At the least, the contexts should go.
+
+**Finding.** 2.12 made ‹ and › step through the sidebar's order (`MenuBarModel.views`): Today, Planned, the Calendar (added in 5.1), every list, then every context. With several contexts, wrapping round from Today to a list means stepping past all of them. The calendar's seven days overlap Planned. It also needs its own rows: ghosts, and a time instead of a due chip.
+
+**Decision (17 Dec 2026).** Fix, as D52: Today, Planned, then the lists, with no calendar and no contexts (your call). Task 5.28, with item 27, since both change the same two files.

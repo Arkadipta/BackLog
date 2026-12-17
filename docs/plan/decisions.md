@@ -672,6 +672,16 @@ The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are i
   - A tap opens the event in the phone's calendar app; a long press or a swipe on an event does nothing.
   - The picker lists every calendar the provider has, whatever its visibility in the phone's calendar app. An event with no colour is grey, and one with no title reads "(No title)".
 
+## Menu bar (17 Dec 2026)
+
+Items 27–28 in [dogfood.md](dogfood.md).
+
+**D52. The menu bar's views (your call, 17 Dec 2026).** The menu bar window's ‹ and › (⌘[ and ⌘]) step through Today, Planned, then every list in the sidebar's order, and wrap at either end. The calendar (added in 5.1) and contexts (2.12) are no longer menu-bar views. This narrows 2.12's "the sidebar's views". Task 5.28 builds it.
+- It still opens on Today each time. The main window's sidebar doesn't change.
+- Quick-add in the window: Today and Planned show the rotating hint and file tasks as quick-add does; a list's view files into that list. With no context views, the window never presets a context; `@name` in the text still works.
+- Code that served only the removed views goes: the calendar's sections, ghost rows, its time-only chip, `upcomingDays`, the context observation, and their prompt and empty text. `DateViewRepository.upcoming()` then has no caller in either app. It stays in `shared`, with its tests.
+- D51's note that the menu bar shows no events now covers Today alone.
+
 ## Later phases
 
 **D27. Purging tombstones (task 6.1).** The data model says a tombstone is purged once it's more than 90 days old and every device has synced past it, but the roadmap never schedules this. Task 6.1 owns it:
