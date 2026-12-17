@@ -16,7 +16,9 @@ enum PreviewModels {
         let ids = try await seed(data)
         let defaults = UserDefaults(suiteName: "BackLogPreview")!
         defaults.removePersistentDomain(forName: "BackLogPreview")
-        let models = ReadyModels(data: data, settings: AppSettings(defaults: defaults))
+        let settings = AppSettings(defaults: defaults)
+        settings.showsEvents = true
+        let models = ReadyModels(data: data, settings: settings, eventSource: PreviewData.eventSource())
         models.navigation.go(to: .list(ids.inbox))
         models.taskList.show(ids.inbox)
         return models

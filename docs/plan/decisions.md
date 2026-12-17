@@ -660,6 +660,12 @@ The rules (were `LiteralRanges.shift` on the Mac and `shifted` on Android) are i
   4. Declined invitations show, with a setting to hide them. (The first proposal hid them.)
   5. New calendars show until turned off: as proposed.
   6. No menu bar or widgets in this round.
+- *Refined in 5.26 (the Mac):*
+  - The Settings tab is "Calendars". Only turning the switch on asks macOS, once; access is checked again each time BackLog becomes active.
+  - A month cell's "n more" counts events and tasks together, and fills with tasks first. Timed events are drawn at least 20 minutes long on the week's timeline, so a title shows; at the same start an event takes the left column.
+  - Today's strip has a "Schedule" heading with no count. An event's popover also says when you've declined it.
+  - VoiceOver adds "ended" to an ended event in the strip.
+  - Scratch profiles seeded with `BACKLOG_SEED=preview`, and previews, use made-up events, never the Mac's own calendars.
 
 ## Later phases
 

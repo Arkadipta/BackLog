@@ -276,7 +276,7 @@ struct CalendarTests {
     }
 
     @Test func overlappingTimedTasksSitSideBySide() {
-        let slots = TimelineLayout.columns([540, 540, 555, 600, 660], blockMinutes: 30)
+        let slots = TimelineLayout.columns([540, 540, 555, 600, 660].map(TimelineLayout.span(ofTaskAt:)))
         #expect(slots.map(\.column) == [0, 1, 2, 0, 0])
         #expect(slots.map(\.of) == [3, 3, 3, 1, 1])
     }

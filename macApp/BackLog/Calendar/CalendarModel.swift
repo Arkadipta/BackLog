@@ -53,8 +53,19 @@ final class CalendarModel {
         return first...last
     }
 
+    /// Device events on the days on screen (5.26, D51), by `DeviceEventLayout`.
+    /// Apart from `days`: nothing that walks a day's entries (keys, drops,
+    /// `visibleRows`) can reach one.
+    private(set) var eventDays: [EventDay] = []
+    /// The events read before `eventDays`, as with `previousDays`.
+    @ObservationIgnored private var previousEventDays: [EventDay] = []
+    /// The range `eventDays` was read for, or is being read for.
+    @ObservationIgnored private var eventRange: ClosedRange<Int64>?
+    @ObservationIgnored private var eventRead: Task<Void, Never>?
+
     private let repository: DateViewRepository
     private let dateViews: DateViewsModel
+    private let events: EventsModel?
     private let navigation: NavigationModel
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var observation: Task<Void, Never>?
@@ -66,13 +77,19 @@ final class CalendarModel {
         static let showsCompleted = "calendarShowsCompleted"
     }
 
-    init(repository: DateViewRepository, dateViews: DateViewsModel, navigation: NavigationModel, defaults: UserDefaults) {
+    init(
+        repository: DateViewRepository, dateViews: DateViewsModel, navigation: NavigationModel, defaults: UserDefaults,
+        events: EventsModel? = nil
+    ) {
         self.repository = repository
         self.dateViews = dateViews
         self.navigation = navigation
         self.defaults = defaults
+        self.events = events
         mode = defaults.string(forKey: Key.mode).flatMap(Mode.init) ?? .month
         showsCompleted = defaults.bool(forKey: Key.showsCompleted)
+        events?.whenChanged { [weak self] in self?.reloadEvents() }
+        dateViews.whenTimeChanges { [weak self] in self?.reloadEvents() }
     }
 
     // MARK: - What's on screen
@@ -98,6 +115,17 @@ final class CalendarModel {
     /// The day's tasks, if it's on screen.
     func day(_ epochDay: Int64) -> CalendarDay? {
         Self.day(epochDay, in: days) ?? Self.day(epochDay, in: previousDays)
+    }
+
+    /// The events on a day, if it's on screen, in D51's order.
+    func events(on epochDay: Int64) -> [EventOnDay] {
+        (Self.eventDay(epochDay, in: eventDays) ?? Self.eventDay(epochDay, in: previousEventDays))?.events ?? []
+    }
+
+    private static func eventDay(_ epochDay: Int64, in days: [EventDay]) -> EventDay? {
+        guard let first = days.first?.date.toEpochDays() else { return nil }
+        let index = Int(epochDay - first)
+        return days.indices.contains(index) ? days[index] : nil
     }
 
     private static func day(_ epochDay: Int64, in days: [CalendarDay]) -> CalendarDay? {
@@ -139,6 +167,9 @@ final class CalendarModel {
         observation?.cancel()
         observation = nil
         observed = nil
+        eventRead?.cancel()
+        eventRead = nil
+        eventRange = nil
     }
 
     /// Reads the days on screen, if they're not what's being read already.
@@ -147,6 +178,7 @@ final class CalendarModel {
     func refresh() {
         if selectedDay == nil, let today { selectedDay = today }
         guard let range else { return }
+        if eventRange != range { readEvents(range) }
         if let observed, observed.range == range, observed.completed == showsCompleted { return }
         observation?.cancel()
         observed = (range, showsCompleted)
@@ -157,6 +189,28 @@ final class CalendarModel {
             ),
             for: self
         ) { $0.receive($1) }
+    }
+
+    /// The events again, for the same days: they changed, or a setting, the
+    /// date or the zone did. Only while the calendar is on screen.
+    private func reloadEvents() {
+        guard observed != nil, let range else { return }
+        readEvents(range)
+    }
+
+    private func readEvents(_ range: ClosedRange<Int64>) {
+        eventRange = range
+        eventRead?.cancel()
+        guard let events else { return }
+        let zone = EventsModel.zone
+        eventRead = Task { [weak self] in
+            let read = await events.events(from: range.lowerBound, to: range.upperBound, zone: zone)
+            guard let self, !Task.isCancelled else { return }
+            previousEventDays = eventDays
+            eventDays = DeviceEventLayout.shared.days(
+                events: read, from: CalendarDays.local(range.lowerBound), to: CalendarDays.local(range.upperBound), zone: zone
+            )
+        }
     }
 
     private func receive(_ days: [CalendarDay]) {

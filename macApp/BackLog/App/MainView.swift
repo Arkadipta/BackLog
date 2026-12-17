@@ -392,8 +392,12 @@ enum MainWindowPreviewKind: String, CaseIterable {
     case manyContexts
     /// Search's results, with the field in the toolbar.
     case search
-    /// The calendar, which keeps the toolbar's title.
+    /// The calendar, which keeps the toolbar's title, with the fake events (5.26).
     case calendar
+    /// The calendar's week: events on the timeline beside timed tasks (5.26).
+    case calendarWeek
+    /// Today, with the Schedule strip above its tasks (5.26).
+    case today
     /// The Inbox with Priority: High on and the filter popover open (5.13).
     case filterPopover
     /// Work, 12 statuses, with the popover open: the Status group wraps.
@@ -436,7 +440,14 @@ extension PreviewModels {
             models.search.begin()
             models.search.query = "re"
         case .calendar:
+            models.calendar.mode = .month
             models.navigation.go(to: .calendar)
+        case .calendarWeek:
+            await addTimedTasks(to: models)
+            models.calendar.mode = .week
+            models.navigation.go(to: .calendar)
+        case .today:
+            models.navigation.go(to: .today)
         case .filterPopover, .filterManyStatuses, .filterTwoStatuses, .filtered, .filteredToNothing:
             await showFiltered(kind, in: models)
         case .sorted, .sortedAndFiltered:
@@ -512,6 +523,23 @@ extension PreviewModels {
         }
     }
 
+    /// Timed tasks today and tomorrow, beside the fake events, for the week (5.26).
+    private static func addTimedTasks(to models: ReadyModels) async {
+        for _ in 0..<200 where models.lists.lists.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        guard let inbox = models.lists.lists.first(where: \.isInbox) else { return }
+        let tasks: [(String, Kotlinx_datetimeLocalDate, Kotlinx_datetimeLocalTime)] = [
+            ("Send the agenda", PreviewData.today, PreviewData.time(9, 30)),
+            ("Book a table", PreviewData.today, PreviewData.time(15, 15)),
+            ("Pack", PreviewData.day(1), PreviewData.time(8, 0)),
+        ]
+        for (title, date, time) in tasks {
+            _ = try? await models.data.tasks.create(listId: inbox.id, draft: TaskDraft(
+                title: title, priority: .none, dueDate: date, dueTime: time, reminder: nil, rrule: nil,
+                repeatFrom: .due, notesMd: nil
+            ))
+        }
+    }
+
     /// Lists and contexts up to 300 and 50, named in order.
     static func addMany(to models: ReadyModels, lists: Int = 300, contexts: Int = 50) async throws {
         for _ in 0..<200 where models.lists.lists.count < PreviewData.lists.count {
@@ -549,6 +577,8 @@ struct MainWindowPreview: View {
 #Preview("Main window: 50 contexts") { MainWindowPreview(kind: .manyContexts) }
 #Preview("Main window: search") { MainWindowPreview(kind: .search) }
 #Preview("Main window: calendar") { MainWindowPreview(kind: .calendar) }
+#Preview("Main window: week") { MainWindowPreview(kind: .calendarWeek) }
+#Preview("Main window: Today") { MainWindowPreview(kind: .today) }
 #Preview("Main window: filter popover") { MainWindowPreview(kind: .filterPopover) }
 #Preview("Main window: filtered") { MainWindowPreview(kind: .filtered) }
 #Preview("Main window: filtered to nothing") { MainWindowPreview(kind: .filteredToNothing) }

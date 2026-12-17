@@ -36,6 +36,14 @@ struct SettingsView: View {
             }
             .tabItem { Label("Statuses", systemImage: "circle.lefthalf.filled") }
             Group {
+                if let events = app.ready?.events {
+                    CalendarsSettings(events: events)
+                } else {
+                    Text("Your tasks aren’t open.").foregroundStyle(.secondary).padding(40)
+                }
+            }
+            .tabItem { Label("Calendars", systemImage: "calendar") }
+            Group {
                 if let sync = app.ready?.sync {
                     SyncSettings(sync: sync)
                 } else {

@@ -44,6 +44,14 @@ final class DateViewsModel {
     var todayCount: Int { today.reduce(0) { $0 + $1.tasks.count } }
     var plannedCount: Int { planned.reduce(0) { $0 + $1.tasks.count } }
 
+    /// Called after D10's signals, and when the date is first known or moves
+    /// on: device events are laid out again then (D51).
+    @ObservationIgnored private var timeListeners: [@MainActor () -> Void] = []
+
+    func whenTimeChanges(_ action: @escaping @MainActor () -> Void) {
+        timeListeners.append(action)
+    }
+
     private let repository: DateViewRepository
     private var observations: [Task<Void, Never>] = []
     private var tokens: [(NotificationCenter, NSObjectProtocol)] = []
@@ -55,7 +63,11 @@ final class DateViewsModel {
     func start() {
         guard observations.isEmpty else { return }
         observations = [
-            observe(repository.currentDate, for: self) { $0.currentDate = $1 },
+            observe(repository.currentDate, for: self) { model, date in
+                let moved = model.currentDate != date
+                model.currentDate = date
+                if moved { model.timeListeners.forEach { $0() } }
+            },
             observe(repository.firstDayOfWeek, for: self) { $0.firstDayOfWeek = $1 },
             // Each keeps what it showed, even if nothing drew it, so a closing row keeps its place (D42).
             observe(repository.today(), for: self) { _ = $0.shownToday; $0.today = $1 },
@@ -81,10 +93,11 @@ final class DateViewsModel {
             + [(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)]
         let repository = repository
         tokens = sources.map { center, name in
-            let token = center.addObserver(forName: name, object: nil, queue: .main) { _ in
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 // Foundation caches the zone until told to look again.
                 NSTimeZone.resetSystemTimeZone()
                 repository.timeChanged()
+                MainActor.assumeIsolated { self?.timeListeners.forEach { $0() } }
             }
             return (center, token)
         }

@@ -153,6 +153,10 @@ struct DateTasksView: View {
         let groups = shown.map { (group: $0.key, rows: TaskRow.rows(for: $0.items, in: models.tasks)) }
         TaskListContainer(models: models, rows: groups.flatMap(\.rows)) {
             TitleHeader(icon: kind == .today ? .today : .planned, title: kind.title, subtitle: subtitle(sections))
+            // Today's events, above Overdue and Today (D51). Planned has none.
+            if kind == .today, !models.schedule.items.isEmpty {
+                ScheduleStrip(items: models.schedule.items, events: models.events).plainListRow()
+            }
             ForEach(groups, id: \.group) { group in
                 Section {
                     ForEach(group.rows) { row in
