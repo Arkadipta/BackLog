@@ -1509,6 +1509,8 @@ The device-event tasks (5.25–5.27) share these rules:
   - `xcodebuild … test`: 274 tests pass.
   - Screenshots of the hosted window, light and dark, in Today, Planned, Habits and Personal, before and after (`TEST_RUNNER_BACKLOG_PREVIEWS=1`, given a window background so dark mode's text draws). Before: Today's rows sit 7.5 pt left, with the chips against the right edge; Planned's sit 16 pt left, the "!!!" chips are cut off on the right and the sub-task chevron on the left. After: every view's rows line up with a list's, chevrons and chips whole.
   - The Release build succeeds.
+  - **Checked by you (17 Dec 2026)** in the Release build, in the real menu bar: Today's and Planned's rows are whole and line up, and ‹ › step through Today, Planned and the lists.
+  - `/Applications/BackLog.app` was updated to this Release build.
 
 ---
 
