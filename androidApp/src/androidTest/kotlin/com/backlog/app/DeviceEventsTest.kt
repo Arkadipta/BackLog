@@ -97,7 +97,8 @@ class DeviceEventsTest : AppHarness() {
     private fun openToday(count: Int) {
         eventually { compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Today, ${taskCount(count)}"))).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Today, ${taskCount(count)}").performClick()
-        shown("$count open")
+        // The line under the title: "Thu 17 Dec · 1 task", then its events (D53).
+        shown("${formats.weekdayAndDay(today)} · ${taskCount(count)}", substring = true)
     }
 
     private fun taskCount(n: Int) = if (n == 1) "1 task" else "$n tasks"

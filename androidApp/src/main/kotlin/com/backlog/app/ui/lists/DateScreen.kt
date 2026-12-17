@@ -29,6 +29,9 @@ import com.backlog.app.ui.tasks.GroupRow
 import com.backlog.app.ui.tasks.RowContext
 import com.backlog.app.ui.tasks.SubtaskRow
 import com.backlog.app.ui.tasks.TaskActionsViewModel
+import com.backlog.app.ui.tasks.TaskRowActions
+import com.backlog.app.ui.tasks.DateFormats
+import com.backlog.app.ui.tasks.Expansions
 import com.backlog.app.ui.tasks.TaskPrompts
 import com.backlog.app.ui.tasks.TaskRow
 import com.backlog.app.ui.tasks.closedAs
@@ -41,6 +44,7 @@ import com.backlog.app.ui.tasks.withSubtasks
 import com.backlog.app.ui.theme.BackLogShapes
 import com.backlog.model.DueGroup
 import com.backlog.model.DeviceCalendar
+import com.backlog.model.DeviceEvent
 import com.backlog.model.DueSection
 import com.backlog.model.Schedule
 import kotlinx.coroutines.flow.SharingStarted
@@ -82,8 +86,6 @@ fun DateScreen(planned: Boolean, open: (Route) -> Unit, onBack: () -> Unit) {
     val openEvent = rememberOpenEvent()
     val expansions by actions.expansions.collectAsStateWithLifecycle()
     val formats = rememberDateFormats()
-    val icon = if (planned) R.drawable.ic_calendar_clock else R.drawable.ic_sunny
-    val colors = MaterialTheme.colorScheme
     val settings = LocalGraph.current.settings
     var allClear by remember { mutableStateOf(false) }
     // A task closed from its row stays in its group a moment, shown done, then leaves (5.4).
@@ -99,22 +101,61 @@ fun DateScreen(planned: Boolean, open: (Route) -> Unit, onBack: () -> Unit) {
     }.open
     val sections = remember(rows) { rows.groupBy({ it.first }, { it.second }).toSortedMap().map { (group, tasks) -> DueSection(group, tasks) } }
     LaunchedEffect(rows.isEmpty()) { if (rows.isNotEmpty()) allClear = false }
-    val header = state?.let {
-        // As on Home's tiles: Today a circle on primaryContainer, Planned a rounded square on tertiaryContainer.
-        TitleBlock(if (planned) "Planned" else "Today", countsLine(rows.size)) { size ->
-            if (planned) {
+    DatePage(
+        planned, sections, state?.context, formats, actions, expansions, events, allClear,
+        openTask = { open(TaskRoute(it)) }, openEvent = openEvent, onBack = onBack,
+        button = { QuickAddButton(if (planned) QuickAddScreen.Planned else QuickAddScreen.Today, QuickAddDefaults(dueToday = true), medium = true) },
+    )
+    TaskPrompts(actions, state?.context, formats)
+}
+
+/**
+ * Today or Planned as drawn, from what [DateScreen] gathers; previews give it
+ * made-up tasks and events. Nothing shows until [context] is known.
+ *
+ * Today (D53): the title's line counts the open tasks shown and the
+ * Schedule's events, then come the Schedule, Overdue and Today, each with
+ * its label row. Planned keeps its "N open" and plain group names.
+ */
+@Composable
+internal fun DatePage(
+    planned: Boolean,
+    sections: List<DueSection>,
+    context: RowContext?,
+    formats: DateFormats,
+    actions: TaskRowActions,
+    expansions: Expansions,
+    events: DateEvents,
+    allClear: Boolean,
+    openTask: (String) -> Unit,
+    openEvent: (DeviceEvent) -> Unit,
+    onBack: () -> Unit,
+    button: @Composable () -> Unit,
+) {
+    val icon = if (planned) R.drawable.ic_calendar_clock else R.drawable.ic_sunny
+    val colors = MaterialTheme.colorScheme
+    val schedule = events.schedule.items
+    val header = context?.let {
+        val tasks = sections.sumOf { it.tasks.size }
+        if (planned) {
+            // As on Home's tile: a rounded square on tertiaryContainer.
+            TitleBlock("Planned", countsLine(tasks)) { size ->
                 IconBadge(icon, colors.tertiary, colors.tertiaryContainer, BackLogShapes.iconContainer(size), size = size)
-            } else {
-                IconBadge(icon, colors.primary, colors.primaryContainer, BackLogShapes.RoundContainer, size = size)
+            }
+        } else {
+            // The handoff's 52 dp rounded square (D53); Home's tile keeps its circle.
+            TitleBlock("Today", todayLine(formats.weekdayAndDay(context.today), tasks, schedule.size)) { size ->
+                IconBadge(icon, colors.primary, colors.primaryContainer, BackLogShapes.iconContainer(size), size = size)
             }
         }
     }
-    TaskScreen(header, onBack, button = { QuickAddButton(if (planned) QuickAddScreen.Planned else QuickAddScreen.Today, QuickAddDefaults(dueToday = true), medium = true) }) {
-        val context = state?.context ?: return@TaskScreen
-        // Above Overdue and Today; the all clear or the empty state still shows under it (D51).
-        val schedule = events.schedule.items
+    TaskScreen(header, onBack, button = button) {
+        context ?: return@TaskScreen
+        // Above Overdue and Today; the all clear or the empty state still shows under it (D51). Gone when it has nothing (D53).
         if (schedule.isNotEmpty()) {
-            item("schedule-header") { GroupHeader("Schedule", colors.primary, Modifier.animateItem(), top = 0.dp) }
+            item("schedule-header") {
+                GroupHeader("Schedule", colors.primary, Modifier.animateItem(), top = LABEL_FIRST_TOP, bottom = LABEL_BOTTOM, count = counted(schedule.size, "event"))
+            }
             item("schedule", contentType = "events") {
                 ScheduleStrip(schedule, events.calendars, formats, openEvent, Modifier.animateItem())
             }
@@ -134,28 +175,38 @@ fun DateScreen(planned: Boolean, open: (Route) -> Unit, onBack: () -> Unit) {
             }
         }
         for (section in sections) {
+            val first = section === sections.first() && schedule.isEmpty()
             item(section.group.name) {
-                GroupHeader(
-                    section.group.title,
-                    if (section.group == DueGroup.OVERDUE) colors.error else colors.primary,
-                    Modifier.animateItem(),
-                    top = if (section === sections.first() && schedule.isEmpty()) 0.dp else 20.dp,
-                )
+                val color = if (section.group == DueGroup.OVERDUE) colors.error else colors.primary
+                if (planned) {
+                    GroupHeader(section.group.title, color, Modifier.animateItem(), top = if (first) 0.dp else 20.dp)
+                } else {
+                    // Today's label rows have the handoff's spacing and say how many are open (D53).
+                    GroupHeader(
+                        section.group.title, color, Modifier.animateItem(),
+                        top = if (first) LABEL_FIRST_TOP else LABEL_TOP, bottom = LABEL_BOTTOM,
+                        count = "${section.tasks.size} open",
+                    )
+                }
             }
             segmentedItems(section.tasks.withSubtasks(expansions), key = { it.key }, contentType = { it.contentType }) { row, position ->
                 when (row) {
                     is GroupRow.Task -> TaskRow(
                         row.item, context, formats, actions,
-                        onOpen = { open(TaskRoute(row.item.task.id)) },
+                        onOpen = { openTask(row.item.task.id) },
                         Modifier.animateItem(),
                         position = position,
                         showsList = true,
                         expanded = expansions.isExpanded(row.item.task.id),
                     )
-                    is GroupRow.Subtask -> SubtaskRow(row, context, actions, Modifier.animateItem(), position) { open(TaskRoute(it)) }
+                    is GroupRow.Subtask -> SubtaskRow(row, context, actions, Modifier.animateItem(), position, openTask)
                 }
             }
         }
     }
-    TaskPrompts(actions, state?.context, formats)
 }
+
+/** Today's label rows (D53): 22 dp above, 10 below; the first under the title block has its 16 dp already. */
+private val LABEL_TOP = 22.dp
+private val LABEL_FIRST_TOP = 6.dp
+private val LABEL_BOTTOM = 10.dp

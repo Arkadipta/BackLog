@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -135,16 +137,65 @@ internal fun TitleBlockView(header: TitleBlock, modifier: Modifier = Modifier) {
 internal fun countsLine(open: Int, done: Int? = null): String =
     if (done == null) "$open open" else "$open open · $done done"
 
-/** Above a group of rows: 14 sp semibold, in `primary` unless it warns (D41). The first under the title block needs no [top] space. */
+/**
+ * Above a group of rows: 14 sp semibold, in `primary` unless it warns (D41). The first under the title block needs no [top] space.
+ * [count], such as "3 open", follows in `onSurfaceVariant` and rolls as it changes (D53); [trailing], such as Today's
+ * Hide and Show, sits at the end. The name and the count are read together, as a heading.
+ */
 @Composable
-internal fun GroupHeader(title: String, color: Color, modifier: Modifier = Modifier, top: Dp = 20.dp) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleSmall,
-        color = color,
-        modifier = modifier.padding(start = 16.dp, top = top, bottom = 8.dp).semantics { heading() },
-    )
+internal fun GroupHeader(
+    title: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    top: Dp = 20.dp,
+    bottom: Dp = 8.dp,
+    count: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    if (count == null && trailing == null) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            color = color,
+            modifier = modifier.padding(start = 16.dp, top = top, bottom = bottom).semantics { heading() },
+        )
+        return
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = if (trailing == null) 16.dp else 6.dp, top = top, bottom = bottom),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f, fill = false).semantics(mergeDescendants = true) { heading() },
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = color, maxLines = 1)
+            if (count != null) {
+                RollingText(
+                    count,
+                    style = MaterialTheme.typography.titleSmall.tabular(),
+                    fontWeight = FontWeight.Normal,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (trailing != null) {
+            Spacer(Modifier.weight(1f))
+            trailing()
+        }
+    }
 }
+
+/** "1 task", "5 tasks": [noun] counted, in the singular for one. */
+internal fun counted(n: Int, noun: String): String = if (n == 1) "1 $noun" else "$n ${noun}s"
+
+/**
+ * Today's line under its title (D53): "Thu 17 Dec · 5 tasks · 2 events". [tasks] are the open tasks shown, and
+ * [events] the Schedule's, left out when it's hidden (0). The one place an event is counted.
+ */
+internal fun todayLine(date: String, tasks: Int, events: Int): String =
+    listOfNotNull(date, counted(tasks, "task"), counted(events, "event").takeIf { events > 0 }).joinToString(" · ")
 
 /** Where the rows would be. [action] goes under the text, such as a filter's Clear filter. */
 @Composable
@@ -176,7 +227,7 @@ internal fun TitleBlocksPreview() = PreviewTones {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.padding(vertical = 12.dp, horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         TitleBlockView(TitleBlock("Inbox", countsLine(5, 1)) { ListIconBadge(ListColor.SKY, ListIcon.TRAY, size = it) })
-        TitleBlockView(TitleBlock("Today", countsLine(3)) { IconBadge(R.drawable.ic_sunny, colors.primary, colors.primaryContainer, BackLogShapes.RoundContainer, size = it) })
+        TitleBlockView(TitleBlock("Today", todayLine("Thu 17 Dec", 5, 2)) { IconBadge(R.drawable.ic_sunny, colors.primary, colors.primaryContainer, BackLogShapes.iconContainer(it), size = it) })
         TitleBlockView(TitleBlock("Planned", countsLine(12)) { IconBadge(R.drawable.ic_calendar_clock, colors.tertiary, colors.tertiaryContainer, BackLogShapes.iconContainer(it), size = it) })
         TitleBlockView(TitleBlock("home", "${countsLine(2)} · across all lists") { ContextIconBadge(size = it) })
         TitleBlockView(TitleBlock("Things to sort out before the move in March", countsLine(140, 2_031)) { ListIconBadge(ListColor.AMBER, ListIcon.HOUSE, size = it) })
