@@ -2,6 +2,7 @@ package com.backlog.app.ui.settings
 
 import android.content.Context
 import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -33,6 +36,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -49,6 +53,7 @@ import com.backlog.app.ui.common.SyncDot
 import com.backlog.app.ui.common.title
 import com.backlog.sync.ForgetDeviceResult
 import com.backlog.sync.SyncStatus
+import com.backlog.sync.SyncTransportKind
 import com.backlog.sync.SyncedDevice
 import com.backlog.sync.SyncedDevices
 import kotlinx.coroutines.launch
@@ -57,17 +62,34 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.text.DateFormat
 
-/** Settings › Sync (4.5): pairing with the Mac's code, then the status, "Sync now", the devices with Forget (6.1) and unpairing. */
+/**
+ * Settings › Sync (4.5): pairing with the Mac's code, then the status, "Sync
+ * now", the transport (6.3: the Worker or a Syncthing folder), the Worker's
+ * devices with Forget (6.1) and unpairing.
+ */
 @Composable
 fun SyncSettingsScreen(onBack: () -> Unit) {
     val sync = LocalGraph.current.sync ?: return
-    val workerUrl by sync.workerUrl.collectAsStateWithLifecycle()
+    val setup by sync.setup.collectAsStateWithLifecycle()
     val status by sync.status.collectAsStateWithLifecycle()
+    val pairing by sync.pairing.collectAsStateWithLifecycle()
+    // The system's folder picker (Storage Access Framework).
+    val picker = rememberLauncherForActivityResult(sync.folderPicker) { sync.useSyncthing(it) }
+    // A link with no Worker asks for the folder once; not again after a rotation.
+    var asked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(pairing) {
+        if (pairing != PairingState.ChoosingFolder) {
+            asked = false
+        } else if (!asked) {
+            asked = true
+            picker.launch(sync.folderUri)
+        }
+    }
     BackLogScaffold(title = { Text("Sync") }, onBack = onBack) { padding ->
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(bottom = 24.dp)) {
-            val url = workerUrl
+            val current = setup
             val now = status
-            if (url == null || now == null) Unpaired(sync) else Paired(sync, url, now)
+            if (current == null || now == null) Unpaired(sync) else Paired(sync, current, now) { picker.launch(sync.folderUri) }
         }
     }
 }
@@ -76,7 +98,7 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
 private fun Unpaired(sync: SyncController) {
     val context = LocalContext.current
     val pairing by sync.pairing.collectAsStateWithLifecycle()
-    val busy = pairing == PairingState.Checking || pairing == PairingState.Unpairing
+    val busy = pairing != PairingState.Idle && pairing !is PairingState.Failed
     var pasting by remember { mutableStateOf(false) }
     Text(
         "See the same tasks here and on your Mac. They’re encrypted on this phone before they’re sent, so the Worker never sees them.",
@@ -87,12 +109,13 @@ private fun Unpaired(sync: SyncController) {
         scanCode(context, sync)
     }
     SettingsRow("Paste a pairing link", "From Copy Pairing Link, under the code", enabled = !busy) { pasting = true }
-    when (val state = pairing) {
-        PairingState.Idle -> Unit
-        PairingState.Checking -> Notice("Checking with the Worker…", MaterialTheme.colorScheme.onSurfaceVariant)
-        PairingState.Unpairing -> Notice("Unpairing…", MaterialTheme.colorScheme.onSurfaceVariant)
-        is PairingState.Failed -> Notice(state.message, MaterialTheme.colorScheme.error, R.drawable.ic_warning)
-    }
+    PairingNotice(pairing)
+    Text(
+        "If the Mac syncs through a Syncthing folder, you’ll then choose the folder Syncthing shares on this phone. $FORK_NOTE",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(16.dp),
+    )
     if (pasting) {
         LinkDialog(
             onUse = {
@@ -104,12 +127,29 @@ private fun Unpaired(sync: SyncController) {
     }
 }
 
+/** The official app's end, which the phone's half of Syncthing depends on (spec, Sync › Phase 2). */
+private const val FORK_NOTE =
+    "The official Syncthing app for Android was discontinued in late 2024, so this needs one of the community versions that carry it on."
+
 @Composable
-private fun Paired(sync: SyncController, workerUrl: String, status: SyncStatus) {
-    val context = LocalContext.current
+private fun PairingNotice(pairing: PairingState) {
+    when (pairing) {
+        PairingState.Idle -> Unit
+        PairingState.Checking -> Notice("Checking with the Worker…", MaterialTheme.colorScheme.onSurfaceVariant)
+        PairingState.Unpairing -> Notice("Unpairing…", MaterialTheme.colorScheme.onSurfaceVariant)
+        PairingState.ChoosingFolder -> Notice("Choose the folder Syncthing shares on this phone…", MaterialTheme.colorScheme.onSurfaceVariant)
+        PairingState.Switching -> Notice("Switching…", MaterialTheme.colorScheme.onSurfaceVariant)
+        is PairingState.Failed -> Notice(pairing.message, MaterialTheme.colorScheme.error, R.drawable.ic_warning)
+    }
+}
+
+@Composable
+private fun Paired(sync: SyncController, setup: SyncController.Setup, status: SyncStatus, pickFolder: () -> Unit) {
     var confirming by rememberSaveable { mutableStateOf(false) }
+    val pairing by sync.pairing.collectAsStateWithLifecycle()
+    val syncthing = setup.transport == SyncTransportKind.SYNCTHING
     val details = listOfNotNull(
-        (status as? SyncStatus.Failed)?.let { SyncController.describe(it.kind, it.message) },
+        (status as? SyncStatus.Failed)?.let { sync.describe(it) },
         status.lastSuccessAt?.let { "Last synced ${time(it)}" },
     )
     ListItem(
@@ -122,9 +162,34 @@ private fun Paired(sync: SyncController, workerUrl: String, status: SyncStatus) 
             Text(status.title)
         }
     }
-    ListItem(supportingContent = { Text(workerUrl) }, colors = rowColors()) { Text("Worker") }
-    SettingsRow("Unpair this phone", "It stops syncing. Tasks stay here, on your Mac and on the Worker") { confirming = true }
-    Devices(sync)
+
+    SettingsHeader("Sync through")
+    TransportRow(
+        "Cloudflare Worker",
+        setup.workerUrl ?: "Unpair, then scan the Mac’s code once the Mac syncs with a Worker",
+        selected = !syncthing,
+        enabled = setup.workerUrl != null,
+    ) { sync.useCloudflare() }
+    TransportRow(
+        "Syncthing folder",
+        setup.folderName.takeIf { syncthing } ?: "A folder Syncthing shares with your Mac",
+        selected = syncthing,
+    ) { if (!syncthing) pickFolder() }
+    if (syncthing) SettingsRow("Change folder", "Choose another folder Syncthing shares", onClick = pickFolder)
+    Text(
+        if (syncthing) "Your Mac syncs through this folder too. $FORK_NOTE"
+        else "Switching sends everything this phone has to the other place. Switch your Mac too.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+    PairingNotice(pairing)
+
+    SettingsRow(
+        "Unpair this phone",
+        if (syncthing) "It stops syncing. Tasks stay here, on your Mac and in the folder" else "It stops syncing. Tasks stay here, on your Mac and on the Worker",
+    ) { confirming = true }
+    if (!syncthing) Devices(sync)
     if (confirming) {
         ConfirmDialog(
             title = "Unpair this phone?",
@@ -137,6 +202,17 @@ private fun Paired(sync: SyncController, workerUrl: String, status: SyncStatus) 
             onDismiss = { confirming = false },
         )
     }
+}
+
+/** One way to sync, as a radio row. */
+@Composable
+private fun TransportRow(title: String, detail: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    ListItem(
+        leadingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
+        supportingContent = { Text(detail) },
+        colors = rowColors(),
+        modifier = Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+    ) { Text(title) }
 }
 
 /**

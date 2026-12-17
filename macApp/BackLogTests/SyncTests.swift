@@ -288,6 +288,23 @@ struct SyncTests {
         #expect(!SyncModel.isPeerFile("/Users/a/Sync/backlog-sync", ownFiles: own))
     }
 
+    /// FSEvents, on a folder in the test host's container.
+    @Test func theWatcherHearsAnotherDevicesFile() async throws {
+        let folder = try syncFolder().resolvingSymlinksInPath()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        final class Heard { var paths: [String] = [] }
+        let heard = Heard()
+        let watcher = FolderWatcher(path: folder.path(percentEncoded: false)) { heard.paths += $0 }
+        #expect(watcher.start(latency: 0.05))
+        defer { watcher.stop() }
+        try await Task.sleep(for: .milliseconds(300))
+
+        let peer = folder.appending(path: "backlog-sync/019a-peer", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: peer, withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: peer.appending(path: "2026-12-18-1.ndjson"))
+        try await eventually { heard.paths.contains { SyncModel.isPeerFile($0, ownFiles: "/backlog-sync/019a-own/") } }
+    }
+
     @Test func aFolderChangeSyncsOnceTheFilesSettle() async throws {
         let runs = Runs()
         let triggers = SyncTriggers(timing: .init(interval: .seconds(3600), afterWake: .zero, folderSettle: .milliseconds(80))) { force in

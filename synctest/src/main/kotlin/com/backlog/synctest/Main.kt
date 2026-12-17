@@ -35,10 +35,12 @@ Usage:
       DEV_MODE Worker with PURGE_AFTER_MS=3000, as run.sh starts it.
   synctest list
       Names the scenarios.
-  synctest device --db FILE [--url URL] [--secret SECRET] [--name NAME]
-                  [--clock-offset-days N] COMMAND
+  synctest device --db FILE [--url URL | --folder DIR] [--secret SECRET]
+                  [--name NAME] [--clock-offset-days N] COMMAND
       One device, kept in FILE between runs, for checking another client
-      (3.5). --clock-offset-days moves the device's clock N days (negative
+      (3.5). With --folder it syncs through DIR as a device on Syncthing
+      does (6.3): DIR is the shared folder, holding backlog-sync. Use one
+      of --url and --folder with a FILE, never both. --clock-offset-days moves the device's clock N days (negative
       for the past); the offset learned from the Worker is kept in FILE,
       so pass the same N on every run with FILE. A new FILE with N = -91
       stamps what it does before its first sync 91 days back, which makes
@@ -169,6 +171,7 @@ private suspend fun runDevice(options: Options): Int {
     val device = SimDevice.open(
         options.flags["--name"] ?: "synctest", File(db), options.url, options.secret,
         clockOffsetMillis = offsetDays * 24 * 60 * 60 * 1000,
+        folder = options.flags["--folder"]?.let { File(it).absoluteFile.also { dir -> if (!dir.isDirectory) throw UsageError("--folder: $dir isn’t a folder") } },
     )
     try {
         when (action) {

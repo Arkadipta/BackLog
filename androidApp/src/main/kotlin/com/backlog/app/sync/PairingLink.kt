@@ -8,21 +8,23 @@ import java.util.Locale
 
 /**
  * D19's pairing link, `backlog://pair?u=<worker url>&k=<secret>`: what the
- * Mac's QR code holds. Not a data class, so nothing prints the secret.
+ * Mac's QR code holds. A Mac that syncs only through Syncthing leaves out
+ * `u` (6.3): then [workerUrl] is null. Not a data class, so nothing prints
+ * the secret.
  *
  * The app doesn't register the scheme with Android. Any web page could then
  * open a link that pairs the phone with a stranger's Worker.
  */
-class PairingLink(val workerUrl: String, val secret: SyncSecret) {
+class PairingLink(val workerUrl: String?, val secret: SyncSecret) {
     companion object {
-        /** Null unless [text] is a pairing link with a usable address and a well-formed secret. */
+        /** Null unless [text] is a pairing link with a well-formed secret, and a usable address if it has one. */
         fun parse(text: String): PairingLink? {
             val uri = uri(text.trim()) ?: return null
             if (uri.scheme != "backlog" || uri.host != "pair") return null
             val values = uri.rawQuery.orEmpty().split('&').associate { it.substringBefore('=') to it.substringAfter('=', "") }
             return try {
                 PairingLink(
-                    workerUrl = normalizeWorkerAddress(URLDecoder.decode(values["u"] ?: return null, "UTF-8")) ?: return null,
+                    workerUrl = values["u"]?.let { normalizeWorkerAddress(URLDecoder.decode(it, "UTF-8")) ?: return null },
                     secret = SyncSecret.parse(values["k"] ?: return null),
                 )
             } catch (_: IllegalArgumentException) {

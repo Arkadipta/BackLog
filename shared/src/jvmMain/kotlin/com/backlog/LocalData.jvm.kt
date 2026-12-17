@@ -64,9 +64,6 @@ suspend fun openLocalData(
 /** Closes the database. Nothing may use this [LocalData] afterwards. */
 fun LocalData.close() = store.db.driver.close()
 
-/** This device's id, the one in its HLCs. */
-val LocalData.deviceId: String get() = store.db.deviceId
-
 /**
  * [LocalData.cloudflareSync] for tooling: the same engine and sealed values,
  * plus a hook on every request.

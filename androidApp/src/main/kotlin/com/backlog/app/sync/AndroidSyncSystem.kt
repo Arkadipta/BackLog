@@ -5,8 +5,12 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.provider.Settings
+import android.util.Log
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -40,9 +44,9 @@ class AndroidSyncSystem(context: Context) : SyncSystem {
         })
     }
 
-    override fun syncPeriodically() = SyncWorker.periodically(context)
+    override fun syncPeriodically(needsNetwork: Boolean) = SyncWorker.periodically(context, needsNetwork)
 
-    override fun syncSoon() = SyncWorker.soon(context)
+    override fun syncSoon(needsNetwork: Boolean) = SyncWorker.soon(context, needsNetwork)
 
     override fun cancelWork() = SyncWorker.cancel(context)
 
@@ -71,7 +75,48 @@ class AndroidSyncSystem(context: Context) : SyncSystem {
 
     override fun clearProblem() = notifications.cancel(TAG, NOTIFICATION)
 
+    // The Syncthing folder (6.3) ---------------------------------------------------
+
+    override val folderPicker = ActivityResultContracts.OpenDocumentTree()
+
+    override fun keepFolder(folder: Uri): Boolean = try {
+        context.contentResolver.takePersistableUriPermission(folder, READ_WRITE)
+        true
+    } catch (e: SecurityException) {
+        Log.e(TAG, "Couldn’t keep the folder’s grant", e)
+        false
+    }
+
+    override fun releaseFolder(folder: Uri) {
+        try {
+            context.contentResolver.releasePersistableUriPermission(folder, READ_WRITE)
+        } catch (_: SecurityException) {
+            // Not held.
+        }
+    }
+
+    override fun folderStore(folder: Uri) = DocumentFileStore(context.contentResolver, folder)
+
+    override fun folderName(folder: Uri): String? = try {
+        val root = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
+        context.contentResolver.query(root, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    } catch (e: Exception) {
+        null
+    }
+
+    override fun watchFolder(folder: Uri, ownFolder: String, onChange: () -> Unit): AutoCloseable? = try {
+        DocumentFileStore(context.contentResolver, folder).watch(FOLDER_ROOT, ownFolder, onChange)
+    } catch (e: Exception) {
+        Log.w(TAG, "Couldn’t watch the sync folder", e)
+        null
+    }
+
     private companion object {
+        const val READ_WRITE = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+
+        /** The folder BackLog writes inside the shared one (D28, `SyncthingTransport.ROOT`). */
+        const val FOLDER_ROOT = "backlog-sync"
         const val TAG = "sync-problem"
         const val NOTIFICATION = 1
     }

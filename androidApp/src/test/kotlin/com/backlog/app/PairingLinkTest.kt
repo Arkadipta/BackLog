@@ -21,12 +21,20 @@ class PairingLinkTest {
         assertFalse(k in "$link")
     }
 
-    @Test fun needsAnAddressAndAWellFormedSecret() {
+    /** A Mac that syncs only through Syncthing (6.3). */
+    @Test fun readsALinkWithoutAWorker() {
+        val link = PairingLink.parse("backlog://pair?k=$k")!!
+        assertNull(link.workerUrl)
+        assertEquals(secret, link.secret)
+    }
+
+    @Test fun needsAWellFormedSecretAndAUsableAddressIfAny() {
         assertNotNull(PairingLink.parse("backlog://pair?k=$k&u=https://a.workers.dev"))
         for (bad in listOf(
             "backlog://pair?u=https://a.workers.dev&k=short",
             "backlog://pair?u=https://a.workers.dev",
-            "backlog://pair?k=$k",
+            "backlog://pair?u=backlog&k=$k",
+            "backlog://pair?u=&k=$k",
             "backlog://pair?u=http://a.workers.dev&k=$k",
             "backlog://pair?u=%zz&k=$k",
             "backlog://other?u=https://a.workers.dev&k=$k",
