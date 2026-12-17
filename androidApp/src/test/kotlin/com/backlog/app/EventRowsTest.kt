@@ -171,4 +171,59 @@ class EventRowsTest {
         assertEquals("Event, Sam’s birthday, all day", EventText.spoken(birthday, null, formats, zone = zone))
         assertEquals("All day", EventText.span(birthday, formats, zone))
     }
+
+    /** D53: the reply, then the state, in TalkBack's words; the tag says "Tentative" or "Not responded" alone. */
+    @Test fun talkBackAddsTheReplyAndTheState() {
+        val formats = DateFormats.of(Locale.UK, is24Hour = true) { mapOf("Hm" to "HH:mm").getOrDefault(it, it) }
+        val zone = TimeZone.of("Asia/Kolkata")
+        val start = LocalDateTime(2026, 12, 17, 10, 0).toInstant(zone).toEpochMilliseconds()
+        val work = DeviceCalendar("w", "Work", "me", 0)
+        fun standup(reply: EventReply) = DeviceEvent.timed("1@0", "w", "Standup", null, 0, start, start + 30 * 60_000, reply)
+        assertEquals(
+            "Event, Standup, 10:00 to 10:30, Work, tentative, now on",
+            EventText.spoken(standup(EventReply.TENTATIVE), work, formats, inProgress = true, zone = zone),
+        )
+        assertEquals(
+            "Event, Standup, 10:00 to 10:30, Work, not responded, ended",
+            EventText.spoken(standup(EventReply.NEEDS_ACTION), work, formats, ended = true, zone = zone),
+        )
+        for (reply in listOf(EventReply.NONE, EventReply.ACCEPTED, EventReply.DECLINED)) {
+            assertEquals("Event, Standup, 10:00 to 10:30, Work", EventText.spoken(standup(reply), work, formats, zone = zone))
+            assertNull(EventText.reply(reply))
+        }
+        assertEquals("Tentative", EventText.reply(EventReply.TENTATIVE))
+        assertEquals("Not responded", EventText.reply(EventReply.NEEDS_ACTION))
+    }
+
+    /** The time tag (D53): the span, "Now – …" while it's on in Today only, and "All day". */
+    @Test fun theTimeTagSaysNowWhileItsOn() {
+        val formats = DateFormats.of(Locale.UK, is24Hour = true) { mapOf("Hm" to "HH:mm").getOrDefault(it, it) }
+        val zone = TimeZone.of("Asia/Kolkata")
+        val day = LocalDate(2026, 12, 17)
+        val start = LocalDateTime(day, kotlinx.datetime.LocalTime(17, 30)).toInstant(zone).toEpochMilliseconds()
+        val event = DeviceEvent.timed("1@0", "w", "Tentative", null, 0, start, start + 30 * 60_000, EventReply.NONE)
+        fun item(now: Long) = com.backlog.model.DeviceEventLayout.schedule(listOf(event), day, now, zone.id, hideEnded = false).items.single()
+        assertEquals("17:30 – 18:00", EventText.tag(item(start - 1), formats, zone = zone))
+        assertEquals("Now – 18:00", EventText.tag(item(start), formats, zone = zone))
+        assertEquals("17:30 – 18:00", EventText.tag(item(start), formats, live = false, zone = zone))
+        assertEquals("17:30 – 18:00", EventText.tag(item(start + 30 * 60_000), formats, zone = zone))
+        val allDay = DeviceEvent.allDay("2@0", "b", "Holiday", null, 0, day, day, EventReply.NONE)
+        val allDayItem = com.backlog.model.DeviceEventLayout.schedule(listOf(allDay), day, start, zone.id, hideEnded = false).items.single()
+        assertEquals("All day", EventText.tag(allDayItem, formats, zone = zone))
+    }
+
+    /** "5:30 – 6:00 pm": a shared am or pm is said once, on the side the locale puts it. */
+    @Test fun aTimeSpanSaysAmOrPmOnce() {
+        fun formats(locale: Locale, pattern: String) = DateFormats.of(locale, is24Hour = false) { if (it == "hm") pattern else it }
+        val uk = formats(Locale.UK, "h:mm a")
+        fun t(hour: Int, minute: Int) = kotlinx.datetime.LocalTime(hour, minute)
+        val pm = uk.time(t(18, 0)).substringAfter(' ')
+        assertEquals("5:30 – 6:00 $pm", uk.timeSpan(t(17, 30), t(18, 0)))
+        assertEquals("${uk.time(t(11, 30))} – ${uk.time(t(12, 30))}", uk.timeSpan(t(11, 30), t(12, 30)))
+        val korean = formats(Locale.KOREAN, "a h:mm")
+        val afternoon = korean.time(t(17, 30)).substringBefore(' ')
+        assertEquals("$afternoon 5:30 – 6:00", korean.timeSpan(t(17, 30), t(18, 0)))
+        val day = DateFormats.of(Locale.UK, is24Hour = true) { if (it == "Hm") "HH:mm" else it }
+        assertEquals("17:30 – 18:00", day.timeSpan(t(17, 30), t(18, 0)))
+    }
 }

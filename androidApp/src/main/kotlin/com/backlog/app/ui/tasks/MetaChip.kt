@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -57,7 +58,10 @@ enum class ChipEmphasis {
  * [text] draws the icon alone. Tabular figures, so a count or a time doesn't
  * jitter as it changes. [iconTint] colours the icon alone, such as a list's.
  * [trailingIcons] are marks after the text, such as repeat, and [trailing]
- * anything else there, drawn in the chip's content colour.
+ * anything else there, drawn in the chip's content colour. [leading] goes
+ * before the text where an icon would, such as an event's calendar dot.
+ * [container] and [content], when given, replace the emphasis's colours,
+ * as an event's time tag does with its calendar's pair (D53).
  */
 @Composable
 fun MetaChip(
@@ -69,15 +73,20 @@ fun MetaChip(
     iconTint: Color? = null,
     maxWidth: Dp = 160.dp,
     rolls: Boolean = false,
+    container: Color = Color.Unspecified,
+    content: Color = Color.Unspecified,
+    leading: (@Composable (tint: Color) -> Unit)? = null,
     trailing: (@Composable (tint: Color) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val (container, content) = when (emphasis) {
+    val (emphasisContainer, emphasisContent) = when (emphasis) {
         ChipEmphasis.PLAIN -> colors.surfaceContainerHigh to colors.onSurfaceVariant
         ChipEmphasis.TODAY -> colors.primaryContainer to colors.onPrimaryContainer
         ChipEmphasis.OVERDUE -> colors.errorContainer to colors.onErrorContainer
         ChipEmphasis.CONTEXT -> contextPalette.let { it.container to it.onContainer }
     }
+    val container = container.takeOrElse { emphasisContainer }
+    val content = content.takeOrElse { emphasisContent }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -86,6 +95,7 @@ fun MetaChip(
             .background(container, if (emphasis == ChipEmphasis.CONTEXT) BackLogShapes.Pill else BackLogShapes.MetaChip)
             .padding(horizontal = if (emphasis == ChipEmphasis.CONTEXT) 9.dp else 8.dp, vertical = 2.dp),
     ) {
+        leading?.invoke(content)
         if (icon != null) SymbolIcon(icon, label = null, Modifier.size(14.dp), iconTint ?: content)
         val weight = if (emphasis == ChipEmphasis.PLAIN) FontWeight.Normal else FontWeight.SemiBold
         if (rolls) {

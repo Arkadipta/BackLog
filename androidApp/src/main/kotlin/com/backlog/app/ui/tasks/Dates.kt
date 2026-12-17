@@ -28,6 +28,8 @@ class DateFormats(
     private val longDay: DateTimeFormatter,
     private val monthAndYear: DateTimeFormatter,
     private val narrowWeekday: DateTimeFormatter,
+    /** The am/pm marker alone, in a 12-hour locale; null in a 24-hour one. */
+    private val marker: DateTimeFormatter? = null,
 ) {
     /** A due chip's text, as on the Mac: "Tomorrow 17:00", "Mon", "5 Dec", "5 Dec 2027". */
     fun due(date: LocalDate, time: LocalTime?, today: LocalDate): String {
@@ -43,6 +45,23 @@ class DateFormats(
 
     /** "17:00". */
     fun time(time: LocalTime): String = this.time.format(time.toJavaLocalTime())
+
+    /**
+     * "17:30 – 18:00", or "5:30 – 6:00 pm" where both have the same am or
+     * pm, which is then said once, on the side the locale puts it ("오후 5:30 – 6:00").
+     */
+    fun timeSpan(start: LocalTime, end: LocalTime): String {
+        val from = time(start)
+        val to = time(end)
+        val marker = this.marker ?: return "$from – $to"
+        val a = marker.format(start.toJavaLocalTime())
+        if (a != marker.format(end.toJavaLocalTime()) || a.isEmpty()) return "$from – $to"
+        return when {
+            from.endsWith(a) && to.endsWith(a) -> "${from.removeSuffix(a).trimEnd(' ', '\u00A0', '\u202F')} – $to"
+            from.startsWith(a) && to.startsWith(a) -> "$from – ${to.removePrefix(a).trimStart(' ', '\u00A0', '\u202F')}"
+            else -> "$from – $to"
+        }
+    }
 
     /** "14 Dec 2026". */
     fun dayAndYear(date: LocalDate): String = dayOfYear.format(date.toJavaLocalDate())
@@ -72,6 +91,7 @@ class DateFormats(
                 longDay = formatter("EEEEdMMMM"),
                 monthAndYear = formatter("MMMMyyyy"),
                 narrowWeekday = DateTimeFormatter.ofPattern("EEEEE", locale),
+                marker = if (is24Hour) null else DateTimeFormatter.ofPattern("a", locale),
             )
         }
     }

@@ -45,6 +45,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.backlog.app.data.Message
+import com.backlog.app.R
+import com.backlog.app.ui.common.SegmentPosition
+import com.backlog.app.ui.common.SegmentedRow
+import com.backlog.app.ui.common.SegmentedGroup
+import com.backlog.app.ui.common.SymbolIcon
+import com.backlog.app.ui.tasks.ChipEmphasis
+import com.backlog.app.ui.tasks.MetaChip
+import com.backlog.app.ui.theme.eventColors
+import com.backlog.model.EventReply
 import com.backlog.app.ui.common.LocalGraph
 import com.backlog.app.ui.common.PreviewSurface
 import com.backlog.app.ui.common.PreviewTones
@@ -76,12 +85,40 @@ internal object EventText {
             is EventTiming.Timed -> "${time(t.startMs, formats, zone)} – ${time(t.endMs, formats, zone)}"
         }
 
-    /** What TalkBack reads, as VoiceOver does on the Mac: "Event, Standup, 10:00 to 10:30, Work", and "ended" in the strip once it has. */
+    /**
+     * An event row's time tag (D53): "5:30 – 6:00 pm", "All day", or "Now – 6:00 pm" while it's on. [live] false
+     * (the calendar's agenda) never says "Now".
+     */
+    fun tag(item: ScheduleItem, formats: DateFormats, live: Boolean = true, zone: TimeZone = TimeZone.currentSystemDefault()): String =
+        when (val t = item.event.timing) {
+            is EventTiming.AllDay -> "All day"
+            is EventTiming.Timed -> if (live && item.inProgress) {
+                "Now – ${time(t.endMs, formats, zone)}"
+            } else {
+                formats.timeSpan(localTime(t.startMs, zone), localTime(t.endMs, zone))
+            }
+        }
+
+    @OptIn(ExperimentalTime::class)
+    private fun localTime(ms: Long, zone: TimeZone) = Instant.fromEpochMilliseconds(ms).toLocalDateTime(zone).time
+
+    /** The reply tag (D53): only tentative and unanswered invitations have one. */
+    fun reply(reply: EventReply): String? = when (reply) {
+        EventReply.TENTATIVE -> "Tentative"
+        EventReply.NEEDS_ACTION -> "Not responded"
+        EventReply.NONE, EventReply.ACCEPTED, EventReply.DECLINED -> null
+    }
+
+    /**
+     * What TalkBack reads, as VoiceOver does on the Mac: "Event, Standup, 10:00 to 10:30, Work", then the reply and,
+     * in Today, the state (D53): "…, Work, tentative, now on", or "…, ended".
+     */
     fun spoken(
         event: DeviceEvent,
         calendar: DeviceCalendar?,
         formats: DateFormats,
         ended: Boolean = false,
+        inProgress: Boolean = false,
         zone: TimeZone = TimeZone.currentSystemDefault(),
     ): String = listOfNotNull(
         "Event",
@@ -91,6 +128,8 @@ internal object EventText {
             is EventTiming.Timed -> "${time(t.startMs, formats, zone)} to ${time(t.endMs, formats, zone)}"
         },
         calendar?.title,
+        reply(event.reply)?.lowercase(),
+        "now on".takeIf { inProgress && !ended },
         "ended".takeIf { ended },
     ).joinToString(", ")
 }
@@ -166,6 +205,95 @@ internal fun ScheduleStrip(
         }
     }
 }
+
+/**
+ * An event as one row of a segmented group (D53), sized like a task row: a
+ * 30 dp badge in its calendar's pair where a task has its checkbox, the
+ * title, then the time tag, the calendar's tag and, for a tentative or
+ * unanswered invitation, the reply. There's no checkbox, swipe, menu or
+ * drag: a tap opens it in the phone's calendar app (D51).
+ *
+ * @param live Today's rows: an ended event is drawn at reduced emphasis
+ *   and one that's on reads "Now". The calendar's agenda shows the whole
+ *   day as it is (false).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun EventRow(
+    item: ScheduleItem,
+    calendar: DeviceCalendar?,
+    formats: DateFormats,
+    onOpen: (DeviceEvent) -> Unit,
+    modifier: Modifier = Modifier,
+    position: SegmentPosition = SegmentPosition.SINGLE,
+    live: Boolean = true,
+) {
+    val event = item.event
+    val ended = live && item.ended
+    val pair = eventColors(event.color)
+    val colors = MaterialTheme.colorScheme
+    val spoken = EventText.spoken(event, calendar, formats, ended = ended, inProgress = live && item.inProgress)
+    // An ended event's badge and tags step back, and its title greys (D53).
+    val emphasis = if (ended) ENDED_TAG_ALPHA else 1f
+    SegmentedRow(position, modifier) {
+        Row(
+            Modifier
+                // Before the click, so its own semantics (a long press among them) are replaced.
+                .clearAndSetSemantics {
+                    contentDescription = spoken
+                    role = Role.Button
+                    onClick("Open in Calendar") { onOpen(event); true }
+                }
+                .opensOnTap { onOpen(event) }
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(start = 4.dp, top = 8.dp, end = 12.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp).alpha(emphasis)) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(30.dp).background(pair.container, BADGE_SHAPE)) {
+                    SymbolIcon(R.drawable.ic_calendar_today, label = null, Modifier.size(18.dp), pair.content)
+                }
+            }
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f).padding(start = 6.dp, top = 13.dp, bottom = 12.dp),
+            ) {
+                Text(
+                    event.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (ended) colors.onSurfaceVariant else colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.alpha(emphasis),
+                ) {
+                    // Emphasised, as a task's Today chip is, in the calendar's pair.
+                    MetaChip(
+                        EventText.tag(item, formats, live),
+                        icon = R.drawable.ic_schedule,
+                        emphasis = ChipEmphasis.TODAY,
+                        container = pair.container,
+                        content = pair.content,
+                        maxWidth = 220.dp,
+                    )
+                    if (calendar != null) {
+                        MetaChip(calendar.title, maxWidth = 140.dp, leading = { Box(Modifier.size(8.dp).background(pair.content, CircleShape)) })
+                    }
+                    EventText.reply(event.reply)?.let { MetaChip(it) }
+                }
+            }
+        }
+    }
+}
+
+/** The badge where a task has its checkbox: 30 dp, with 10 dp corners (D53). */
+private val BADGE_SHAPE = RoundedCornerShape(10.dp)
+
+/** An ended event's badge and tags in Today (D53). */
+internal const val ENDED_TAG_ALPHA = 0.6f
 
 /** The events of a day in the calendar: the whole day, nothing faded (D51 fades only Today's strip). */
 internal fun List<EventOnDay>.asSchedule(): List<ScheduleItem> = map { ScheduleItem(it, ended = false) }
@@ -256,4 +384,23 @@ internal fun ScheduleStripPreview() = PreviewTones {
 internal fun ScheduleStripLargePreview() = PreviewSurface(Tone.LIGHT) {
     val formats = rememberDateFormats()
     ScheduleStrip(PreviewEvents.todaySchedule().items, PreviewEvents.calendarsById, formats, onOpen = {}, Modifier.padding(12.dp))
+}
+
+/**
+ * Each calendar's pair in light, dark and black (D53): the hard cases, a
+ * light yellow and a dark blue (drawn ended), and the handoff's green.
+ */
+@Preview(name = "Event colours", widthDp = 390)
+@Composable
+internal fun EventColorsPreview() = PreviewTones {
+    val formats = rememberDateFormats()
+    val schedule = PreviewEvents.handoffSchedule()
+    val base = schedule.items.first()
+    val calendars = listOf(PreviewEvents.lightYellow, PreviewEvents.darkBlue, PreviewEvents.handoffCalendar)
+    Column(Modifier.padding(12.dp)) {
+        SegmentedGroup(calendars) { calendar, position ->
+            val event = base.event.copy(id = "colours-${calendar.id}", calendarId = calendar.id, title = calendar.title, color = calendar.color)
+            EventRow(base.copy(onDay = base.onDay.copy(event = event), ended = calendar == PreviewEvents.darkBlue), calendar, formats, onOpen = {}, position = position)
+        }
+    }
 }

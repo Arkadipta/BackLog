@@ -72,6 +72,32 @@ internal object PreviewEvents {
         return DeviceEventLayout.schedule(events(today, zone), today, eleven, zone.id, hideEnded = false)
     }
 
+    /** Today's strip at 11:00, as the handoff's six-event case: an all-day event, one ended, one on, one tentative (D53). */
+    fun sixEvents(): Schedule = todaySchedule().let { all -> all.copy(items = all.items.filterNot { it.event.title == "Design conference" }) }
+
+    /** The handoff's calendar (`today.png`): a green one named "Test". */
+    val handoffCalendar = DeviceCalendar("5", "Test", "me@mail.example", 0xFF0BB656.toInt())
+
+    /** For [EventColors]' previews and tests: a light yellow and a dark blue calendar, the hard cases (D53). */
+    val lightYellow = DeviceCalendar("6", "Lemon", "me@mail.example", 0xFFFFF59D.toInt())
+    val darkBlue = DeviceCalendar("7", "Navy", "me@mail.example", 0xFF1A237E.toInt())
+
+    /** The handoff's two tentative events in "Test", 5:30–6:00 pm and 9:00–10:00 pm, seen at 11:00. */
+    fun handoffSchedule(): Schedule {
+        val zone = TimeZone.currentSystemDefault()
+        val today = today()
+        fun at(hour: Int, minute: Int = 0) = LocalDateTime(today, LocalTime(hour, minute)).toInstant(zone).toEpochMilliseconds()
+        val color = handoffCalendar.color
+        val events = listOf(
+            DeviceEvent.timed(EventLink.id(200, at(17, 30)), handoffCalendar.id, "Tentative", null, color, at(17, 30), at(18), EventReply.NONE),
+            DeviceEvent.timed(EventLink.id(201, at(21)), handoffCalendar.id, "Tentative", null, color, at(21), at(22), EventReply.NONE),
+        )
+        return DeviceEventLayout.schedule(events, today, at(11), zone.id, hideEnded = false)
+    }
+
+    /** Every calendar a preview may name. */
+    val allById: Map<String, DeviceCalendar> = (calendars + handoffCalendar + lightYellow + darkBlue).associateBy { it.id }
+
     /** Each day of the week around today that has events. */
     fun days(): Map<LocalDate, List<EventOnDay>> {
         val zone = TimeZone.currentSystemDefault()

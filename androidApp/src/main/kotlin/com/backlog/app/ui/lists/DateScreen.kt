@@ -1,6 +1,15 @@
 package com.backlog.app.ui.lists
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
+import com.backlog.app.events.PreviewEvents
+import com.backlog.app.ui.common.PreviewSurface
+import com.backlog.app.ui.quickadd.NewTaskButton
+import com.backlog.app.ui.tasks.PreviewTasks
+import com.backlog.app.ui.theme.Tone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,7 +22,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.backlog.app.R
-import com.backlog.app.events.ScheduleStrip
+import com.backlog.app.events.EventRow
 import com.backlog.app.events.rememberOpenEvent
 import com.backlog.app.data.AppGraph
 import com.backlog.app.ui.Route
@@ -156,8 +165,9 @@ internal fun DatePage(
             item("schedule-header") {
                 GroupHeader("Schedule", colors.primary, Modifier.animateItem(), top = LABEL_FIRST_TOP, bottom = LABEL_BOTTOM, count = counted(schedule.size, "event"))
             }
-            item("schedule", contentType = "events") {
-                ScheduleStrip(schedule, events.calendars, formats, openEvent, Modifier.animateItem())
+            // In the shared order: all-day events, then timed ones by start (D51).
+            segmentedItems(schedule, key = { "event:" + it.onDay.key }, contentType = { "event" }) { event, position ->
+                EventRow(event, events.calendars[event.event.calendarId], formats, openEvent, Modifier.animateItem(), position)
             }
         }
         if (sections.isEmpty() && allClear) {
@@ -210,3 +220,44 @@ internal fun DatePage(
 private val LABEL_TOP = 22.dp
 private val LABEL_FIRST_TOP = 6.dp
 private val LABEL_BOTTOM = 10.dp
+
+/** Today's tasks in the previews: the landlord overdue, then the laundry and the plants. */
+private fun previewSections(): List<DueSection> {
+    val byTitle = PreviewTasks.rows.associateBy { it.task.title }
+    return listOf(
+        DueSection(DueGroup.OVERDUE, listOf(byTitle.getValue("Waiting on the landlord about the boiler, who said he'd call back"))),
+        DueSection(DueGroup.TODAY, listOf(byTitle.getValue("Do laundry"), byTitle.getValue("Water the plants"))),
+    )
+}
+
+@Composable
+private fun TodayPreview(schedule: Schedule, tone: Tone = Tone.DARK, fontScale: Float = 1f) = PreviewSurface(tone) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+        DatePage(
+            planned = false, previewSections(), PreviewTasks.context, rememberDateFormats(), PreviewTasks.actions, Expansions.NONE,
+            DateEvents(schedule, PreviewEvents.allById), allClear = false,
+            openTask = {}, openEvent = {}, onBack = {}, button = { NewTaskButton(medium = true) {} },
+        )
+    }
+}
+
+@Preview(name = "Today, no events", widthDp = 390, heightDp = 900)
+@Composable
+internal fun TodayNoEvents() = TodayPreview(Schedule(emptyList(), null))
+
+@Preview(name = "Today, 2 events (the handoff's)", widthDp = 390, heightDp = 1000)
+@Composable
+internal fun TodayTwoEvents() = TodayPreview(PreviewEvents.handoffSchedule())
+
+@Preview(name = "Today, 6 events", widthDp = 390, heightDp = 1500)
+@Composable
+internal fun TodaySixEvents() = TodayPreview(PreviewEvents.sixEvents())
+
+@Preview(name = "Today, 6 events, light", widthDp = 390, heightDp = 1500)
+@Composable
+internal fun TodaySixEventsLight() = TodayPreview(PreviewEvents.sixEvents(), Tone.LIGHT)
+
+@Preview(name = "Today, 6 events, 1.3× text", widthDp = 390, heightDp = 1800)
+@Composable
+internal fun TodaySixEventsLargeText() = TodayPreview(PreviewEvents.sixEvents(), fontScale = 1.3f)
