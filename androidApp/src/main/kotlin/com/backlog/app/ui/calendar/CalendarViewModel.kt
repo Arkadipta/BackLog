@@ -9,6 +9,8 @@ import com.backlog.app.ui.tasks.quoted
 import com.backlog.app.ui.tasks.rowContext
 import com.backlog.model.CalendarDay
 import com.backlog.model.CalendarEntry
+import com.backlog.model.DeviceCalendar
+import com.backlog.model.EventOnDay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,8 +34,18 @@ data class CalendarState(
     val days: Map<LocalDate, CalendarDay>,
     val context: RowContext,
     val showsCompleted: Boolean,
+    /**
+     * The phone's calendar events (D51) on the days read, by date, in the
+     * shared order. A separate input, never a `CalendarEntry`, so the drag,
+     * the drops and the dots' counts can't reach one.
+     */
+    val events: Map<LocalDate, List<EventOnDay>> = emptyMap(),
+    /** The calendars by id, for the words TalkBack reads. */
+    val calendars: Map<String, DeviceCalendar> = emptyMap(),
 ) {
     val selectedDay: CalendarDay? get() = days[selected]
+
+    val selectedEvents: List<EventOnDay> get() = events[selected].orEmpty()
 }
 
 /** Why a ghost doesn't move, as the Mac says it (5.1). */
@@ -60,6 +72,13 @@ class CalendarViewModel(private val graph: AppGraph) : ViewModel() {
         dates.calendarRange(range.start, range.endInclusive, completed).map { days -> days.associateBy { it.date } to completed }
     }
 
+    /** The same three months' events, with the calendars' names. */
+    private val events = combine(month, dates.currentDate, dates.firstDayOfWeek) { month, today, first ->
+        CalendarMonths.range(month ?: today, first)
+    }.distinctUntilChanged().flatMapLatest { range ->
+        graph.events.days(range.start, range.endInclusive)
+    }.combine(graph.events.calendarsById) { events, calendars -> events to calendars }
+
     val state: StateFlow<CalendarState?> = combine(
         dates.currentDate,
         picked,
@@ -68,6 +87,8 @@ class CalendarViewModel(private val graph: AppGraph) : ViewModel() {
         graph.data.rowContext(),
     ) { today, picked, first, (days, completed), context ->
         CalendarState(today, picked ?: today, first, days, context, completed)
+    }.combine(events) { state, (events, calendars) ->
+        state.copy(events = events, calendars = calendars)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun select(day: LocalDate) {

@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.backlog.app.data.AppContainer
 import com.backlog.app.data.AppGraph
@@ -49,6 +50,11 @@ fun BackLogApp(container: AppContainer) {
                     LocalSnackbars provides remember { SnackbarHostState() },
                 ) {
                     ShowMessages(s.graph)
+                    // Calendar access can be granted or taken away in the phone's settings meanwhile (D51).
+                    LifecycleResumeEffect(s.graph) {
+                        s.graph.events.checkAccess()
+                        onPauseOrDispose { }
+                    }
                     AskToNotify(s.graph)
                     BackLogNavHost(container.toOpen)
                 }

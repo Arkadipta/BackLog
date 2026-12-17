@@ -2,6 +2,9 @@ package com.backlog.app.data
 
 import android.content.Context
 import com.backlog.LocalData
+import com.backlog.app.events.DeviceEvents
+import com.backlog.app.events.EventSource
+import com.backlog.app.events.NoEventSource
 import com.backlog.app.remind.PendingReminders
 import com.backlog.app.remind.ReminderEvent
 import com.backlog.app.remind.ReminderScheduler
@@ -44,6 +47,7 @@ sealed interface DataState {
  * @param reminderSystem null schedules no reminders, for tests.
  * @param syncSystem null can't sync, for tests.
  * @param widgetSystem null has no list widgets to keep current, for tests.
+ * @param eventSource the phone's calendars (D51); tests pass a fake.
  */
 class AppContainer(
     context: Context,
@@ -54,6 +58,7 @@ class AppContainer(
     private val syncRecord: SyncRecord = SyncRecord(context),
     private val syncTiming: SyncController.Timing = SyncController.Timing(),
     private val widgetSystem: WidgetSystem? = null,
+    private val eventSource: EventSource = NoEventSource,
     private val openData: suspend () -> LocalData,
 ) {
     private val appContext = context.applicationContext
@@ -86,8 +91,12 @@ class AppContainer(
                     // The process may stop soon after a widget's tick is written.
                     ListWidgets(data, system, scope, wallpaperColors = settings.wallpaperColors) { scheduler?.replan(data.reminders) }
                 }
-                val graph = AppGraph(data, settings, scope, reminderSystem, scheduler, sync, widgets)
-                forwardTimeChanges(appContext, graph.data.dates)
+                val events = DeviceEvents(eventSource, settings, data.dates, data::nowMillis)
+                val graph = AppGraph(data, settings, scope, reminderSystem, scheduler, sync, widgets, events)
+                forwardTimeChanges(appContext) {
+                    data.dates.timeChanged()
+                    events.timeChanged()
+                }
                 // Now, and at each midnight: the date emits when collected, then on each new day (5.22).
                 launch { graph.data.dates.currentDate.collect { graph.data.sweepCompleted() } }
                 scheduler?.let { launch { it.follow(graph.data.reminders) } }
@@ -137,7 +146,10 @@ class AppContainer(
                 data.reminders.snooze(event.taskId, event.minutes)
                 scheduler.dismiss(event.taskId)
             }
-            ReminderEvent.TimeChanged -> data.dates.timeChanged()
+            ReminderEvent.TimeChanged -> {
+                data.dates.timeChanged()
+                graph().events.timeChanged()
+            }
             // Every one plans again below, which also brings in what has come within 14 days.
             is ReminderEvent.Ring, ReminderEvent.AlarmsLost -> Unit
         }
@@ -171,6 +183,8 @@ class AppGraph(
     val sync: SyncController? = null,
     /** Null where there are no list widgets to keep current, as in most tests. */
     val widgets: ListWidgets? = null,
+    /** The phone's calendar events (D51); none unless a source is given. */
+    val events: DeviceEvents = DeviceEvents(NoEventSource, settings, data.dates, data::nowMillis),
 ) {
     val messages = Messages()
     val writes = Writes(scope, messages::show)

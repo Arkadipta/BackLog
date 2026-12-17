@@ -19,6 +19,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.backlog.LocalData
 import com.backlog.app.data.AppContainer
 import com.backlog.app.data.AppSettings
+import com.backlog.app.events.FakeEventSource
 import com.backlog.app.remind.PendingReminders
 import com.backlog.app.remind.ReminderSystem
 import com.backlog.app.sync.SyncController
@@ -42,6 +43,9 @@ abstract class AppHarness {
     protected lateinit var data: LocalData
     protected lateinit var settings: AppSettings
 
+    /** The phone's calendars as the app sees them (5.27): none, with access, until a test adds some. */
+    protected val events = FakeEventSource()
+
     /** Added to the real time to give the app's. */
     @Volatile protected var clockOffset = 0L
 
@@ -61,6 +65,7 @@ abstract class AppHarness {
         widgetSystem: WidgetSystem? = null,
     ) = AppContainer(
         context, settings, reminderSystem, PendingReminders(context, PENDING), syncSystem, SyncRecord(context, SYNC), syncTiming, widgetSystem,
+        eventSource = events,
     ) { data }
 
     /** With no [reminderSystem], nothing is scheduled and nothing asks to notify. */

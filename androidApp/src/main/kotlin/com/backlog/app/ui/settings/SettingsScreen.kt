@@ -91,6 +91,9 @@ fun SettingsScreen(open: (Route) -> Unit, onBack: () -> Unit) {
             SettingsRow("Contexts", "Rename, merge and delete", chevron = true) { open(ContextsSettingsRoute) }
             SettingsRow("Statuses", "Add, rename, reorder and delete", chevron = true) { open(StatusesSettingsRoute) }
 
+            SettingsHeader("Calendar events")
+            EventsSettings(graph)
+
             SettingsHeader("Data")
             Data(scroll)
         }
