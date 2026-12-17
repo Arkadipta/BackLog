@@ -87,7 +87,7 @@ enum EventKitConversion {
         let title = event.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines)
         let color = calendar.map { EventColor.argb($0.cgColor) } ?? EventColor.argb(.systemGray)
-        let declined = event.attendees?.first(where: \.isCurrentUser)?.participantStatus == .declined
+        let reply = Self.reply(event.attendees?.first(where: \.isCurrentUser)?.participantStatus)
         if event.isAllDay {
             var days = Calendar(identifier: .gregorian)
             // An all-day event floats: EventKit gives its midnights in this Mac's zone.
@@ -96,14 +96,27 @@ enum EventKitConversion {
             return DeviceEvent.companion.allDay(
                 id: id, calendarId: calendar?.calendarIdentifier ?? "", title: title.isEmpty ? "New Event" : title,
                 location: location?.isEmpty == false ? location : nil, color: color, first: first, last: last,
-                declined: declined
+                reply: reply
             )
         }
         return DeviceEvent.companion.timed(
             id: id, calendarId: calendar?.calendarIdentifier ?? "", title: title.isEmpty ? "New Event" : title,
             location: location?.isEmpty == false ? location : nil, color: color, startMs: startMs, endMs: endMs,
-            declined: declined
+            reply: reply
         )
+    }
+
+    /// Your reply to an invitation (D53), from your own attendee's status:
+    /// pending is an invitation not yet answered. Anything else, and an event
+    /// with no current user among its attendees, is none.
+    static func reply(_ status: EKParticipantStatus?) -> EventReply {
+        switch status {
+        case .accepted: .accepted
+        case .tentative: .tentative
+        case .pending: .needsAction
+        case .declined: .declined
+        default: .none
+        }
     }
 
     /// An all-day event's first and last dates, both included. EventKit ends

@@ -49,6 +49,20 @@ sealed interface EventTiming {
     data class Timed(val startMs: Long, val endMs: Long) : EventTiming
 }
 
+/**
+ * Your reply to an event's invitation (D53), as the OS gives it. An event you
+ * organise, or one with no attendees, is [NONE].
+ */
+enum class EventReply {
+    NONE,
+    ACCEPTED,
+    TENTATIVE,
+
+    /** Invited, and not yet answered: Android's "invited", EventKit's "pending". */
+    NEEDS_ACTION,
+    DECLINED,
+}
+
 /** One occurrence of an event. A repeating event comes as one of these per occurrence, from the OS. */
 data class DeviceEvent(
     /** Unique per occurrence: the OS's event id plus the occurrence's start. */
@@ -59,23 +73,26 @@ data class DeviceEvent(
     /** ARGB: the event's own colour, or its calendar's, as the OS resolves it. */
     val color: Int,
     val timing: EventTiming,
-    /** You've declined the invitation (D51's "Hide declined invitations"). */
-    val declined: Boolean,
+    /** Your reply to its invitation (D53). */
+    val reply: EventReply,
 ) {
     val isAllDay: Boolean get() = timing is EventTiming.AllDay
+
+    /** You've declined the invitation (D51's "Hide declined invitations"). */
+    val declined: Boolean get() = reply == EventReply.DECLINED
 
     companion object {
         /** An all-day event, for callers that would rather not build an [EventTiming]. */
         fun allDay(
             id: String, calendarId: String, title: String, location: String?, color: Int,
-            first: LocalDate, last: LocalDate, declined: Boolean,
-        ) = DeviceEvent(id, calendarId, title, location, color, EventTiming.AllDay(first, last), declined)
+            first: LocalDate, last: LocalDate, reply: EventReply,
+        ) = DeviceEvent(id, calendarId, title, location, color, EventTiming.AllDay(first, last), reply)
 
         /** A timed event, for callers that would rather not build an [EventTiming]. */
         fun timed(
             id: String, calendarId: String, title: String, location: String?, color: Int,
-            startMs: Long, endMs: Long, declined: Boolean,
-        ) = DeviceEvent(id, calendarId, title, location, color, EventTiming.Timed(startMs, endMs), declined)
+            startMs: Long, endMs: Long, reply: EventReply,
+        ) = DeviceEvent(id, calendarId, title, location, color, EventTiming.Timed(startMs, endMs), reply)
     }
 }
 
@@ -116,6 +133,11 @@ data class ScheduleItem(
     val onDay: EventOnDay,
     /** A timed event whose end is at or before now; the apps fade it. Never true for an all-day one. */
     val ended: Boolean,
+    /**
+     * A timed event that has started (its start is at or before now) and not
+     * yet ended (D53). Never true for an all-day one, nor together with [ended].
+     */
+    val inProgress: Boolean = false,
 ) {
     val event: DeviceEvent get() = onDay.event
 }
@@ -125,10 +147,13 @@ data class Schedule(
     /** Today's all-day events, then its timed events by start. Empty hides the strip. */
     val items: List<ScheduleItem>,
     /**
-     * When the strip next changes (the next end of one of today's timed
-     * events that hasn't ended), in epoch ms, or null when nothing ends
-     * before midnight. The apps set a timer for it instead of polling; the
-     * date changing at midnight comes through their usual date signal.
+     * When the strip next changes, in epoch ms: the next start or end, after
+     * now and up to midnight, of one of the strip's timed events, so an event
+     * turns in progress when it starts and ended when it ends (D53). Null when
+     * nothing starts or ends before midnight. An event the strip has dropped
+     * (ended, with "Hide events that have ended") doesn't count. The apps set
+     * a timer for it instead of polling; the date changing at midnight comes
+     * through their usual date signal.
      */
     val nextChangeMs: Long?,
 )
@@ -187,7 +212,8 @@ object DeviceEventLayout {
     /**
      * Today's Schedule strip (D51): today's all-day events, then the timed
      * events that cover [today], in [days]'s order. A timed event that has
-     * ended at [nowMs] is kept and marked ended, or left out with [hideEnded].
+     * ended at [nowMs] is kept and marked ended, or left out with [hideEnded];
+     * one that has started and not ended is marked in progress.
      */
     fun schedule(
         events: List<DeviceEvent>,
@@ -200,11 +226,13 @@ object DeviceEventLayout {
         val items = placed.mapNotNull { onDay ->
             val timing = onDay.event.timing
             val ended = timing is EventTiming.Timed && timing.endMs <= nowMs
-            if (ended && hideEnded) null else ScheduleItem(onDay, ended)
+            val inProgress = timing is EventTiming.Timed && !ended && timing.startMs <= nowMs
+            if (ended && hideEnded) null else ScheduleItem(onDay, ended, inProgress)
         }
         val midnight = today.plus(1, DateTimeUnit.DAY).atStartOfDayIn(TimeZone.of(zone)).toEpochMilliseconds()
         val nextChange = items.asSequence()
-            .mapNotNull { (it.event.timing as? EventTiming.Timed)?.endMs }
+            .mapNotNull { it.event.timing as? EventTiming.Timed }
+            .flatMap { sequenceOf(it.startMs, it.endMs) }
             .filter { it in (nowMs + 1)..midnight }
             .minOrNull()
         return Schedule(items, nextChange)

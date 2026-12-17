@@ -24,11 +24,11 @@ class DeviceEventLayoutTest {
     private fun at(zone: String, y: Int, m: Int, day: Int, h: Int, min: Int = 0): Long =
         LocalDateTime(y, m, day, h, min).toInstant(TimeZone.of(zone)).toEpochMilliseconds()
 
-    private fun timed(id: String, start: Long, end: Long, title: String = id, calendar: String = "work", declined: Boolean = false) =
-        DeviceEvent.timed(id, calendar, title, null, 0xFF3366CC.toInt(), start, end, declined)
+    private fun timed(id: String, start: Long, end: Long, title: String = id, calendar: String = "work", reply: EventReply = EventReply.NONE) =
+        DeviceEvent.timed(id, calendar, title, null, 0xFF3366CC.toInt(), start, end, reply)
 
     private fun allDay(id: String, first: LocalDate, last: LocalDate = first, title: String = id, calendar: String = "work") =
-        DeviceEvent.allDay(id, calendar, title, null, 0xFF33CC66.toInt(), first, last, declined = false)
+        DeviceEvent.allDay(id, calendar, title, null, 0xFF33CC66.toInt(), first, last, EventReply.NONE)
 
     private fun List<EventDay>.on(date: LocalDate): List<EventOnDay> = single { it.date == date }.events
 
@@ -268,6 +268,7 @@ class DeviceEventLayoutTest {
         val strip = DeviceEventLayout.schedule(events, today, now, kolkata, hideEnded = false)
         assertEquals(listOf("holiday", "standup", "review", "lunch", "call"), strip.items.map { it.event.id })
         assertEquals(listOf(false, true, true, false, false), strip.items.map { it.ended })
+        assertEquals(listOf(false, false, false, true, false), strip.items.map { it.inProgress })
         assertEquals(at(kolkata, 2026, 12, 20, 13), strip.nextChangeMs)
 
         val hiding = DeviceEventLayout.schedule(events, today, now, kolkata, hideEnded = true)
@@ -277,7 +278,7 @@ class DeviceEventLayoutTest {
     }
 
     @Test
-    fun theStripKeepsAnEventThatRunsIntoTomorrowButDoesNotWaitForItsEnd() {
+    fun theStripKeepsAnEventThatRunsIntoTomorrowAndWaitsForItsStartButNotItsEnd() {
         val today = d(2026, 12, 20)
         val now = at(kolkata, 2026, 12, 20, 18)
         val overnight = timed("flight", at(kolkata, 2026, 12, 20, 22), at(kolkata, 2026, 12, 21, 6))
@@ -288,7 +289,11 @@ class DeviceEventLayoutTest {
         assertEquals(listOf(true, false), strip.items.map { it.ended })
         assertEquals(0 to 360, strip.items[0].onDay.minutes())
         assertEquals(1320 to 1440, strip.items[1].onDay.minutes())
-        assertNull(strip.nextChangeMs)
+        assertEquals(at(kolkata, 2026, 12, 20, 22), strip.nextChangeMs)
+
+        val onBoard = DeviceEventLayout.schedule(listOf(overnight), today, at(kolkata, 2026, 12, 20, 23), kolkata, hideEnded = false)
+        assertTrue(onBoard.items.single().inProgress)
+        assertNull(onBoard.nextChangeMs)
     }
 
     @Test
@@ -319,6 +324,87 @@ class DeviceEventLayoutTest {
         assertNull(allEnded.nextChangeMs)
     }
 
+    // In progress, and when the strip changes (D53)
+
+    @Test
+    fun anEventIsInProgressFromItsStartToJustBeforeItsEnd() {
+        val today = d(2026, 12, 20)
+        val start = at(kolkata, 2026, 12, 20, 10)
+        val end = at(kolkata, 2026, 12, 20, 11)
+        val e = timed("standup", start, end)
+        fun item(now: Long) = DeviceEventLayout.schedule(listOf(e), today, now, kolkata, hideEnded = false).items.single()
+
+        assertEquals(false to false, item(start - 1).let { it.inProgress to it.ended })
+        assertEquals(true to false, item(start).let { it.inProgress to it.ended })
+        assertEquals(true to false, item(end - 1).let { it.inProgress to it.ended })
+        assertEquals(false to true, item(end).let { it.inProgress to it.ended })
+    }
+
+    @Test
+    fun anAllDayEventIsNeverInProgress() {
+        val today = d(2026, 12, 20)
+        val events = listOf(allDay("holiday", today), allDay("trip", d(2026, 12, 19), d(2026, 12, 21)))
+        for (now in listOf(at(kolkata, 2026, 12, 20, 0), at(kolkata, 2026, 12, 20, 12), at(kolkata, 2026, 12, 20, 23, 59))) {
+            val strip = DeviceEventLayout.schedule(events, today, now, kolkata, hideEnded = false)
+            assertEquals(listOf("trip", "holiday"), strip.items.map { it.event.id })
+            assertTrue(strip.items.none { it.inProgress || it.ended })
+            assertNull(strip.nextChangeMs)
+        }
+    }
+
+    @Test
+    fun theStripChangesAtTheNextStartWhenItComesBeforeEveryEnd() {
+        val today = d(2026, 12, 20)
+        val now = at(kolkata, 2026, 12, 20, 9)
+        val review = timed("review", at(kolkata, 2026, 12, 20, 14), at(kolkata, 2026, 12, 20, 15))
+        val standup = timed("standup", at(kolkata, 2026, 12, 20, 10), at(kolkata, 2026, 12, 20, 10, 30))
+        val strip = DeviceEventLayout.schedule(listOf(review, standup), today, now, kolkata, hideEnded = false)
+        assertEquals(at(kolkata, 2026, 12, 20, 10), strip.nextChangeMs)
+    }
+
+    @Test
+    fun theStripChangesAtTheNextEndWhenItComesBeforeEveryStart() {
+        val today = d(2026, 12, 20)
+        val now = at(kolkata, 2026, 12, 20, 10, 15)
+        val standup = timed("standup", at(kolkata, 2026, 12, 20, 10), at(kolkata, 2026, 12, 20, 10, 30))
+        val review = timed("review", at(kolkata, 2026, 12, 20, 14), at(kolkata, 2026, 12, 20, 15))
+        val strip = DeviceEventLayout.schedule(listOf(review, standup), today, now, kolkata, hideEnded = false)
+        assertEquals(at(kolkata, 2026, 12, 20, 10, 30), strip.nextChangeMs)
+    }
+
+    @Test
+    fun theStripDoesNotChangeWhenNothingStartsOrEndsBeforeMidnight() {
+        val today = d(2026, 12, 20)
+        val now = at(kolkata, 2026, 12, 20, 20)
+        val events = listOf(
+            timed("standup", at(kolkata, 2026, 12, 20, 10), at(kolkata, 2026, 12, 20, 10, 30)),
+            timed("flight", at(kolkata, 2026, 12, 20, 19), at(kolkata, 2026, 12, 21, 3)),
+            timed("tomorrow", at(kolkata, 2026, 12, 21, 0, 30), at(kolkata, 2026, 12, 21, 1)),
+            allDay("holiday", today),
+        )
+        assertNull(DeviceEventLayout.schedule(events, today, now, kolkata, hideEnded = false).nextChangeMs)
+    }
+
+    @Test
+    fun anEndedEventTheStripHidesDoesNotCount() {
+        val today = d(2026, 12, 20)
+        val now = at(kolkata, 2026, 12, 20, 10)
+        val standup = timed("standup", at(kolkata, 2026, 12, 20, 9), at(kolkata, 2026, 12, 20, 9, 30))
+        val review = timed("review", at(kolkata, 2026, 12, 20, 16), at(kolkata, 2026, 12, 20, 17))
+
+        val kept = DeviceEventLayout.schedule(listOf(standup, review), today, now, kolkata, hideEnded = false)
+        assertEquals(listOf("standup", "review"), kept.items.map { it.event.id })
+        assertEquals(at(kolkata, 2026, 12, 20, 16), kept.nextChangeMs)
+
+        val hidden = DeviceEventLayout.schedule(listOf(standup, review), today, now, kolkata, hideEnded = true)
+        assertEquals(listOf("review"), hidden.items.map { it.event.id })
+        assertEquals(at(kolkata, 2026, 12, 20, 16), hidden.nextChangeMs)
+
+        val onlyEnded = DeviceEventLayout.schedule(listOf(standup), today, now, kolkata, hideEnded = true)
+        assertEquals(emptyList(), onlyEnded.items)
+        assertNull(onlyEnded.nextChangeMs)
+    }
+
     // What's shown
 
     @Test
@@ -326,7 +412,7 @@ class DeviceEventLayoutTest {
         val start = at(kolkata, 2026, 12, 20, 9)
         val work = timed("work", start, start + 1, calendar = "work")
         val birthday = allDay("birthday", d(2026, 12, 20), calendar = "birthdays")
-        val declined = timed("declined", start, start + 1, calendar = "work", declined = true)
+        val declined = timed("declined", start, start + 1, calendar = "work", reply = EventReply.DECLINED)
         val events = listOf(work, birthday, declined)
 
         assertEquals(listOf("work", "birthday", "declined"), DeviceEventLayout.shown(events, emptySet(), false).map { it.id })
@@ -334,5 +420,25 @@ class DeviceEventLayoutTest {
         assertEquals(listOf("work", "birthday"), DeviceEventLayout.shown(events, emptySet(), true).map { it.id })
         assertEquals(listOf("work"), DeviceEventLayout.shown(events, setOf("birthdays", "unknown"), true).map { it.id })
         assertEquals(emptyList(), DeviceEventLayout.shown(events, setOf("work", "birthdays"), false))
+    }
+
+    @Test
+    fun declinedFollowsTheReply() {
+        val start = at(kolkata, 2026, 12, 20, 9)
+        assertEquals(
+            listOf(false, false, false, false, true),
+            EventReply.entries.map { timed(it.name, start, start + 1, reply = it).declined },
+        )
+    }
+
+    @Test
+    fun hidingDeclinedInvitationsHidesOnlyDeclinedOnes() {
+        val start = at(kolkata, 2026, 12, 20, 9)
+        val events = EventReply.entries.map { timed(it.name, start, start + 1, reply = it) }
+        assertEquals(EventReply.entries.map { it.name }, DeviceEventLayout.shown(events, emptySet(), false).map { it.id })
+        assertEquals(
+            listOf("NONE", "ACCEPTED", "TENTATIVE", "NEEDS_ACTION"),
+            DeviceEventLayout.shown(events, emptySet(), true).map { it.id },
+        )
     }
 }

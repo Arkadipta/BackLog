@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.backlog.app.events.AndroidEventSource
 import com.backlog.model.DeviceEvent
 import com.backlog.model.DeviceEventLayout
+import com.backlog.model.EventReply
 import com.backlog.model.EventTiming
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -40,7 +41,7 @@ import kotlin.time.ExperimentalTime
 
 /**
  * The real reader (5.27) against the emulator's calendar provider: a local
- * calendar with a timed, an all-day, a repeating and a declined event, read
+ * calendar with a timed, an all-day, a repeating, a declined and a tentative event, read
  * back through `AndroidEventSource` and placed on days by the shared rules.
  *
  * The app holds `READ_CALENDAR` (granted here) and never `WRITE_CALENDAR`:
@@ -122,6 +123,20 @@ class CalendarProviderTest {
         put(Events.DTEND, end)
     }
 
+    /** Adds this calendar's owner to [event] as an attendee, with [status] as their reply. */
+    private fun reply(event: Long, status: Int) = asShell {
+        resolver.insert(
+            Attendees.CONTENT_URI,
+            ContentValues().apply {
+                put(Attendees.EVENT_ID, event)
+                put(Attendees.ATTENDEE_EMAIL, ACCOUNT)
+                put(Attendees.ATTENDEE_RELATIONSHIP, Attendees.RELATIONSHIP_ATTENDEE)
+                put(Attendees.ATTENDEE_TYPE, Attendees.TYPE_REQUIRED)
+                put(Attendees.ATTENDEE_STATUS, status)
+            },
+        )
+    }
+
     @Test fun readsEachKindOfEventOntoTheRightDays() = runBlocking {
         val source = AndroidEventSource(context)
         assertTrue(source.hasAccess())
@@ -142,19 +157,9 @@ class CalendarProviderTest {
             put(Events.RRULE, "FREQ=DAILY;COUNT=3")
         }
         // An invitation this calendar's owner has declined.
-        val budget = addTimed("Budget sync", at(day, 15), at(day, 16))
-        asShell {
-            resolver.insert(
-                Attendees.CONTENT_URI,
-                ContentValues().apply {
-                    put(Attendees.EVENT_ID, budget)
-                    put(Attendees.ATTENDEE_EMAIL, ACCOUNT)
-                    put(Attendees.ATTENDEE_RELATIONSHIP, Attendees.RELATIONSHIP_ATTENDEE)
-                    put(Attendees.ATTENDEE_TYPE, Attendees.TYPE_REQUIRED)
-                    put(Attendees.ATTENDEE_STATUS, Attendees.ATTENDEE_STATUS_DECLINED)
-                },
-            )
-        }
+        reply(addTimed("Budget sync", at(day, 15), at(day, 16)), Attendees.ATTENDEE_STATUS_DECLINED)
+        // And one they've said maybe to (D53).
+        reply(addTimed("Offsite", at(day, 17), at(day, 18)), Attendees.ATTENDEE_STATUS_TENTATIVE)
 
         val calendar = source.calendars().first().single { it.id == calendarId.toString() }
         assertEquals("BackLog test", calendar.title)
@@ -176,10 +181,14 @@ class CalendarProviderTest {
         )
         assertEquals("one id per occurrence", 3, named("Stretch").map { it.id }.toSet().size)
         assertTrue("declined", named("Budget sync").single().declined)
+        assertEquals(EventReply.DECLINED, named("Budget sync").single().reply)
+        assertEquals(EventReply.TENTATIVE, named("Offsite").single().reply)
+        assertFalse(named("Offsite").single().declined)
         assertFalse(late.declined)
+        assertEquals("no attendees", EventReply.NONE, late.reply)
 
         val days = DeviceEventLayout.days(ours, day, last, zone.id).associate { it.date to it.events.map { e -> e.event.title } }
-        assertEquals(listOf("Conference", "Stretch", "Budget sync", "Late call"), days[day])
+        assertEquals(listOf("Conference", "Stretch", "Budget sync", "Offsite", "Late call"), days[day])
         assertEquals(listOf("Conference", "Late call", "Stretch"), days[day.plus(1, DateTimeUnit.DAY)])
         assertEquals(listOf("Stretch"), days[day.plus(2, DateTimeUnit.DAY)])
         assertEquals(emptyList<String>(), days[last])

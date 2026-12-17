@@ -165,23 +165,23 @@ extension PreviewData {
     /// invitation, and overlaps with each other and with timed tasks.
     static var events: [DeviceEvent] {
         func calendar(_ id: String) -> DeviceCalendar { calendars.first { $0.id == "cal-" + id }! }
-        func timed(_ title: String, _ cal: String, _ start: Int64, _ end: Int64, location: String? = nil, declined: Bool = false) -> DeviceEvent {
+        func timed(_ title: String, _ cal: String, _ start: Int64, _ end: Int64, location: String? = nil, reply: EventReply = .none) -> DeviceEvent {
             DeviceEvent.companion.timed(
                 id: "event-\(title.lowercased().filter(\.isLetter))@\(start)", calendarId: calendar(cal).id, title: title,
-                location: location, color: calendar(cal).color, startMs: start, endMs: end, declined: declined
+                location: location, color: calendar(cal).color, startMs: start, endMs: end, reply: reply
             )
         }
         func allDay(_ title: String, _ cal: String, _ first: Int, _ last: Int) -> DeviceEvent {
             DeviceEvent.companion.allDay(
                 id: "event-\(title.lowercased().filter(\.isLetter))@\(first)", calendarId: calendar(cal).id, title: title,
-                location: nil, color: calendar(cal).color, first: day(first), last: day(last), declined: false
+                location: nil, color: calendar(cal).color, first: day(first), last: day(last), reply: .none
             )
         }
         return [
             allDay("Sam’s birthday", "birthdays", 0, 0),
             allDay("Design conference", "work", 1, 3),
             timed("Standup", "work", instant(0, 9, 30), instant(0, 9, 45)),
-            timed("Optional sync", "work", instant(0, 11), instant(0, 11, 30), declined: true),
+            timed("Optional sync", "work", instant(0, 11), instant(0, 11, 30), reply: .declined),
             timed("Lunch with Alex", "home", instant(0, 12, 30), instant(0, 13, 30), location: "Café Nero"),
             timed("Design review", "work", instant(0, 15), instant(0, 16), location: "Room 4.12"),
             timed("Flight to Berlin", "travel", instant(0, 22, 30), instant(1, 1, 15), location: "LHR Terminal 5"),

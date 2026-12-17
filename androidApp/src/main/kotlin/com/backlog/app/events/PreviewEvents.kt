@@ -4,6 +4,7 @@ import com.backlog.model.DeviceCalendar
 import com.backlog.model.DeviceEvent
 import com.backlog.model.DeviceEventLayout
 import com.backlog.model.EventOnDay
+import com.backlog.model.EventReply
 import com.backlog.model.Schedule
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -21,7 +22,8 @@ import kotlin.time.ExperimentalTime
  * Made-up calendars and a week of events around today, for `@Preview`s and
  * screenshots: never the phone's own. Like the Mac's `PreviewData.events`
  * (5.26): a birthday, a three-day conference, a declined invitation, a flight
- * across midnight, and events that overlap.
+ * across midnight, and events that overlap; and an accepted, a tentative and
+ * an unanswered invitation (D53).
  */
 @OptIn(ExperimentalTime::class)
 internal object PreviewEvents {
@@ -41,18 +43,18 @@ internal object PreviewEvents {
         var next = 100L
         fun at(day: Int, hour: Int, minute: Int = 0) =
             LocalDateTime(today.plus(day, DateTimeUnit.DAY), LocalTime(hour, minute)).toInstant(zone).toEpochMilliseconds()
-        fun timed(calendar: String, title: String, start: Long, end: Long, location: String? = null, declined: Boolean = false) =
-            DeviceEvent.timed(EventLink.id(next++, start), calendar, title, location, color(calendar), start, end, declined)
+        fun timed(calendar: String, title: String, start: Long, end: Long, location: String? = null, reply: EventReply = EventReply.NONE) =
+            DeviceEvent.timed(EventLink.id(next++, start), calendar, title, location, color(calendar), start, end, reply)
         fun allDay(calendar: String, title: String, first: Int, last: Int = first) =
-            DeviceEvent.allDay(EventLink.id(next++, at(first, 0)), calendar, title, null, color(calendar), today.plus(first, DateTimeUnit.DAY), today.plus(last, DateTimeUnit.DAY), false)
+            DeviceEvent.allDay(EventLink.id(next++, at(first, 0)), calendar, title, null, color(calendar), today.plus(first, DateTimeUnit.DAY), today.plus(last, DateTimeUnit.DAY), EventReply.NONE)
         return listOf(
             allDay("3", "Sam’s birthday", 0),
             allDay("1", "Design conference", -1, 1),
             allDay("4", "Winter holiday", 6),
-            timed("1", "Standup", at(0, 9, 30), at(0, 9, 45)),
-            timed("1", "Design review", at(0, 10, 30), at(0, 11, 30), "Room 4"),
-            timed("2", "Lunch with Alex", at(0, 13), at(0, 14), "Corner Café"),
-            timed("1", "Budget sync", at(0, 15), at(0, 16), declined = true),
+            timed("1", "Standup", at(0, 9, 30), at(0, 9, 45), reply = EventReply.ACCEPTED),
+            timed("1", "Design review", at(0, 10, 30), at(0, 11, 30), "Room 4", EventReply.NEEDS_ACTION),
+            timed("2", "Lunch with Alex", at(0, 13), at(0, 14), "Corner Café", EventReply.TENTATIVE),
+            timed("1", "Budget sync", at(0, 15), at(0, 16), reply = EventReply.DECLINED),
             timed("2", "Flight to Lisbon", at(0, 22, 30), at(1, 6, 15), "Terminal 2"),
             timed("2", "Dentist", at(1, 15), at(1, 15, 30)),
             timed("1", "Planning", at(3, 14), at(3, 15, 30)),

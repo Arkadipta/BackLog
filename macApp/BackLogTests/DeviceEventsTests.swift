@@ -1,5 +1,6 @@
 import AppKit
 import BackLogCore
+import EventKit
 import Foundation
 import Synchronization
 import Testing
@@ -53,18 +54,18 @@ struct DeviceEventsTests {
     }
 
     private func timed(
-        _ title: String, _ start: Int64, _ end: Int64, calendar: DeviceCalendar = work, declined: Bool = false
+        _ title: String, _ start: Int64, _ end: Int64, calendar: DeviceCalendar = work, reply: EventReply = .none
     ) -> DeviceEvent {
         DeviceEvent.companion.timed(
             id: "\(title)@\(start)", calendarId: calendar.id, title: title, location: nil, color: calendar.color,
-            startMs: start, endMs: end, declined: declined
+            startMs: start, endMs: end, reply: reply
         )
     }
 
     private func allDay(_ title: String, _ first: Int64, _ last: Int64, calendar: DeviceCalendar = home) -> DeviceEvent {
         DeviceEvent.companion.allDay(
             id: "\(title)@\(first)", calendarId: calendar.id, title: title, location: nil, color: calendar.color,
-            first: CalendarDays.local(first), last: CalendarDays.local(last), declined: false
+            first: CalendarDays.local(first), last: CalendarDays.local(last), reply: .none
         )
     }
 
@@ -242,11 +243,15 @@ struct DeviceEventsTests {
         ]
         try await eventually { strip == ["Standup", "Review"] }
         #expect(models.schedule.items.map(\.ended) == [false, false])
-        // The timer is set for the next end: no polling.
+        // The timer is set for the next start or end: no polling.
         #expect(models.schedule.nextChange.map(TodaySchedule.ms) == ms(today, 10, 30))
         clock.set(Date(timeIntervalSince1970: TimeInterval(ms(today, 10, 31)) / 1000))
         try await eventually { models.schedule.items.map(\.ended) == [true, false] }
-        #expect(models.schedule.nextChange.map(TodaySchedule.ms) == ms(today, 12))
+        // Review's start comes next (D53); the strip doesn't draw it.
+        #expect(models.schedule.nextChange.map(TodaySchedule.ms) == ms(today, 11))
+        clock.set(Date(timeIntervalSince1970: TimeInterval(ms(today, 11)) / 1000))
+        try await eventually { models.schedule.nextChange.map(TodaySchedule.ms) == ms(today, 12) }
+        #expect(models.schedule.items.map(\.ended) == [true, false])
         // With "Hide events that have ended", it leaves the strip instead.
         models.events.setHidesEnded(true)
         try await eventually { strip == ["Review"] }
@@ -299,7 +304,7 @@ struct DeviceEventsTests {
     @Test func aHiddenCalendarsEventsGoAndADeclinedOneShowsUntilHidden() async throws {
         source.allEvents = [
             timed("Standup", ms(today, 9), ms(today, 9, 30)),
-            timed("Optional", ms(today, 11), ms(today, 12), calendar: Self.home, declined: true),
+            timed("Optional", ms(today, 11), ms(today, 12), calendar: Self.home, reply: .declined),
             allDay("Gardening", today, today),
         ]
         calendar.select(day: today)
@@ -323,6 +328,18 @@ struct DeviceEventsTests {
     }
 
     // MARK: - Reading EventKit, and VoiceOver
+
+    @Test func eventKitsParticipantStatusGivesTheReply() {
+        let expected: [(EKParticipantStatus?, EventReply)] = [
+            (.accepted, .accepted), (.tentative, .tentative), (.pending, .needsAction), (.declined, .declined),
+            (.unknown, .none), (.delegated, .none), (.completed, .none), (.inProcess, .none), (nil, .none),
+        ]
+        for (status, reply) in expected {
+            #expect(EventKitConversion.reply(status) == reply, "\(String(describing: status?.rawValue))")
+        }
+        #expect(timed("Optional", 0, 1, reply: .declined).declined)
+        #expect(!timed("Maybe", 0, 1, reply: .tentative).declined)
+    }
 
     @Test func eventKitsAllDayEndGivesTheLastDayEitherWay() throws {
         var days = Calendar(identifier: .gregorian)

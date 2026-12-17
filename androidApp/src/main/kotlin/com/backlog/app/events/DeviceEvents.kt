@@ -102,9 +102,9 @@ class DeviceEvents(
 
     /**
      * Today's Schedule strip (D51): today's events, with ended ones marked,
-     * or left out with "Hide events that have ended". It lays out again at
-     * the next end, on a timer, with no polling; midnight comes through the
-     * date.
+     * or left out with "Hide events that have ended", and those on now marked
+     * in progress (D53). It lays out again at the next start or end, on a
+     * timer, with no polling; midnight comes through the date.
      */
     fun schedule(): Flow<Schedule> =
         combine(reading, zone, dates.currentDate) { on, zone, today -> Triple(on, zone, today) }.flatMapLatest { (on, zone, today) ->
