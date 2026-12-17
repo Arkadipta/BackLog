@@ -86,7 +86,7 @@ WHERE (excluded.name IS NOT NULL AND excluded.name IS NOT devices.name)
    OR (excluded.last_pull_seq IS NOT NULL AND excluded.last_pull_seq IS NOT devices.last_pull_seq)
    OR devices.last_seen_at <= excluded.last_seen_at - ${LAST_SEEN_RESOLUTION_MS}`;
 
-function touchDevice(db: D1Database, device: Device, now: number, lastPullSeq: number | null) {
+export function touchDevice(db: D1Database, device: Device, now: number, lastPullSeq: number | null) {
   return db.prepare(TOUCH_DEVICE).bind(device.id, device.name, lastPullSeq, now);
 }
 
@@ -128,10 +128,28 @@ export async function push(
   return { results, maxSeq };
 }
 
-/** A cursor the server has never handed out: the database was replaced. */
-export class CursorAhead extends Error {
-  constructor(readonly since: number, readonly maxSeq: number) {
-    super(`cursor ${since} is past the server's highest seq ${maxSeq}`);
+const READ_PURGE_SEQ = `SELECT value FROM meta WHERE key = 'purge_seq'`;
+const READ_DEVICE = `SELECT last_pull_seq FROM devices WHERE device_id = ?1`;
+const UNVERIFY_DEVICE = `UPDATE devices SET last_pull_seq = NULL WHERE device_id = ?1`;
+
+/**
+ * A pull the Worker can't continue (409 `resync_required`):
+ * - `replaced`: a cursor it never handed out, so its database was replaced;
+ * - `purged`: a cursor behind a purge (6.1), so the device may have missed
+ *   the last change to a row that's gone now.
+ */
+export class ResyncRequired extends Error {
+  constructor(
+    readonly reason: "replaced" | "purged",
+    readonly since: number,
+    readonly maxSeq: number,
+    readonly purgeSeq: number,
+  ) {
+    super(
+      reason === "replaced"
+        ? `cursor ${since} is past the server's highest seq ${maxSeq}`
+        : `cursor ${since} is behind purged rows up to seq ${purgeSeq}`,
+    );
   }
 }
 
@@ -139,6 +157,7 @@ export class CursorAhead extends Error {
  * One page of rows above `since`, in `seq` order. Reads one row past the page
  * to learn whether there's more, and records `since` as the device's
  * `last_pull_seq`: everything up to it has been applied by that device.
+ * Refuses a cursor it can't continue from ([ResyncRequired]).
  */
 export async function pull(
   db: D1Database,
@@ -147,11 +166,25 @@ export async function pull(
   device: Device | null,
   now: number,
 ): Promise<{ rows: PullRow[]; nextSeq: number; more: boolean; maxSeq: number }> {
-  const statements = [db.prepare(READ_COUNTER), db.prepare(PULL).bind(since, limit + 1)];
-  if (device) statements.push(touchDevice(db, device, now, since));
-  const [counter, page] = await db.batch(statements);
+  const statements = [db.prepare(READ_COUNTER), db.prepare(READ_PURGE_SEQ), db.prepare(PULL).bind(since, limit + 1)];
+  if (device) statements.push(db.prepare(READ_DEVICE).bind(device.id), touchDevice(db, device, now, since));
+  const [counter, purged, page, known] = await db.batch(statements);
   const maxSeq = (counter!.results[0] as { value: number }).value;
-  if (since > maxSeq) throw new CursorAhead(since, maxSeq);
+  const purgeSeq = (purged!.results[0] as { value: number }).value;
+  if (since > maxSeq) throw new ResyncRequired("replaced", since, maxSeq, purgeSeq);
+  if (since > 0 && since < purgeSeq) {
+    // Safe only for a device that was counted at a cursor at or below this
+    // one: the horizon kept every purge at or below that cursor, so it has
+    // applied every purged row's last change. Anyone else (unknown, forgotten,
+    // never pulled, or a cursor gone back) may hold an old version of a
+    // purged row. Its cursor isn't kept, so it counts as never having pulled
+    // until it pulls from 0.
+    const prior = (known?.results[0] as { last_pull_seq: number | null } | undefined)?.last_pull_seq ?? null;
+    if (prior === null || since < prior) {
+      if (device) await db.prepare(UNVERIFY_DEVICE).bind(device.id).run();
+      throw new ResyncRequired("purged", since, maxSeq, purgeSeq);
+    }
+  }
 
   const fetched = page!.results as unknown as PullRow[];
   const more = fetched.length > limit;
