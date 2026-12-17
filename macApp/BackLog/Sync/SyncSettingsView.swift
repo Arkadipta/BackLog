@@ -2,8 +2,9 @@ import AppKit
 import BackLogCore
 import SwiftUI
 
-/// Settings › Sync (3.5): D19's setup, then the paired state with "Sync Now",
-/// "Pair a Phone", the devices with "Forget" (6.1) and "Unpair".
+/// Settings › Sync (3.5): D19's setup or a Syncthing folder (6.3), then the
+/// set-up state with "Sync Now", the transport and its place, "Pair a Phone",
+/// the Worker's devices with "Forget" (6.1) and "Unpair".
 struct SyncSettings: View {
     let sync: SyncModel
 
@@ -39,6 +40,14 @@ private struct UnpairedForm: View {
                 }
             }
             Section {
+                LabeledContent {
+                    Button("Choose Folder…") { Task { await chooseFolder(secret: SyncSecret.companion.generate()) } }
+                } label: {
+                    Text("Sync through a Syncthing folder")
+                    Text("Pick a folder Syncthing already shares with your other devices. Your tasks are encrypted on this Mac before they’re written to it.")
+                }
+            }
+            Section {
                 TextField("Pairing link", text: $link, prompt: Text("backlog://pair?…"))
                     .onSubmit(useLink)
                     .onChange(of: link) { badLink = false }
@@ -49,7 +58,7 @@ private struct UnpairedForm: View {
                     if badLink {
                         Text("That isn’t a pairing link.").foregroundStyle(.red)
                     } else {
-                        Text("From another device’s Settings › Sync, if the Worker is already set up.")
+                        Text("From another device’s Settings › Sync. A link without a Worker’s address asks for the Syncthing folder.")
                     }
                     Spacer()
                     Button("Use Link", action: useLink).disabled(link.isEmpty)
@@ -62,7 +71,37 @@ private struct UnpairedForm: View {
     }
 
     private func useLink() {
-        if sync.beginSetup(link: link) { link = "" } else { badLink = true }
+        if sync.beginSetup(link: link) {
+            link = ""
+        } else if let secret = SyncModel.pairingSecret(link: link) {
+            Task {
+                if await chooseFolder(secret: secret) { link = "" }
+            }
+        } else {
+            badLink = true
+        }
+    }
+
+    @discardableResult
+    private func chooseFolder(secret: SyncSecret) async -> Bool {
+        guard let url = SyncFolderPanel.choose(startingAt: nil) else { return false }
+        return await sync.useSyncthing(folder: url, secret: secret)
+    }
+}
+
+/// The open panel that grants BackLog the Syncthing folder (6.3).
+@MainActor
+enum SyncFolderPanel {
+    static func choose(startingAt folder: URL?) -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = folder
+        panel.prompt = "Use Folder"
+        panel.message = "Choose a folder Syncthing shares with your other devices, such as Sync in your home folder. BackLog keeps its files in a backlog-sync folder inside it."
+        return panel.runModal() == .OK ? panel.url : nil
     }
 }
 
@@ -142,29 +181,34 @@ private struct PairedForm: View {
                     Button("Sync Now") { sync.syncNow() }
                         .disabled(sync.status.map { if case .syncing = onEnum(of: $0) { true } else { false } } ?? true)
                 } label: {
-                    SyncStatusLabel(status: sync.status)
+                    SyncStatusLabel(status: sync.status, syncthing: sync.isSyncthing)
                 }
-                LabeledContent("Worker", value: sync.workerUrl ?? "")
-                    .textSelection(.enabled)
             }
+            TransportSection(sync: sync)
             Section {
                 LabeledContent {
                     Button(showsPairing ? "Hide" : "Show Code") { showsPairing.toggle() }
                 } label: {
                     Text("Pair a phone")
-                    Text("Scan the code in BackLog on your phone. It holds the key to your tasks, so show it only to your own devices.")
+                    Text(sync.isSyncthing
+                        ? "Scan the code in BackLog on your phone, then choose the folder Syncthing shares there. The code holds the key to your tasks, so show it only to your own devices."
+                        : "Scan the code in BackLog on your phone. It holds the key to your tasks, so show it only to your own devices.")
                 }
                 if showsPairing, let link = sync.pairingLink {
                     PairingCodeView(link: link)
                 }
             }
-            DevicesSection(sync: sync)
+            if !sync.isSyncthing {
+                DevicesSection(sync: sync)
+            }
             Section {
                 LabeledContent {
                     Button("Unpair…") { confirmsUnpair = true }
                 } label: {
                     Text("Stop syncing")
-                    Text("This Mac forgets the secret. Tasks stay here and on the Worker.")
+                    Text(sync.isSyncthing
+                        ? "This Mac forgets the secret. Tasks stay here and in the folder."
+                        : "This Mac forgets the secret. Tasks stay here and on the Worker.")
                 }
             }
             if let error = sync.errorMessage {
@@ -175,6 +219,47 @@ private struct PairedForm: View {
             Button("Unpair", role: .destructive) { Task { await sync.unpair() } }
         } message: {
             Text("This Mac stops syncing and forgets the secret. To sync again, set up with a pairing link from another device, or with a new token on the Worker.")
+        }
+    }
+}
+
+/// Which way this Mac syncs (6.3), and where to: the Worker's address, or
+/// the Syncthing folder with Change….
+private struct TransportSection: View {
+    let sync: SyncModel
+
+    var body: some View {
+        Section {
+            Picker("Sync through", selection: Binding(get: { sync.transport ?? .cloudflare }, set: choose)) {
+                Text("Cloudflare Worker").tag(SyncTransportKind.cloudflare)
+                Text("Syncthing folder").tag(SyncTransportKind.syncthing)
+            }
+            if sync.isSyncthing {
+                LabeledContent {
+                    Button("Change…") { choose(.syncthing) }
+                } label: {
+                    Text("Folder")
+                    Text(sync.folder.map(SyncFolder.displayPath) ?? "Not chosen")
+                        .textSelection(.enabled)
+                }
+            } else {
+                LabeledContent("Worker", value: sync.workerUrl ?? "")
+                    .textSelection(.enabled)
+            }
+        } footer: {
+            Text(sync.isSyncthing
+                ? "Your other devices sync through this folder too, so switch them as well. Android needs a community Syncthing app, since the official one was discontinued."
+                : "Switching sends everything this Mac has to the other place. Your other devices need to switch too.")
+        }
+    }
+
+    private func choose(_ kind: SyncTransportKind) {
+        switch kind {
+        case .syncthing:
+            guard let url = SyncFolderPanel.choose(startingAt: sync.folder) else { return }
+            Task { await sync.useSyncthing(folder: url) }
+        case .cloudflare:
+            Task { await sync.useCloudflare() }
         }
     }
 }
@@ -322,6 +407,8 @@ private struct CopyRow: View {
 /// The status in words, with the dot: Settings and the dot's popover.
 struct SyncStatusLabel: View {
     let status: SyncStatus?
+    /// Says a failure as the folder's (6.3), not the Worker's.
+    var syncthing = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -351,7 +438,7 @@ struct SyncStatusLabel: View {
 
     private var detail: String? {
         guard let status, case .failed(let failed) = onEnum(of: status) else { return nil }
-        return SyncModel.describe(failed.kind, failed.message, newSecret: false)
+        return syncthing ? SyncModel.describeFolder(failed.kind, failed.message) : SyncModel.describe(failed.kind, failed.message, newSecret: false)
     }
 
     private var lastSuccess: Date? {

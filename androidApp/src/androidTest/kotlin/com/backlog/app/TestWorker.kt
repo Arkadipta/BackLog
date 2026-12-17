@@ -37,6 +37,9 @@ class TestWorker(private val token: String) : Dispatcher() {
     @Synchronized fun paths(): List<String> = requests.toList()
     @Synchronized fun values(): List<String> = state.values.map { it.getString("value") }
 
+    /** The rows the Worker holds, as `tbl/row_id`. */
+    @Synchronized fun rowKeys(): Set<String> = state.values.mapTo(HashSet()) { "${it.getString("tbl")}/${it.getString("row_id")}" }
+
     @Synchronized override fun dispatch(request: RecordedRequest): MockResponse {
         val path = request.url.encodedPath
         requests += path

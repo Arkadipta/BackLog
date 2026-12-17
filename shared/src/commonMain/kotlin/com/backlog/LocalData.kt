@@ -48,6 +48,12 @@ class LocalData internal constructor(internal val store: Store) {
     val reminders = ReminderRepository(store)
     val backups = BackupRepository(store)
 
+    /**
+     * This device's id: the HLCs' device part, and the folder it writes in a
+     * Syncthing folder (D28), which the apps' folder watchers ignore (6.3).
+     */
+    val deviceId: String get() = store.db.deviceId
+
     /** UTC epoch ms, from the clock the rest of the data uses, so a test that moves the clock moves this too (4.3). */
     fun nowMillis(): Long = store.clock.nowMillis()
 
@@ -162,6 +168,25 @@ class LocalData internal constructor(internal val store: Store) {
                 store.db.queries.localMetaQueries.deleteKey(MetaKeys.PURGE_CHECKED_AT)
                 if (kind != null) sync.insertSelected(kind.id)
             }
+        }
+    }
+
+    /**
+     * Chooses [kind] and starts it as new even when it's already chosen, as
+     * [selectSyncTransport] does for another: for a new place to sync with,
+     * such as another Syncthing folder or another Worker (6.3). A cursor into
+     * the old place would read the new one wrongly, and the new place needs
+     * every field this device has. Drop the old engine first, and don't call
+     * this during a cycle.
+     */
+    @Throws(Exception::class)
+    suspend fun restartSyncTransport(kind: SyncTransportKind) {
+        store.transact {
+            val sync = store.db.queries.syncQueries
+            sync.deleteAllSyncState()
+            store.db.queries.localMetaQueries.deleteKey(MetaKeys.REBASE_PENDING)
+            store.db.queries.localMetaQueries.deleteKey(MetaKeys.PURGE_CHECKED_AT)
+            sync.insertSelected(kind.id)
         }
     }
 

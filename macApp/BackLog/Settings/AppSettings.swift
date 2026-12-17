@@ -9,6 +9,8 @@ final class AppSettings {
         static let dateOrder = "dateOrder"
         static let defaultListId = "defaultListId"
         static let syncWorkerUrl = "syncWorkerUrl"
+        static let syncFolderBookmark = "syncFolderBookmark"
+        static let syncTransport = "syncTransport"
         static let dockIcon = "dockIcon"
         static let listFilters = "listFilters"
         static let listSorts = "listSorts"
@@ -36,6 +38,20 @@ final class AppSettings {
     /// in the Keychain.
     var syncWorkerUrl: String? {
         didSet { defaults.set(syncWorkerUrl, forKey: Key.syncWorkerUrl) }
+    }
+
+    /// The Syncthing folder (6.3), as a security-scoped bookmark, so the
+    /// sandbox lets BackLog back in after a relaunch. Kept while syncing
+    /// through the Worker, so switching back needs no picking.
+    var syncFolderBookmark: Data? {
+        didSet { defaults.set(syncFolderBookmark, forKey: Key.syncFolderBookmark) }
+    }
+
+    /// The transport this Mac syncs through (6.3): `cloudflare` or
+    /// `syncthing`, as `SyncTransportKind` names them; nil when not syncing.
+    /// A Mac paired before 6.3 has only `syncWorkerUrl`, which means Cloudflare.
+    var syncTransport: String? {
+        didSet { defaults.set(syncTransport, forKey: Key.syncTransport) }
     }
 
     /// When BackLog has a Dock icon (D35).
@@ -120,6 +136,8 @@ final class AppSettings {
         hiddenCalendarIds = Set(defaults.stringArray(forKey: Key.hiddenCalendarIds) ?? [])
         dockIcon = defaults.string(forKey: Key.dockIcon).flatMap(DockIcon.init) ?? .always
         syncWorkerUrl = defaults.string(forKey: Key.syncWorkerUrl)
+        syncFolderBookmark = defaults.data(forKey: Key.syncFolderBookmark)
+        syncTransport = defaults.string(forKey: Key.syncTransport)
         dateOrder = defaults.string(forKey: Key.dateOrder) == "monthDay" ? .monthDay : .dayMonth
         defaultListId = defaults.string(forKey: Key.defaultListId)
     }

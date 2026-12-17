@@ -3,7 +3,10 @@ package com.backlog.app
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
@@ -42,6 +45,7 @@ import com.backlog.sync.SecretStore
 import com.backlog.sync.SyncEngine
 import com.backlog.sync.SyncSecret
 import com.backlog.sync.SyncStatus
+import com.backlog.sync.SyncTransportKind
 import com.backlog.sync.SyncedDevices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -58,6 +62,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.net.URLEncoder
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.hours
@@ -77,9 +82,27 @@ class SyncTest : AppHarness() {
         @Volatile var problemsShown = 0
         @Volatile var notificationsOn = true
 
-        override fun syncPeriodically() { periodic = true }
-        override fun syncSoon() { soon.incrementAndGet() }
+        @Volatile var needsNetwork: Boolean? = null
+        override fun syncPeriodically(needsNetwork: Boolean) {
+            periodic = true
+            this.needsNetwork = needsNetwork
+        }
+        override fun syncSoon(needsNetwork: Boolean) { soon.incrementAndGet() }
         override fun cancelWork() { periodic = false }
+
+        /** What the folder picker answers, at once: the system's can't be driven from a test (6.3). */
+        @Volatile var picked: Uri? = null
+        val kept: MutableSet<Uri> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        override val folderPicker = object : ActivityResultContract<Uri?, Uri?>() {
+            override fun createIntent(context: Context, input: Uri?) = Intent()
+            override fun getSynchronousResult(context: Context, input: Uri?) = SynchronousResult(picked)
+            override fun parseResult(resultCode: Int, intent: Intent?) = picked
+        }
+        override fun keepFolder(folder: Uri): Boolean = kept.add(folder).let { true }
+        override fun releaseFolder(folder: Uri) { kept.remove(folder) }
+        override fun folderStore(folder: Uri) = DirectoryStore(File(folder.path!!))
+        override fun folderName(folder: Uri): String? = File(folder.path!!).name
+        override fun watchFolder(folder: Uri, ownFolder: String, onChange: () -> Unit): AutoCloseable? = null
         override fun showProblem(text: String): Boolean {
             if (!notificationsOn) return false
             problem = text
@@ -261,6 +284,130 @@ class SyncTest : AppHarness() {
         // The secret is gone: not paired.
         assertNull(startProcess(on = FakeSyncSystem()).main { workerUrl.value })
         assertNull(record.workerUrl)
+    }
+
+    // Syncthing (6.3) -----------------------------------------------------------------
+
+    /** A folder Syncthing would share, here one the Mac and the phone both open. */
+    private fun syncFolder(name: String = "Shared tasks"): File =
+        File(context.cacheDir, "synctest-${System.nanoTime()}/$name").apply { mkdirs() }
+
+    /** The Mac, syncing through [folder]. */
+    private fun macThrough(folder: File): SyncEngine = runBlocking {
+        mac.selectSyncTransport(SyncTransportKind.SYNCTHING)
+        mac.syncthingSync(DirectoryStore(folder), secret, 1)
+    }
+
+    private fun shown(text: String, substring: Boolean): androidx.compose.ui.test.SemanticsNodeInteraction {
+        val matcher = hasText(text, substring = substring)
+        eventually { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        return compose.onNode(matcher)
+    }
+
+    private fun SyncEngine.syncOk() = runBlocking { assertTrue(sync(force = true).status is SyncStatus.Idle) }
+
+    @Test fun aLinkWithoutAWorkerAsksForTheFolderAndSyncsThroughIt() {
+        val folder = syncFolder()
+        val macFolder = macThrough(folder)
+        val fromMac = mac.add("From the Mac")
+        macFolder.syncOk()
+        val own = data.add("From the phone")
+        system.picked = Uri.fromFile(folder)
+        show(startProcess())
+        openSettings()
+        shown("If the Mac syncs through a Syncthing folder", substring = true)
+        paste("backlog://pair?k=${secret.encoded}")
+
+        shown("Unpair this phone").assertIsDisplayed()
+        shown("Change folder")
+        shown("Shared tasks").assertIsDisplayed()
+        compose.onNode(hasText("community versions", substring = true)).assertIsDisplayed()
+        assertTrue("no Worker, so no devices", !isShown("Devices"))
+        assertEquals("syncthing", record.transport)
+        assertEquals(Uri.fromFile(folder).toString(), record.folderUri)
+        assertTrue(Uri.fromFile(folder) in system.kept)
+        assertEquals(false, system.needsNetwork)
+        assertEquals(secret, SyncSecret.load(system.secrets))
+
+        containers.last().main { sync() }
+        assertEquals("From the Mac", data.title(fromMac))
+        macFolder.syncOk()
+        assertEquals("From the phone", mac.title(own))
+        assertEquals(runBlocking { mac.dump() }, runBlocking { data.dump() })
+        assertTrue("the Worker heard nothing", worker.paths().isEmpty())
+        assertTrue("nothing in plain text", folder.walk().filter { it.isFile }.none { "From the" in it.readText() })
+    }
+
+    @Test fun closingTheFolderPickerPairsNothing() {
+        system.picked = null
+        show(startProcess())
+        openSettings()
+        paste("backlog://pair?k=${secret.encoded}")
+        shown("Scan the Mac’s code").assertIsDisplayed()
+        gone("Choose the folder Syncthing shares on this phone…")
+        assertNull(SyncSecret.load(system.secrets))
+        assertNull(record.transport)
+        assertNull(containers.last().main { transport.value })
+    }
+
+    @Test fun switchingToAFolderAndBackKeepsBothPlaces() {
+        val folder = syncFolder()
+        val macFolder = macThrough(folder)
+        system.picked = Uri.fromFile(folder)
+        show(startProcess().paired())
+        openSettings()
+        shown(worker.url)
+        assertEquals(true, system.needsNetwork)
+
+        shown("Syncthing folder").performClick()
+        shown("Change folder")
+        eventually { containers.last().main { transport.value } == SyncTransportKind.SYNCTHING }
+        assertEquals(false, system.needsNetwork)
+        val task = data.add("Made after switching")
+        val pulls = worker.paths().size
+        containers.last().main { sync() }
+        assertEquals("the Worker is left alone", pulls, worker.paths().size)
+        macFolder.syncOk()
+        assertEquals("Made after switching", mac.title(task))
+        assertEquals(worker.url, record.workerUrl)
+
+        // And back: the Worker gets everything; the folder stays remembered.
+        compose.onNodeWithText("Cloudflare Worker").performClick()
+        eventually { containers.last().main { transport.value } == SyncTransportKind.CLOUDFLARE }
+        gone("Change folder")
+        assertEquals(true, system.needsNetwork)
+        assertEquals(Uri.fromFile(folder).toString(), record.folderUri)
+        containers.last().main { sync() }
+        assertTrue("task/$task" in worker.rowKeys())
+        assertEquals(SyncTransportKind.CLOUDFLARE, runBlocking { data.selectedSyncTransport() })
+    }
+
+    @Test fun unpairingFromAFolderGivesItBack() {
+        val folder = syncFolder()
+        system.picked = Uri.fromFile(folder)
+        show(startProcess())
+        openSettings()
+        paste("backlog://pair?k=${secret.encoded}")
+        shown("Unpair this phone").performClick()
+        shown("Unpair").performClick()
+        shown("Scan the Mac’s code").assertIsDisplayed()
+        assertTrue(system.kept.isEmpty())
+        assertNull(record.folderUri)
+        assertNull(SyncSecret.load(system.secrets))
+        assertNull(runBlocking { data.selectedSyncTransport() })
+    }
+
+    @Test fun aNewProcessPicksUpTheFolder() {
+        val folder = syncFolder()
+        system.picked = Uri.fromFile(folder)
+        startProcess().main {
+            pair("backlog://pair?k=${secret.encoded}")
+            useSyncthing(Uri.fromFile(folder))
+        }
+        eventually { containers.last().main { setup.value } != null }
+        val next = startProcess()
+        assertEquals(SyncTransportKind.SYNCTHING, next.main { transport.value })
+        assertEquals("Shared tasks", next.main { setup.value?.folderName })
     }
 
     // When it syncs -----------------------------------------------------------------
@@ -503,13 +650,18 @@ class SyncTest : AppHarness() {
         val work = WorkManager.getInstance(context)
         fun waiting(name: String) = work.getWorkInfosForUniqueWork(name).get().filter { !it.state.isFinished }
         try {
-            SyncWorker.periodically(context)
+            SyncWorker.periodically(context, needsNetwork = true)
             val first = waiting("sync-periodic").single()
             assertEquals(NetworkType.CONNECTED, first.constraints.requiredNetworkType)
             assertEquals(15 * 60_000L, first.periodicityInfo!!.repeatIntervalMillis)
-            SyncWorker.periodically(context)
+            SyncWorker.periodically(context, needsNetwork = true)
             assertEquals("one already there is kept", first.id, waiting("sync-periodic").single().id)
-            SyncWorker.soon(context)
+            // A Syncthing folder needs no network (6.3): the same work, updated.
+            SyncWorker.periodically(context, needsNetwork = false)
+            val updated = waiting("sync-periodic").single()
+            assertEquals(first.id, updated.id)
+            assertEquals(NetworkType.NOT_REQUIRED, updated.constraints.requiredNetworkType)
+            SyncWorker.soon(context, needsNetwork = true)
             eventually { work.getWorkInfosForUniqueWork("sync-soon").get().single().state == WorkInfo.State.SUCCEEDED }
         } finally {
             SyncWorker.cancel(context)

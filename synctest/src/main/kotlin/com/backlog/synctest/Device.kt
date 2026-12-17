@@ -3,16 +3,17 @@ package com.backlog.synctest
 import com.backlog.DeviceClock
 import com.backlog.LocalData
 import com.backlog.close
-import com.backlog.deviceId
 import com.backlog.diagnostics.DumpedRow
 import com.backlog.openLocalData
 import com.backlog.purgeTombstonesNow
+import com.backlog.sync.DirectoryFileStore
 import com.backlog.sync.ForgetDeviceResult
 import com.backlog.sync.SyncEngine
 import com.backlog.sync.SyncedDevice
 import com.backlog.sync.SyncedDevices
 import com.backlog.sync.SyncReport
 import com.backlog.sync.SyncSecret
+import com.backlog.sync.SyncTransportKind
 import com.backlog.toolingCloudflareSync
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -20,6 +21,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 /**
  * One simulated device: its own SQLite file, device id and clock, syncing
  * with the Worker at [workerUrl] the way the apps do (sealed values, D18).
+ * Given a [folder], it syncs through that folder instead, as a device on
+ * Syncthing does (6.3).
  */
 class SimDevice private constructor(
     val name: String,
@@ -30,6 +33,7 @@ class SimDevice private constructor(
     private val secret: SyncSecret,
     private val pageSize: Int,
     private val purgeAfterMillis: Long,
+    private val folder: File?,
 ) {
     /** Every request this device has sent, as `GET /v1/pull`. */
     val requests: MutableList<String> = CopyOnWriteArrayList()
@@ -75,7 +79,9 @@ class SimDevice private constructor(
 
     override fun toString() = name
 
-    private fun newEngine() = data.toolingCloudflareSync(
+    private fun newEngine() = if (folder != null) {
+        data.syncthingSync(DirectoryFileStore(folder.toPath()), secret, MAX_BACKOFF_MS)
+    } else data.toolingCloudflareSync(
         workerUrl,
         secret,
         MAX_BACKOFF_MS,
@@ -103,10 +109,12 @@ class SimDevice private constructor(
             clockOffsetMillis: Long = 0,
             pageSize: Int = 500,
             purgeAfterMillis: Long = DEFAULT_PURGE_AFTER_MS,
+            folder: File? = null,
         ): SimDevice {
             val clock = DeviceClock(clockOffsetMillis)
             val data = openLocalData(file.path, clock, deviceName = name)
-            return SimDevice(name, data, clock, workerUrl, secret, pageSize, purgeAfterMillis)
+            data.selectSyncTransport(if (folder != null) SyncTransportKind.SYNCTHING else SyncTransportKind.CLOUDFLARE)
+            return SimDevice(name, data, clock, workerUrl, secret, pageSize, purgeAfterMillis, folder)
         }
     }
 }

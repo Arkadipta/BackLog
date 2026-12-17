@@ -153,6 +153,60 @@ class PurgeSyncTest {
     }
 
     @Test
+    fun aSwitchBackFromSyncthingRebasedForAPurgeKeepsWhatItMadeThere() = runTest {
+        val server = FakeWorker()
+        val a = SyncDevice(server, "Phone")
+        val c = SyncDevice(server, "Mac", pageSize = 2)
+        val list = a.lists.create("Errands").id
+        val gone = a.tasks.create(list, TaskDraft("Deleted long ago")).id
+        repeat(3) { a.tasks.create(list, TaskDraft("Filler $it")) }
+        settle(a, c)
+        a.tasks.delete(gone)
+        settle(a, c)
+
+        // The Mac switches to Syncthing (6.3), where it adds and edits; its log is
+        // pruned as that transport pushes.
+        val mac = com.backlog.LocalData(c.f.store)
+        mac.selectSyncTransport(SyncTransportKind.SYNCTHING)
+        val made = c.tasks.create(list, TaskDraft("Made over Syncthing")).id
+        c.lists.rename(list, "Errands and more")
+        val sync = c.f.db.queries.syncQueries
+        sync.setPushedSeq(sync.maxChangeSeq().executeAsOne(), SyncthingTransport.ID)
+        sync.pruneChangeLog()
+        assertEquals(0, c.logSize())
+
+        // Back to Cloudflare. A pull from 0 is always allowed, but this bootstrap
+        // is cut short after its first page, before anything is pushed.
+        mac.selectSyncTransport(SyncTransportKind.CLOUDFLARE)
+        server.pullFaults.addAll(listOf(FakeWorker.Fault.Pass, FakeWorker.Fault.Disconnect))
+        server.pushFaults.add(FakeWorker.Fault.Disconnect)
+        assertIs<SyncStatus.Failed>(c.sync().status)
+        val (pushed, cursor) = c.cursors()
+        assertEquals(SyncEngine.FULL_PUSH, pushed)
+        assertNotNull(cursor)
+
+        // Meanwhile the Mac is forgotten and the old tombstone purged, so the
+        // Mac's next pull is refused and it rebases while its full push is owed.
+        a.engine.forgetDevice(c.id)
+        tick(server, a, c, millis = 91 * day)
+        settle(a)
+        assertFalse("task/$gone" in server.rowKeys())
+        val r = c.sync()
+        assertIs<SyncStatus.Idle>(r.status, "$r")
+        assertTrue(r.purged >= 1, "the purged tombstone should go: $r")
+        assertTrue(c.has("task", made), "a task made over Syncthing was dropped")
+        assertEquals("Errands and more", c.f.list(list).name)
+        assertFalse(c.has("task", gone))
+        assertTrue("task/$made" in server.rowKeys())
+        assertFalse("task/$gone" in server.rowKeys())
+
+        settle(a, c)
+        assertSynced(a, c)
+        assertEquals("Made over Syncthing", a.f.task(made).title)
+        assertEquals("Errands and more", a.f.list(list).name)
+    }
+
+    @Test
     fun aRebaseCutShortStartsAgainFromZeroAndPushesNothingMeanwhile() = runTest {
         val server = FakeWorker()
         val a = SyncDevice(server, "Mac")

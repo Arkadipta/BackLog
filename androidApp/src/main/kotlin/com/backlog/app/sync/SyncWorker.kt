@@ -37,15 +37,21 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         private const val SOON = "sync-soon"
         private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-        /** Every 15 minutes, the shortest Android allows. One already set up keeps its rhythm. */
-        fun periodically(context: Context) {
-            val request = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES).setConstraints(online).build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request)
+        /** For a Syncthing folder (6.3), which is read and written offline. */
+        private val anytime = Constraints.NONE
+
+        /**
+         * Every 15 minutes, the shortest Android allows. One already set up keeps
+         * its rhythm, with its constraint updated after a switch of transport.
+         */
+        fun periodically(context: Context, needsNetwork: Boolean) {
+            val request = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES).setConstraints(if (needsNetwork) online else anytime).build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, request)
         }
 
         /** Replaces one that's waiting, or running: its cycle goes on, and the new one's call joins the next. */
-        fun soon(context: Context) {
-            val request = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online).addTag(SOON).build()
+        fun soon(context: Context, needsNetwork: Boolean) {
+            val request = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(if (needsNetwork) online else anytime).addTag(SOON).build()
             WorkManager.getInstance(context).enqueueUniqueWork(SOON, ExistingWorkPolicy.REPLACE, request)
         }
 

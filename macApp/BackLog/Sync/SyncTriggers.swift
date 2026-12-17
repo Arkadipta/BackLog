@@ -3,7 +3,8 @@ import Foundation
 
 /// When the Mac syncs (spec, Sync › Phase 1; 3.5): 2 s after a local change,
 /// when BackLog comes to the front, every 30 s while it stays there (D38),
-/// every 5 minutes, and on wake. Also when a
+/// every 5 minutes, and on wake. With Syncthing, also a second after another
+/// device's files change in the folder (6.3). Also when a
 /// failed cycle's backoff ends, so a short outage clears without waiting for
 /// the next 5-minute tick. The engine runs one cycle at a time and folds
 /// overlapping calls, so triggers can fire freely.
@@ -16,6 +17,8 @@ final class SyncTriggers {
         var whileActive: Duration = .seconds(30)
         /// Wi-Fi takes a moment to come back after wake.
         var afterWake: Duration = .seconds(3)
+        /// Syncthing delivers a batch of files over a moment (6.3).
+        var folderSettle: Duration = .seconds(1)
     }
 
     /// Runs a cycle; returns when to try again after a failure, if anything says so.
@@ -24,6 +27,7 @@ final class SyncTriggers {
     private let timing: Timing
     private let run: Run
     private var debounced: Task<Void, Never>?
+    private var settling: Task<Void, Never>?
     private var retry: Task<Void, Never>?
     private var periodic: Task<Void, Never>?
     private var active: Task<Void, Never>?
@@ -57,8 +61,9 @@ final class SyncTriggers {
     }
 
     func stop() {
-        for task in [debounced, retry, periodic, active] { task?.cancel() }
+        for task in [debounced, settling, retry, periodic, active] { task?.cancel() }
         debounced = nil
+        settling = nil
         retry = nil
         periodic = nil
         active = nil
@@ -72,6 +77,18 @@ final class SyncTriggers {
         debounced?.cancel()
         debounced = Task { @MainActor [weak self, timing] in
             try? await Task.sleep(for: timing.debounce)
+            guard !Task.isCancelled else { return }
+            self?.fire()
+        }
+    }
+
+    /// Another device's files changed in the Syncthing folder (6.3): sync once
+    /// they stop changing for a moment.
+    func folderChanged() {
+        guard periodic != nil else { return }
+        settling?.cancel()
+        settling = Task { @MainActor [weak self, timing] in
+            try? await Task.sleep(for: timing.folderSettle)
             guard !Task.isCancelled else { return }
             self?.fire()
         }
