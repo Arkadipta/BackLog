@@ -5,14 +5,39 @@
  */
 import { classifyD1Error, nextUtcMidnight, simulatedDailyLimitMessage } from "./errors";
 import { isDeviceId, parseHlc } from "./hlc";
-import { CursorAhead, type Device, MAX_PULL, MAX_PUSH, pull, push, type PushChange, touch } from "./sync";
+import {
+  forgetDevice,
+  listDevices,
+  MAX_PURGE_GROUPS,
+  MAX_PURGE_ROWS,
+  purge,
+  PURGE_AFTER_MS,
+  type PurgeGroup,
+  type RowRef,
+} from "./purge";
+import {
+  type Device,
+  MAX_PULL,
+  MAX_PUSH,
+  pull,
+  push,
+  type PushChange,
+  ResyncRequired,
+  touch,
+  touchDevice,
+} from "./sync";
 
 export interface Env {
   DB: D1Database;
   /** The bearer token: D18's HKDF-derived auth token, set with `wrangler secret put`. */
   AUTH_TOKEN?: string;
-  /** "1" only under `wrangler dev` and tests: enables X-BackLog-Dev-Fail. */
+  /** "1" only under `wrangler dev` and tests: enables X-BackLog-Dev-Fail and PURGE_AFTER_MS. */
   DEV_MODE?: string;
+  /**
+   * Dev only (DEV_MODE=1): the purge age in ms, in place of 90 days, so the
+   * 6.1 scenarios can purge tombstones a few seconds old. Ignored otherwise.
+   */
+  PURGE_AFTER_MS?: string;
 }
 
 class BadRequest extends Error {}
@@ -68,6 +93,34 @@ const ROUTES: Record<string, { method: string; handler: (c: Context) => Promise<
       const changes = parsePush(await readJson(request));
       const { results, maxSeq } = await push(env.DB, changes, device, now);
       return json({ results, max_seq: maxSeq, server_time: now }, 200, now);
+    },
+  },
+  "/v1/purge": {
+    method: "POST",
+    handler: async ({ request, env, device, now }) => {
+      if (!device) throw new BadRequest("purge needs X-BackLog-Device");
+      const groups = parsePurge(await readJson(request));
+      const { results, purgeSeq } = await purge(env.DB, groups, touchDevice(env.DB, device, now, null), now, purgeAfter(env));
+      return json({ results, purge_seq: purgeSeq, server_time: now }, 200, now);
+    },
+  },
+  "/v1/devices": {
+    method: "GET",
+    handler: async ({ env, device, now }) => {
+      const touchSelf = device ? touchDevice(env.DB, device, now, null) : null;
+      const { devices, horizon, purgeSeq } = await listDevices(env.DB, touchSelf);
+      return json({ devices, horizon, purge_seq: purgeSeq, server_time: now }, 200, now);
+    },
+  },
+  "/v1/devices/forget": {
+    method: "POST",
+    handler: async ({ request, env, device, now }) => {
+      const body = await readJson(request);
+      const id = (body as { device_id?: unknown } | null)?.device_id;
+      if (typeof id !== "string" || !isDeviceId(id)) throw new BadRequest("body must be {\"device_id\": \"…\"}");
+      const touchSelf = device ? touchDevice(env.DB, device, now, null) : null;
+      const forgotten = await forgetDevice(env.DB, id, touchSelf);
+      return json({ forgotten, server_time: now }, 200, now);
     },
   },
   "/v1/pull": {
@@ -166,6 +219,48 @@ function parsePush(body: unknown): PushChange[] {
   });
 }
 
+function purgeAfter(env: Env): number {
+  if (env.DEV_MODE === "1" && env.PURGE_AFTER_MS !== undefined && /^\d+$/.test(env.PURGE_AFTER_MS)) {
+    return Number(env.PURGE_AFTER_MS);
+  }
+  return PURGE_AFTER_MS;
+}
+
+function parseRowRef(o: unknown, at: string): RowRef {
+  if (typeof o !== "object" || o === null) throw new BadRequest(`${at} must be an object`);
+  const r = o as Record<string, unknown>;
+  for (const key of ["tbl", "row_id"] as const) {
+    const v = r[key];
+    if (typeof v !== "string" || v.length === 0 || v.length > NAME_MAX) {
+      throw new BadRequest(`${at}.${key} must be a string of 1–${NAME_MAX} characters`);
+    }
+  }
+  return { tbl: r.tbl as string, row_id: r.row_id as string };
+}
+
+function parsePurge(body: unknown): PurgeGroup[] {
+  if (typeof body !== "object" || body === null || !Array.isArray((body as { groups?: unknown }).groups)) {
+    throw new BadRequest("body must be {\"groups\": [...]}");
+  }
+  const raw = (body as { groups: unknown[] }).groups;
+  if (raw.length > MAX_PURGE_GROUPS) throw new BadRequest(`at most ${MAX_PURGE_GROUPS} groups per purge`);
+  let rows = 0;
+  const groups = raw.map((g, i) => {
+    const at = `groups[${i}]`;
+    const root = parseRowRef(g, at);
+    const o = g as Record<string, unknown>;
+    const stamp = o.deleted_hlc ?? null;
+    if (stamp !== null && !parseHlc(stamp)) throw new BadRequest(`${at}.deleted_hlc is not a D11 HLC`);
+    const withRaw = o.with ?? [];
+    if (!Array.isArray(withRaw)) throw new BadRequest(`${at}.with must be an array`);
+    const others = withRaw.map((r, j) => parseRowRef(r, `${at}.with[${j}]`));
+    rows += 1 + others.length;
+    return { ...root, deleted_hlc: stamp as string | null, with: others };
+  });
+  if (rows > MAX_PURGE_ROWS) throw new BadRequest(`at most ${MAX_PURGE_ROWS} rows per purge`);
+  return groups;
+}
+
 function intParam(url: URL, name: string, fallback: number, min: number, max: number): number {
   const raw = url.searchParams.get(name);
   if (raw === null) return fallback;
@@ -177,8 +272,12 @@ function intParam(url: URL, name: string, fallback: number, min: number, max: nu
 
 function errorResponse(e: unknown, now: number): Response {
   if (e instanceof BadRequest) return json({ error: "bad_request", message: e.message }, 400, now);
-  if (e instanceof CursorAhead) {
-    return json({ error: "resync_required", message: e.message, max_seq: e.maxSeq }, 409, now);
+  if (e instanceof ResyncRequired) {
+    return json(
+      { error: "resync_required", reason: e.reason, message: e.message, max_seq: e.maxSeq, purge_seq: e.purgeSeq },
+      409,
+      now,
+    );
   }
   const failure = classifyD1Error(e);
   switch (failure.kind) {

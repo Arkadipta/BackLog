@@ -38,6 +38,27 @@ internal interface SyncTransport {
      *   [cursor]; the engine starts again from null and pushes everything.
      */
     suspend fun pull(cursor: String?): PullPage
+
+    /**
+     * Asks the server to purge each group (6.1, D27) and says, in order,
+     * which are gone now: purged by this call or before it. A device drops
+     * exactly those. Null when this transport doesn't purge.
+     */
+    suspend fun purge(groups: List<PurgeGroup>): List<Boolean>? = null
+
+    /** The most groups, and rows across them, one [purge] may carry. */
+    val maxPurgeGroups: Int get() = 100
+    val maxPurgeRows: Int get() = 500
+
+    /** The devices the server waits for before it purges (D27), or null when it keeps none. */
+    suspend fun devices(): List<SyncedDevice>? = null
+
+    /**
+     * Stops the server waiting for [deviceId] before it purges ("Forget
+     * device", D27). True if the server had it. Only transports whose
+     * [devices] isn't null support it.
+     */
+    suspend fun forgetDevice(deviceId: String): Boolean = throw UnsupportedOperationException("$id keeps no devices")
 }
 
 /** What the server did with one pushed change, by position in the batch. */
@@ -120,6 +141,11 @@ internal sealed class SyncFailure(val kind: SyncErrorKind, message: String, caus
     /** Changes still refused for clock skew after re-stamping (D17). */
     class ClockSkew(message: String) : SyncFailure(SyncErrorKind.CLOCK_SKEW, message)
 
-    /** The server can't continue from the cursor (its database was replaced). Handled by the engine. */
-    class ResyncRequired(message: String) : SyncFailure(SyncErrorKind.PROTOCOL, message)
+    /**
+     * The server can't continue from the cursor. Handled by the engine:
+     * [purged] means the cursor fell behind a purge (6.1), so the device
+     * rebases; otherwise the server's database was replaced, so it pushes
+     * everything again.
+     */
+    class ResyncRequired(message: String, val purged: Boolean = false) : SyncFailure(SyncErrorKind.PROTOCOL, message)
 }

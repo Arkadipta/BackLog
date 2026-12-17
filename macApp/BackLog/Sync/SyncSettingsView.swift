@@ -3,7 +3,7 @@ import BackLogCore
 import SwiftUI
 
 /// Settings › Sync (3.5): D19's setup, then the paired state with "Sync Now",
-/// "Pair a Phone" and "Unpair".
+/// "Pair a Phone", the devices with "Forget" (6.1) and "Unpair".
 struct SyncSettings: View {
     let sync: SyncModel
 
@@ -158,6 +158,7 @@ private struct PairedForm: View {
                     PairingCodeView(link: link)
                 }
             }
+            DevicesSection(sync: sync)
             Section {
                 LabeledContent {
                     Button("Unpair…") { confirmsUnpair = true }
@@ -176,6 +177,96 @@ private struct PairedForm: View {
             Text("This Mac stops syncing and forgets the secret. To sync again, set up with a pairing link from another device, or with a new token on the Worker.")
         }
     }
+}
+
+/// The devices syncing with the Worker, which it waits for before clearing
+/// out old deleted tasks (6.1, D27), each but this Mac with "Forget".
+private struct DevicesSection: View {
+    let sync: SyncModel
+    @State private var devices: Result<[SyncedDevice], DeviceListError>?
+    @State private var forgetting: SyncedDevice?
+    @State private var forgetError: String?
+
+    var body: some View {
+        Section {
+            switch devices {
+            case nil:
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Loading devices…").foregroundStyle(.secondary)
+                }
+            case .failure(let error):
+                LabeledContent {
+                    Button("Try Again") { Task { await load() } }
+                } label: {
+                    Label(error.message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+            case .success(let list):
+                ForEach(list, id: \.id) { device in
+                    DeviceRow(device: device) { forgetting = device }
+                }
+            }
+            if let forgetError {
+                Label(forgetError, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+        } header: {
+            Text("Devices")
+        } footer: {
+            Text("Tasks deleted more than 90 days ago are cleared out once every device here has synced since. Forget a device you no longer use, so it doesn’t hold that up.")
+        }
+        .task { await load() }
+        .confirmationDialog(
+            "Forget “\(forgetting.map(DeviceRow.name) ?? "")”?",
+            isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
+            presenting: forgetting
+        ) { device in
+            Button("Forget", role: .destructive) { Task { await forget(device) } }
+        } message: { _ in
+            Text("BackLog stops waiting for it before clearing out old deleted tasks. If it syncs again, it’s added back, and if old deleted tasks were cleared out meanwhile, it downloads everything again first.")
+        }
+    }
+
+    private func load() async {
+        devices = await sync.syncedDevices()
+    }
+
+    private func forget(_ device: SyncedDevice) async {
+        forgetError = await sync.forgetDevice(id: device.id)
+        await load()
+    }
+}
+
+private struct DeviceRow: View {
+    let device: SyncedDevice
+    let forget: () -> Void
+
+    static func name(_ device: SyncedDevice) -> String {
+        device.name?.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? "Unnamed device"
+    }
+
+    var body: some View {
+        LabeledContent {
+            if device.isThisDevice {
+                Text("This Mac").foregroundStyle(.secondary)
+            } else {
+                Button("Forget…", action: forget)
+            }
+        } label: {
+            Text(Self.name(device))
+            Text(lastSeen)
+        }
+    }
+
+    /// The Worker keeps it to the hour (API.md).
+    private var lastSeen: String {
+        let date = Date(timeIntervalSince1970: Double(device.lastSeenAt) / 1000)
+        if Date().timeIntervalSince(date) < 3600 { return "Seen in the last hour" }
+        return "Last seen \(date.formatted(.relative(presentation: .named)))"
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 private struct PairingCodeView: View {

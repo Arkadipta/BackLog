@@ -3,7 +3,9 @@ package com.backlog.app.sync
 import android.util.Log
 import com.backlog.LocalData
 import com.backlog.sync.ConnectionTest
+import com.backlog.sync.ForgetDeviceResult
 import com.backlog.sync.SyncEngine
+import com.backlog.sync.SyncedDevices
 import com.backlog.sync.SyncErrorKind
 import com.backlog.sync.SyncReport
 import com.backlog.sync.SyncSecret
@@ -259,6 +261,20 @@ class SyncController(
             currentCoroutineContext().ensureActive()
             null
         }
+    }
+
+    // Devices (6.1) -------------------------------------------------------------
+
+    /** The devices the Worker waits for before it purges old tombstones (D27); null when not paired. */
+    suspend fun devices(): SyncedDevices? {
+        val engine = connection.value?.engine ?: return null
+        return withContext(Dispatchers.Default) { engine.devices() }
+    }
+
+    /** "Forget": the Worker stops waiting for [deviceId] (D27); null when not paired. */
+    suspend fun forgetDevice(deviceId: String): ForgetDeviceResult? {
+        val engine = connection.value?.engine ?: return null
+        return withContext(Dispatchers.Default) { engine.forgetDevice(deviceId) }
     }
 
     /**

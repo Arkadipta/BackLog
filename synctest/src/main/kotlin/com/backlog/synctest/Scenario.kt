@@ -11,7 +11,7 @@ import java.io.File
 class ScenarioFailure(message: String) : Exception(message)
 
 /** Where the scenarios run: the Worker, the pairing secret and a folder for the devices' databases. */
-class Env(val workerUrl: String, val secret: SyncSecret, val dir: File)
+class Env(val workerUrl: String, val secret: SyncSecret, val dir: File, val purgeAfterMillis: Long)
 
 /** A scripted scenario. Every device it opens must hold the same dump when it ends. */
 class Scenario(val name: String, val summary: String, val body: suspend ScenarioScope.() -> Unit)
@@ -28,7 +28,7 @@ class ScenarioScope(private val scenario: String, private val env: Env) {
     suspend fun device(name: String, clockOffsetMillis: Long = 0, bootstrap: Boolean = true, pageSize: Int = 500): SimDevice {
         val file = File(env.dir, "$scenario-${name.lowercase()}.db")
         for (suffix in listOf("", "-wal", "-shm", "-journal")) File(file.path + suffix).delete()
-        val d = SimDevice.open(name, file, env.workerUrl, env.secret, clockOffsetMillis, pageSize)
+        val d = SimDevice.open(name, file, env.workerUrl, env.secret, clockOffsetMillis, pageSize, env.purgeAfterMillis)
         devices += d
         if (bootstrap) d.syncOk()
         return d
@@ -75,6 +75,29 @@ class ScenarioScope(private val scenario: String, private val env: Env) {
     }
 
     suspend fun snapshot(d: SimDevice) = Snapshot(d.name, d.dump())
+
+    /**
+     * Waits until a tombstone stamped at [stampMillis] (wall time) is older
+     * than the Worker's `PURGE_AFTER_MS` (run.sh). The stamp, not the time
+     * of the delete: a device that has received a stamp from a clock up to
+     * 5 min fast stamps ahead too (HLC), as after clock-10-min-fast, which
+     * is why the purge scenarios run before it.
+     */
+    suspend fun waitToPurge(stampMillis: Long) {
+        val wait = stampMillis + env.purgeAfterMillis + 500 - System.currentTimeMillis()
+        if (wait > 60_000) note("waiting ${wait / 1000} s for a stamp that's ahead of the clock")
+        if (wait > 0) delay(wait)
+    }
+
+    /**
+     * Forgets, through [by], every device the Worker knows that this
+     * scenario didn't open: earlier scenarios' devices would otherwise hold
+     * purging back for good (D27). Returns how many it forgot.
+     */
+    suspend fun forgetOtherScenarios(by: SimDevice): Int {
+        val ours = devices.map { it.id }.toSet()
+        return by.syncedDevices().filter { it.id !in ours }.count { by.forget(it.id) }
+    }
 
     suspend fun inboxId(d: SimDevice): String = d.lists.lists().first().first { it.list.isInbox }.list.id
 

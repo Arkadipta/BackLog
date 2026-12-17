@@ -29,11 +29,21 @@ import kotlin.random.Random
  *    collapse happens once, so a field's earliest `base_hlc` survives however
  *    the batches fall, and `pushed_seq` moves only after the last batch.
  *    A `clock_skew` result re-stamps the fields and pushes once more.
- * 3. Prunes change log rows every configured transport has pushed (D12), and
+ * 3. Once a day, puts forward tombstones older than 90 days and drops
+ *    those the server purged (6.1, D27). A failure here doesn't fail the
+ *    cycle; the next one tries again.
+ * 4. Prunes change log rows every configured transport has pushed (D12), and
  *    records the time.
  *
  * If the pull fails, the push is still tried, unless the failure says the
- * push would fail too (refused token, server not set up, daily limit).
+ * push would fail too (refused token, server not set up, daily limit), or a
+ * rebase is under way (below).
+ *
+ * A pull refused because the cursor fell behind a purge (D27) starts a
+ * rebase: the device pulls everything again from 0, then drops the synced
+ * rows the server no longer has, with their unpushed edits, and pushes only
+ * what's left of its unsynced edits. So it can't bring back half a row. A
+ * rebase cut short starts again from 0, and nothing is pushed until it ends.
  *
  * A failed cycle sets [SyncStatus.Failed.retryAt], and [sync] calls before
  * then return without a request: network and server errors back off
@@ -49,12 +59,17 @@ class SyncEngine internal constructor(
     /** The longest wait after a failure: the platform's sync interval. */
     private val maxBackoffMillis: Long = DEFAULT_MAX_BACKOFF_MS,
     private val random: Random = Random.Default,
+    /** How old a tombstone's stamp must be before it's put forward for purging (D27). */
+    private val tombstoneMaxAgeMillis: Long = TOMBSTONE_MAX_AGE_MS,
+    /** How often a cycle looks for tombstones to purge. */
+    private val purgeIntervalMillis: Long = PURGE_INTERVAL_MS,
 ) {
     private val engine = store.engine
     private val clock = store.clock
     private val queries = store.db.queries
     private val sync = queries.syncQueries
     private val meta = queries.localMetaQueries
+    private val purger = Purger(store.db, engine)
 
     private val _status = MutableStateFlow<SyncStatus>(
         SyncStatus.Idle(sync.syncState(transport.id).executeAsOneOrNull()?.last_synced_at),
@@ -114,11 +129,12 @@ class SyncEngine internal constructor(
                 pull(counts)
                 null
             } catch (e: SyncFailure) {
-                if (e.kind in STOPS_PUSH) throw e
+                if (e.kind in STOPS_PUSH || db { rebasePending() }) throw e
                 e
             }
             push(counts)
             if (pullFailure != null) throw pullFailure
+            purgeIfDue(counts)
             val now = clock.nowMillis()
             db {
                 sync.pruneChangeLog()
@@ -165,42 +181,166 @@ class SyncEngine internal constructor(
 
     private suspend fun pull(counts: Counts) {
         var cursor = db { sync.syncState(transport.id).executeAsOne().pull_cursor }
+        // A rebase (D27) pulls from 0 and notes every row the server sends.
+        var rebasing = db { rebasePending() }
+        if (rebasing) cursor = null
+        val seen = HashSet<RowRef>()
         var resynced = false
         while (true) {
             val page = try {
                 timed { transport.pull(cursor) }
             } catch (e: SyncFailure.ResyncRequired) {
-                // The server's database was replaced (API.md 409): bootstrap from
-                // scratch, and push every field again so it gets them all.
                 if (resynced) throw SyncFailure.Protocol("resync_required again after bootstrapping: ${e.message}")
                 resynced = true
-                db {
-                    sync.setPullCursor(null, transport.id)
-                    sync.setPushedSeq(FULL_PUSH, transport.id)
+                if (e.purged) {
+                    // Behind a purge: rebase. The pushed cursor stays, so only
+                    // unsynced edits are pushed once it's done.
+                    db {
+                        meta.upsert(MetaKeys.REBASE_PENDING, "1")
+                        sync.setPullCursor(null, transport.id)
+                    }
+                    rebasing = true
+                    seen.clear()
+                } else {
+                    // The server's database was replaced (API.md 409): bootstrap from
+                    // scratch, and push every field again so it gets them all.
+                    db {
+                        meta.deleteKey(MetaKeys.REBASE_PENDING)
+                        sync.setPullCursor(null, transport.id)
+                        sync.setPushedSeq(FULL_PUSH, transport.id)
+                    }
+                    rebasing = false
                 }
                 cursor = null
                 continue
             }
             observe(page.serverTime)
             val decoded = page.changes.map { c -> c.copy(value = codec.decode(c)) }
+            if (rebasing) page.changes.mapTo(seen) { RowRef(it.tbl, it.rowId) }
             val result = db {
                 val r = engine.applyRemote(decoded, repair = false)
-                sync.setPullCursor(page.cursor, transport.id)
+                // While rebasing the cursor stays unsaved, so a rebase cut short starts again from 0.
+                if (!rebasing) sync.setPullCursor(page.cursor, transport.id)
                 if (r.applied > 0) meta.upsert(MetaKeys.REPAIR_PENDING, "1")
                 r
             }
             counts.pulled += page.changes.size
             counts.applied += result.applied
-            if (!page.more) break
+            if (!page.more) {
+                cursor = page.cursor
+                break
+            }
             if (page.cursor == cursor) throw SyncFailure.Protocol("pull made no progress at cursor $cursor")
             cursor = page.cursor
         }
         db {
+            if (rebasing) {
+                val pushedSeq = sync.syncState(transport.id).executeAsOne().pushed_seq
+                val rebase = purger.rebase(seen, pushedSeq)
+                counts.purged += rebase.dropped
+                sync.setPullCursor(cursor, transport.id)
+                meta.deleteKey(MetaKeys.REBASE_PENDING)
+                meta.upsert(MetaKeys.REPAIR_PENDING, "1")
+            }
             if (meta.selectValue(MetaKeys.REPAIR_PENDING).executeAsOneOrNull() != null) {
                 engine.repair()
                 meta.deleteKey(MetaKeys.REPAIR_PENDING)
             }
         }
+    }
+
+    private fun rebasePending() = meta.selectValue(MetaKeys.REBASE_PENDING).executeAsOneOrNull() != null
+
+    // Purge (6.1) ---------------------------------------------------------------
+
+    /**
+     * Puts forward every tombstone older than [tombstoneMaxAgeMillis], once
+     * per [purgeIntervalMillis], and drops the ones the server says are gone.
+     * Errors are swallowed: purging can wait for the next cycle.
+     */
+    private suspend fun purgeIfDue(counts: Counts) {
+        val now = clock.nowMillis()
+        val last = db { meta.selectValue(MetaKeys.PURGE_CHECKED_AT).executeAsOneOrNull()?.toLongOrNull() }
+        if (last != null && now - last in 0 until purgeIntervalMillis) return
+        try {
+            counts.purged += purgeTombstones()
+            db { meta.upsert(MetaKeys.PURGE_CHECKED_AT, now.toString()) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Tried again next cycle.
+        }
+    }
+
+    /**
+     * Puts forward every tombstone older than [tombstoneMaxAgeMillis] now,
+     * and drops the ones the server says are gone. Returns the rows dropped.
+     * The cycle calls it once a day; tooling (3.4) calls it directly.
+     *
+     * @throws SyncFailure when the server can't be asked.
+     */
+    internal suspend fun purgeTombstones(): Int {
+        val cutoff = clock.nowMillis() - engine.clockOffsetMillis - tombstoneMaxAgeMillis
+        val groups = db { purger.candidates(cutoff) }.filter { it.rows.size <= transport.maxPurgeRows }
+        if (groups.isEmpty()) return 0
+        var purged = 0
+        for (chunk in chunks(groups)) {
+            val gone = transport.purge(chunk) ?: return purged
+            val rows = chunk.filterIndexed { i, _ -> gone[i] }.flatMap { it.rows }
+            if (rows.isNotEmpty()) purged += db { purger.purge(rows) }
+        }
+        return purged
+    }
+
+    /** [groups] in requests of at most [SyncTransport.maxPurgeGroups] groups and [SyncTransport.maxPurgeRows] rows. */
+    private fun chunks(groups: List<PurgeGroup>): List<List<PurgeGroup>> {
+        val out = mutableListOf<List<PurgeGroup>>()
+        var current = mutableListOf<PurgeGroup>()
+        var rows = 0
+        for (g in groups) {
+            if (current.size == transport.maxPurgeGroups || rows + g.rows.size > transport.maxPurgeRows) {
+                out += current
+                current = mutableListOf()
+                rows = 0
+            }
+            current += g
+            rows += g.rows.size
+        }
+        if (current.isNotEmpty()) out += current
+        return out
+    }
+
+    // Devices (6.1) -------------------------------------------------------------
+
+    /**
+     * The devices the server waits for before purging (D27), for Settings'
+     * "Forget device". Never throws, except to cancel.
+     */
+    suspend fun devices(): SyncedDevices = try {
+        val list = transport.devices()
+        if (list == null) SyncedDevices.Failed(SyncErrorKind.PROTOCOL, "${transport.id} keeps no devices") else SyncedDevices.Loaded(list)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: SyncFailure) {
+        SyncedDevices.Failed(e.kind, e.message ?: e.kind.name)
+    } catch (e: Exception) {
+        SyncedDevices.Failed(SyncErrorKind.INTERNAL, e.message ?: e::class.simpleName ?: "error")
+    }
+
+    /**
+     * Stops the server waiting for [deviceId] before it purges (D27), such
+     * as a lost phone. If that device syncs again, it's counted again, and
+     * if it fell behind a purge meanwhile it rebases first. Never throws,
+     * except to cancel.
+     */
+    suspend fun forgetDevice(deviceId: String): ForgetDeviceResult = try {
+        ForgetDeviceResult.Forgotten(transport.forgetDevice(deviceId))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: SyncFailure) {
+        ForgetDeviceResult.Failed(e.kind, e.message ?: e.kind.name)
+    } catch (e: Exception) {
+        ForgetDeviceResult.Failed(SyncErrorKind.INTERNAL, e.message ?: e::class.simpleName ?: "error")
     }
 
     // Push --------------------------------------------------------------------
@@ -301,8 +441,9 @@ class SyncEngine internal constructor(
         var pushed = 0
         var accepted = 0
         var restamped = 0
+        var purged = 0
 
-        fun report(status: SyncStatus) = SyncReport(true, pulled, applied, pushed, accepted, restamped, status)
+        fun report(status: SyncStatus) = SyncReport(true, pulled, applied, pushed, accepted, restamped, status, purged)
     }
 
     internal companion object {
@@ -313,6 +454,11 @@ class SyncEngine internal constructor(
 
         /** The Mac's 5-minute sync interval (spec). Android passes 15 minutes. */
         const val DEFAULT_MAX_BACKOFF_MS = 5 * 60_000L
+
+        /** The spec's 90 days (Data model), which the Worker checks too. */
+        const val TOMBSTONE_MAX_AGE_MS = 90 * 86_400_000L
+
+        const val PURGE_INTERVAL_MS = 86_400_000L
 
         /** Failures that the push would hit as well, so the cycle stops at the pull. */
         val STOPS_PUSH = setOf(SyncErrorKind.UNAUTHORIZED, SyncErrorKind.NOT_CONFIGURED, SyncErrorKind.RATE_LIMITED)

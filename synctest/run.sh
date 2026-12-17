@@ -1,8 +1,9 @@
 #!/bin/sh
 # Plays the 3.4 sync scenarios against a throwaway local Worker.
 #
-# Starts `wrangler dev` on a fresh local D1 in a temp folder, with DEV_MODE=1
-# and the auth token of the scenarios' test secret (TEST_SECRET in Main.kt),
+# Starts `wrangler dev` on a fresh local D1 in a temp folder, with DEV_MODE=1,
+# a 3 s purge age (6.1) and the auth token of the scenarios' test secret
+# (TEST_SECRET in Main.kt),
 # runs `synctest scenarios`, then stops the Worker and deletes the folder.
 # worker/.dev.vars and worker/.wrangler are left alone.
 #
@@ -38,7 +39,8 @@ fi
 # Build first, so a compile error doesn't wait for the Worker.
 (cd "$root" && ./gradlew -q :synctest:installDist)
 
-printf 'AUTH_TOKEN=%s\nDEV_MODE=1\n' "$token" > "$state/worker.env"
+# PURGE_AFTER_MS: the purge scenarios' tombstone age (SCENARIO_PURGE_AFTER_MS in Main.kt).
+printf 'AUTH_TOKEN=%s\nDEV_MODE=1\nPURGE_AFTER_MS=3000\n' "$token" > "$state/worker.env"
 
 cd "$root/worker"
 npx wrangler d1 migrations apply backlog --local --persist-to "$state/d1" > "$state/migrations.log" 2>&1 \

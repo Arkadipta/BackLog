@@ -66,6 +66,15 @@ internal object MetaKeys {
      * their ONGOING and CANCELLED rows, which `StatusBackfill` writes on open.
      */
     const val STATUS_BACKFILL = "status_backfill"
+
+    /**
+     * Set while a rebase after a purge (6.1, D27) is under way: the device
+     * is pulling everything again from 0, and pushes nothing until it ends.
+     */
+    const val REBASE_PENDING = "sync_rebase_pending"
+
+    /** When the sync engine last looked for tombstones to purge (6.1), UTC ms. */
+    const val PURGE_CHECKED_AT = "sync_purge_checked_at"
 }
 
 /**

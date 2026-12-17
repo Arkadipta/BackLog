@@ -18,19 +18,31 @@ import kotlin.system.exitProcess
  */
 const val TEST_SECRET = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 
+/**
+ * The purge age the scenarios expect of the Worker (6.1): run.sh starts it
+ * with `PURGE_AFTER_MS` set to this, so tombstones a few seconds old can be
+ * purged. Change both together.
+ */
+const val SCENARIO_PURGE_AFTER_MS = 3_000L
+
 private const val USAGE = """
 Usage:
   synctest scenarios [--url URL] [--secret SECRET] [--only NAME,…] [--keep]
       Plays the scripted scenarios against the Worker at URL (default
       http://127.0.0.1:8787), each with new simulated devices. Exits 1 if
       any device ends a scenario with a different dump. synctest/run.sh starts
-      a throwaway Worker and runs this.
+      a throwaway Worker and runs this. The purge scenarios (6.1) need a
+      DEV_MODE Worker with PURGE_AFTER_MS=3000, as run.sh starts it.
   synctest list
       Names the scenarios.
   synctest device --db FILE [--url URL] [--secret SECRET] [--name NAME] COMMAND
       One device, kept in FILE between runs, for checking another client
       (3.5). COMMAND is one of:
         sync          one sync cycle; prints the report
+        purge         puts this device's tombstones older than 90 days
+                      forward and drops those the Worker purged (6.1);
+                      prints the rows dropped
+        devices       prints the devices the Worker waits for (D27)
         add TITLE     adds a task to the Inbox
         tasks         prints the live tasks
         dump          prints every row with values and stamps
@@ -107,7 +119,7 @@ private suspend fun runScenarios(options: Options): Int {
     if (unknown.isNotEmpty()) throw UsageError("unknown scenario: ${unknown.joinToString()}")
     val chosen = scenarios.filter { only == null || it.name in only }
     val dir = Files.createTempDirectory("backlog-synctest").toFile()
-    val env = Env(options.url, options.secret, dir)
+    val env = Env(options.url, options.secret, dir, SCENARIO_PURGE_AFTER_MS)
 
     println("BackLog sync scenarios (3.4) against ${options.url}")
     var failed = 0
@@ -152,6 +164,11 @@ private suspend fun runDevice(options: Options): Int {
                 val r = device.sync()
                 println(r)
                 if (r.status !is SyncStatus.Idle) return 1
+            }
+            "purge" -> println("${device.purge()} rows purged")
+            "devices" -> for (d in device.syncedDevices()) {
+                val seen = java.time.Instant.ofEpochMilli(d.lastSeenAt)
+                println("${d.id}  ${d.name ?: "(no name)"}  last pull ${d.lastPullSeq ?: "-"}  seen $seen${if (d.isThisDevice) "  (this device)" else ""}")
             }
             "add" -> {
                 val title = options.positional.drop(1).joinToString(" ").ifBlank { throw UsageError("add needs a title") }

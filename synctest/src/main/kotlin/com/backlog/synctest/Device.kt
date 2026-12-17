@@ -6,7 +6,11 @@ import com.backlog.close
 import com.backlog.deviceId
 import com.backlog.diagnostics.DumpedRow
 import com.backlog.openLocalData
+import com.backlog.purgeTombstonesNow
+import com.backlog.sync.ForgetDeviceResult
 import com.backlog.sync.SyncEngine
+import com.backlog.sync.SyncedDevice
+import com.backlog.sync.SyncedDevices
 import com.backlog.sync.SyncReport
 import com.backlog.sync.SyncSecret
 import com.backlog.toolingCloudflareSync
@@ -25,6 +29,7 @@ class SimDevice private constructor(
     private val workerUrl: String,
     private val secret: SyncSecret,
     private val pageSize: Int,
+    private val purgeAfterMillis: Long,
 ) {
     /** Every request this device has sent, as `GET /v1/pull`. */
     val requests: MutableList<String> = CopyOnWriteArrayList()
@@ -46,6 +51,21 @@ class SimDevice private constructor(
 
     suspend fun dump(): List<DumpedRow> = data.dump()
 
+    /** Puts this device's old tombstones forward and drops those the Worker purged (6.1); the rows dropped. */
+    suspend fun purge(): Int = engine.purgeTombstonesNow()
+
+    /** The devices the Worker waits for before purging (D27). */
+    suspend fun syncedDevices(): List<SyncedDevice> = when (val r = engine.devices()) {
+        is SyncedDevices.Loaded -> r.devices
+        is SyncedDevices.Failed -> throw IllegalStateException("devices: ${r.message}")
+    }
+
+    /** "Forget device" for [id]: true if the Worker had it. */
+    suspend fun forget(id: String): Boolean = when (val r = engine.forgetDevice(id)) {
+        is ForgetDeviceResult.Forgotten -> r.existed
+        is ForgetDeviceResult.Failed -> throw IllegalStateException("forget: ${r.message}")
+    }
+
     /** A fresh engine on the same database: what an app relaunch keeps (the database) and loses (backoffs, pauses). */
     fun relaunch() {
         engine = newEngine()
@@ -55,13 +75,22 @@ class SimDevice private constructor(
 
     override fun toString() = name
 
-    private fun newEngine() = data.toolingCloudflareSync(workerUrl, secret, MAX_BACKOFF_MS, pageSize) { method, path ->
+    private fun newEngine() = data.toolingCloudflareSync(
+        workerUrl,
+        secret,
+        MAX_BACKOFF_MS,
+        pageSize,
+        tombstoneMaxAgeMillis = purgeAfterMillis,
+    ) { method, path ->
         requests += "$method $path"
         devFail?.let { mapOf(DEV_FAIL_HEADER to it) } ?: emptyMap()
     }
 
     companion object {
         const val DEV_FAIL_HEADER = "X-BackLog-Dev-Fail"
+
+        /** The spec's 90 days, as a deployed Worker has it. */
+        const val DEFAULT_PURGE_AFTER_MS = 90 * 86_400_000L
 
         /** The Mac's sync interval, the longest backoff (D17). */
         const val MAX_BACKOFF_MS = 5 * 60_000L
@@ -73,10 +102,11 @@ class SimDevice private constructor(
             secret: SyncSecret,
             clockOffsetMillis: Long = 0,
             pageSize: Int = 500,
+            purgeAfterMillis: Long = DEFAULT_PURGE_AFTER_MS,
         ): SimDevice {
             val clock = DeviceClock(clockOffsetMillis)
             val data = openLocalData(file.path, clock, deviceName = name)
-            return SimDevice(name, data, clock, workerUrl, secret, pageSize)
+            return SimDevice(name, data, clock, workerUrl, secret, pageSize, purgeAfterMillis)
         }
     }
 }

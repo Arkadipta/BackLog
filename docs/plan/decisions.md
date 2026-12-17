@@ -129,7 +129,7 @@ Tasks without a date never appear in either view.
 
 *Refined in 3.1* (worker/API.md is the contract):
 - `devices` is written only when the name or `last_pull_seq` changes, or `last_seen_at` is over an hour old, so `last_seen_at` is accurate to an hour. The name comes from an optional `X-BackLog-Device-Name` header, percent-encoded. `last_pull_seq` is the `since` of the device's latest pull: what it has applied.
-- A pull whose `since` is above the highest `seq` ever handed out gets `409 resync_required`. That means the database was recreated; the client bootstraps from 0 and pushes everything again. 6.1 uses the same response for its purge horizon (D27).
+- A pull whose `since` is above the highest `seq` ever handed out gets `409 resync_required`. That means the database was recreated; the client bootstraps from 0 and pushes everything again. 6.1 adds a second reason, `purged`, for a cursor behind a purge (D27).
 - D1's "overloaded" errors map to `503` with `Retry-After: 10`, which clients treat like a network error (D17).
 - With `DEV_MODE=1`, never set when deployed, `X-BackLog-Dev-Fail` forces D1's daily-limit error, for 3.4's forced 429.
 
@@ -744,6 +744,16 @@ Items 27–28 in [dogfood.md](dogfood.md).
 - A Worker cron trigger purges the `state` rows of rows that were deleted more than 90 days ago and that every device has pulled past. Devices purge the same rows locally.
 - A device whose cursor is older than the purge horizon gets a "resync required" refusal. It re-bootstraps and re-pushes its unsynced edits, so it can't bring back half a row.
 - Settings gets a "Forget device" action, so a lost phone can't block purging forever.
+- *Refined in 6.1:*
+  - **No cron.** Values are sealed (D18), so the Worker can't tell a tombstone from a live row. Devices put old tombstones forward instead (`POST /v1/purge`), and the Worker checks what it can see: the root's `deleted_at` stamp is the one the device has and is 90 days old, and every row of the group is at or below the horizon. The Worker learns only which rows go. worker/API.md has the rules.
+  - **Groups.** A purge removes a root row with the rows that hang off it, whole or not at all: a task with its `task_context` and `task_field` rows, a list or a status with its `list_status` rows, a context with its `task_context` rows. Sub-tasks and a list's tasks aren't part of the group. D14's repairs already moved or tombstoned them when the parent or list was deleted, and a tombstoned sub-task is purged as its own group.
+  - **Seeds are never purged.** The Inbox, the nine statuses and the Inbox's two `list_status` rows are written at HLC zero and seeded again on every open, so a purged seed would come back at once.
+  - **Active devices** are the rows in `devices`. A device that has never pulled counts as 0 and holds everything back. "Forget device" deletes its row; it's recorded again the next time it syncs.
+  - **The horizon lags a cycle.** `last_pull_seq` is the `since` of a device's latest pull, so a change is past the horizon only once every device has pulled again after applying it.
+  - **When.** A device checks once a day, after a successful cycle, for tombstones whose stamp is 90 days older than the Worker's clock. A failed check is tried again next cycle.
+  - **Refusal.** A pull from a cursor below `purge_seq` is refused (`409 resync_required`, `reason: "purged"`) unless the Worker can vouch for the device: it's recorded, has pulled, and its cursor didn't go back. Otherwise a rebase paging from 0 would be refused on its second page. The refusal clears the device's `last_pull_seq`, so it can't be retried past.
+  - **Rebase, not re-push.** On that refusal the client pulls everything from 0 and records which rows the Worker still has. It then drops each synced local row the Worker no longer has, with its unpushed edits. A row counts as synced if any of its fields has a non-zero stamp that isn't waiting to be pushed. Rows made only on this device stay. Live tasks whose list or parent went are moved to the Inbox or the top level. Only then does the device push. "Resync required" for a replaced database (`reason: "replaced"`) still pushes everything, as in 3.2. A rebase cut short starts again from 0 next cycle, and nothing is pushed until it ends.
+  - Builds from before 6.1 read any 409 as a replaced database and push everything back, which could bring purged rows back whole. Every device runs 6.1 or later before tombstones turn 90 days old, so that can't happen in practice.
 
 **D28. Syncthing files.** The folder is `backlog-sync/<device_id>/`. The spec says `todo-sync/`; it's renamed to match the app.
 - Readers consume only complete lines that end in `\n`, because Syncthing can deliver a file while it's still being written. A cursor is a (file, byte offset) pair.

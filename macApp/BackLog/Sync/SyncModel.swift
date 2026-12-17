@@ -176,6 +176,39 @@ final class SyncModel {
         }
     }
 
+    // Devices (6.1) -----------------------------------------------------------
+
+    /// The devices the Worker waits for before it purges old tombstones (D27),
+    /// most recently seen first. A failure is in words.
+    func syncedDevices() async -> Result<[SyncedDevice], DeviceListError> {
+        guard let engine else { return .failure(DeviceListError(message: "This Mac isn’t paired.")) }
+        let result: SyncedDevices
+        do {
+            result = try await engine.devices()
+        } catch {
+            return .failure(DeviceListError(message: error.localizedDescription))
+        }
+        switch onEnum(of: result) {
+        case .loaded(let loaded): return .success(loaded.devices)
+        case .failed(let failed): return .failure(DeviceListError(message: Self.describe(failed.kind, failed.message, newSecret: false)))
+        }
+    }
+
+    /// "Forget": the Worker stops waiting for the device (D27). Nil when it
+    /// worked, else what went wrong, in words.
+    func forgetDevice(id: String) async -> String? {
+        guard let engine else { return "This Mac isn’t paired." }
+        do {
+            let result = try await engine.forgetDevice(deviceId: id)
+            if case .failed(let failed) = onEnum(of: result) {
+                return Self.describe(failed.kind, failed.message, newSecret: false)
+            }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     private func connect(url: String, secret: SyncSecret) {
         let engine = data.cloudflareSync(workerUrl: url, secret: secret, maxBackoffMillis: Self.interval)
         self.engine = engine
@@ -246,6 +279,10 @@ final class SyncModel {
             "Sync failed: \(message)"
         }
     }
+}
+
+struct DeviceListError: Error, Equatable {
+    let message: String
 }
 
 /// The setup in progress (D19).

@@ -5,8 +5,10 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -40,6 +42,7 @@ import com.backlog.sync.SecretStore
 import com.backlog.sync.SyncEngine
 import com.backlog.sync.SyncSecret
 import com.backlog.sync.SyncStatus
+import com.backlog.sync.SyncedDevices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -220,6 +223,24 @@ class SyncTest : AppHarness() {
         syncMac()
         assertEquals(runBlocking { mac.dump() }, runBlocking { data.dump() })
     }
+
+    @Test fun settingsListsTheDevicesAndForgetsOne() {
+        syncMac()
+        show(startProcess().paired())
+        containers.last().main { sync() }
+        openSettings()
+        shown("Devices")
+        shown("This phone")
+        shown("Test phone")
+        compose.onNodeWithText("Forget").performClick()
+        shown("Forget “${macName()}”?")
+        compose.onNode(hasText("Forget") and hasAnyAncestor(isDialog())).performClick()
+        eventually { containers.last().main { (devices() as SyncedDevices.Loaded).devices.size } == 1 }
+        gone("Forget")
+        shown("Test phone")
+    }
+
+    private fun macName() = runBlocking { (macSync.devices() as SyncedDevices.Loaded).devices.first { it.isThisDevice }.name ?: "Unnamed device" }
 
     @Test fun aNewProcessPicksUpThePairing() {
         startProcess().paired()

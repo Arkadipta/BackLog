@@ -174,7 +174,8 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 
 | ID | Task | Depends on | Status |
 | --- | --- | --- | --- |
-| 6.1 | Purging old tombstones | 3.5, 4.5 | todo |
+| 6.1 | Purging old tombstones | 3.5, 4.5 | done |
+| 6.1b | Purging on the deployed Worker | 6.1 | todo |
 | 6.2 | Syncthing transport (shared) | 3.3 | todo |
 | 6.3 | Syncthing on Mac and Android | 6.2, 3.5, 4.5 | todo |
 

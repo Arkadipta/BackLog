@@ -20,7 +20,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,13 +47,17 @@ import com.backlog.app.ui.common.LocalGraph
 import com.backlog.app.ui.common.SymbolIcon
 import com.backlog.app.ui.common.SyncDot
 import com.backlog.app.ui.common.title
+import com.backlog.sync.ForgetDeviceResult
 import com.backlog.sync.SyncStatus
+import com.backlog.sync.SyncedDevice
+import com.backlog.sync.SyncedDevices
+import kotlinx.coroutines.launch
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.text.DateFormat
 
-/** Settings › Sync (4.5): pairing with the Mac's code, then the status, "Sync now" and unpairing. */
+/** Settings › Sync (4.5): pairing with the Mac's code, then the status, "Sync now", the devices with Forget (6.1) and unpairing. */
 @Composable
 fun SyncSettingsScreen(onBack: () -> Unit) {
     val sync = LocalGraph.current.sync ?: return
@@ -118,6 +124,7 @@ private fun Paired(sync: SyncController, workerUrl: String, status: SyncStatus) 
     }
     ListItem(supportingContent = { Text(workerUrl) }, colors = rowColors()) { Text("Worker") }
     SettingsRow("Unpair this phone", "It stops syncing. Tasks stay here, on your Mac and on the Worker") { confirming = true }
+    Devices(sync)
     if (confirming) {
         ConfirmDialog(
             title = "Unpair this phone?",
@@ -129,6 +136,76 @@ private fun Paired(sync: SyncController, workerUrl: String, status: SyncStatus) 
             },
             onDismiss = { confirming = false },
         )
+    }
+}
+
+/**
+ * The devices syncing with the Worker, which it waits for before clearing out
+ * old deleted tasks (6.1, D27), each but this phone with Forget.
+ */
+@Composable
+private fun Devices(sync: SyncController) {
+    val scope = rememberCoroutineScope()
+    var devices by remember { mutableStateOf<SyncedDevices?>(null) }
+    var forgetting by remember { mutableStateOf<SyncedDevice?>(null) }
+    var forgetError by remember { mutableStateOf<String?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reload) { devices = sync.devices() }
+
+    SettingsHeader("Devices")
+    Text(
+        "Tasks deleted more than 90 days ago are cleared out once every device here has synced since. Forget a device you no longer use, so it doesn’t hold that up.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+    when (val list = devices) {
+        null -> Notice("Loading devices…", MaterialTheme.colorScheme.onSurfaceVariant)
+        is SyncedDevices.Failed -> SettingsRow("Couldn’t load the devices", SyncController.describe(list.kind, list.message) + " Tap to try again.") { reload++ }
+        is SyncedDevices.Loaded -> for (device in list.devices) {
+            ListItem(
+                supportingContent = { Text(lastSeen(device.lastSeenAt)) },
+                trailingContent = {
+                    if (device.isThisDevice) {
+                        // Lined up with the Forget buttons' text.
+                        Text("This phone", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
+                    } else {
+                        TextButton(onClick = { forgetting = device }) { Text("Forget") }
+                    }
+                },
+                colors = rowColors(),
+            ) { Text(device.displayName) }
+        }
+    }
+    forgetError?.let { Notice(it, MaterialTheme.colorScheme.error, R.drawable.ic_warning) }
+    forgetting?.let { device ->
+        ConfirmDialog(
+            title = "Forget “${device.displayName}”?",
+            text = "BackLog stops waiting for it before clearing out old deleted tasks. If it syncs again, it’s added back, and if old deleted tasks were cleared out meanwhile, it downloads everything again first.",
+            confirm = "Forget",
+            onConfirm = {
+                forgetting = null
+                scope.launch {
+                    val result = sync.forgetDevice(device.id)
+                    forgetError = (result as? ForgetDeviceResult.Failed)?.let { SyncController.describe(it.kind, it.message) }
+                    reload++
+                }
+            },
+            onDismiss = { forgetting = null },
+        )
+    }
+}
+
+private val SyncedDevice.displayName: String get() = name?.trim()?.ifEmpty { null } ?: "Unnamed device"
+
+/** The Worker keeps it to the hour (API.md). */
+private fun lastSeen(millis: Long): String {
+    val hours = (System.currentTimeMillis() - millis) / DateUtils.HOUR_IN_MILLIS
+    return when {
+        hours < 1 -> "Seen in the last hour"
+        hours == 1L -> "Last seen an hour ago"
+        hours < 24 -> "Last seen $hours hours ago"
+        else -> "Last seen on ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(java.util.Date(millis))}"
     }
 }
 

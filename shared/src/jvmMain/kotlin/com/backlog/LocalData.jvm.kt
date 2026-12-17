@@ -72,6 +72,11 @@ val LocalData.deviceId: String get() = store.db.deviceId
  * plus a hook on every request.
  *
  * @param pageSize the pull `limit`, 1–500.
+ * @param tombstoneMaxAgeMillis how old a tombstone's stamp must be before
+ *   it's put forward for purging (6.1); the Worker must agree
+ *   (`PURGE_AFTER_MS` on a DEV_MODE Worker).
+ * @param purgeIntervalMillis how often a cycle purges on its own; by
+ *   default never, so a scenario purges only through [purgeTombstones].
  * @param onRequest called before each request with its method and path
  *   (`GET /v1/pull`); the headers it returns are added to the request. 3.4
  *   counts requests with it, and forces a 429 with `X-BackLog-Dev-Fail`.
@@ -81,6 +86,8 @@ fun LocalData.toolingCloudflareSync(
     secret: SyncSecret,
     maxBackoffMillis: Long,
     pageSize: Int = CloudflareTransport.MAX_BATCH,
+    tombstoneMaxAgeMillis: Long = SyncEngine.TOMBSTONE_MAX_AGE_MS,
+    purgeIntervalMillis: Long = Long.MAX_VALUE,
     onRequest: (method: String, path: String) -> Map<String, String> = { _, _ -> emptyMap() },
 ): SyncEngine {
     val hook = createClientPlugin("BackLogRequestHook") {
@@ -100,5 +107,19 @@ fun LocalData.toolingCloudflareSync(
         client = client,
         pageSize = pageSize,
     )
-    return SyncEngine(store, transport, codec = secret.codec(), maxBackoffMillis = maxBackoffMillis)
+    return SyncEngine(
+        store,
+        transport,
+        codec = secret.codec(),
+        maxBackoffMillis = maxBackoffMillis,
+        tombstoneMaxAgeMillis = tombstoneMaxAgeMillis,
+        purgeIntervalMillis = purgeIntervalMillis,
+    )
 }
+
+/**
+ * Puts forward this device's old tombstones and drops those the Worker
+ * purged (6.1), as a cycle does once a day. Returns the rows dropped.
+ * Throws when the Worker can't be asked.
+ */
+suspend fun SyncEngine.purgeTombstonesNow(): Int = purgeTombstones()

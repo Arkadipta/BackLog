@@ -15,6 +15,9 @@ class Snapshot(val device: String, val rows: List<DumpedRow>) {
 
     fun tasks(): List<DumpedRow> = rows.filter { it.table == "task" }
 
+    /** Whether the device has the row at all, live or a tombstone. */
+    fun has(table: String, id: String): Boolean = (table to id) in byKey
+
     /** Live sub-tasks of [parentId]. */
     fun liveChildren(parentId: String) = tasks().filter { it.text("parent_id") == parentId && it.isLive }
 }
