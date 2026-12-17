@@ -5,6 +5,7 @@ import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Instances
 import com.backlog.model.DeviceCalendar
 import com.backlog.model.DeviceEvent
+import com.backlog.model.EventReply
 import com.backlog.model.EventTiming
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -73,8 +74,21 @@ internal object InstanceRows {
             location = row.string(Instances.EVENT_LOCATION)?.takeIf { it.isNotBlank() },
             color = opaque(row.long(Instances.DISPLAY_COLOR) ?: row.long(Instances.CALENDAR_COLOR)) ?: NO_COLOR,
             timing = timing,
-            declined = row.long(Instances.SELF_ATTENDEE_STATUS) == Attendees.ATTENDEE_STATUS_DECLINED.toLong(),
+            reply = reply(row.long(Instances.SELF_ATTENDEE_STATUS)),
         )
+    }
+
+    /**
+     * Your reply, from `SELF_ATTENDEE_STATUS` (D53): "invited" is an
+     * invitation not yet answered. None, missing or anything else is none, as
+     * for an event you organise or one with no attendees.
+     */
+    fun reply(status: Long?): EventReply = when (status?.toInt()) {
+        Attendees.ATTENDEE_STATUS_ACCEPTED -> EventReply.ACCEPTED
+        Attendees.ATTENDEE_STATUS_TENTATIVE -> EventReply.TENTATIVE
+        Attendees.ATTENDEE_STATUS_INVITED -> EventReply.NEEDS_ACTION
+        Attendees.ATTENDEE_STATUS_DECLINED -> EventReply.DECLINED
+        else -> EventReply.NONE
     }
 
     @OptIn(ExperimentalTime::class)

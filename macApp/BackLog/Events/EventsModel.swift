@@ -127,7 +127,9 @@ final class EventsModel {
 
 /// Today's Schedule strip (D51): `DeviceEventLayout.schedule` over today's
 /// events. A timer at the schedule's next change fades an event as it ends,
-/// or drops it with "Hide events that have ended", with no polling.
+/// or drops it with "Hide events that have ended", with no polling. The
+/// timer also fires as an event starts (D53), which changes nothing the
+/// strip shows: it ignores `inProgress`.
 @MainActor @Observable
 final class TodaySchedule {
     /// What the strip shows; empty hides it.

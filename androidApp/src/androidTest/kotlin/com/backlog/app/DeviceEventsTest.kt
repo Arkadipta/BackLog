@@ -21,6 +21,7 @@ import com.backlog.app.events.EventText
 import com.backlog.app.ui.tasks.DateFormats
 import com.backlog.model.DeviceCalendar
 import com.backlog.model.DeviceEvent
+import com.backlog.model.EventReply
 import com.backlog.repo.TaskDraft
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -63,11 +64,11 @@ class DeviceEventsTest : AppHarness() {
 
     private var next = 1L
 
-    private fun timed(title: String, start: Long, end: Long, calendar: DeviceCalendar = work, declined: Boolean = false) =
-        DeviceEvent.timed("${next++}@$start", calendar.id, title, null, calendar.color, start, end, declined)
+    private fun timed(title: String, start: Long, end: Long, calendar: DeviceCalendar = work, reply: EventReply = EventReply.NONE) =
+        DeviceEvent.timed("${next++}@$start", calendar.id, title, null, calendar.color, start, end, reply)
 
     private fun allDay(title: String, date: LocalDate, calendar: DeviceCalendar = birthdays) =
-        DeviceEvent.allDay("${next++}@0", calendar.id, title, null, calendar.color, date, date, false)
+        DeviceEvent.allDay("${next++}@0", calendar.id, title, null, calendar.color, date, date, EventReply.NONE)
 
     private fun show(vararg all: DeviceEvent) {
         events.calendars.value = listOf(work, birthdays)
@@ -227,7 +228,7 @@ class DeviceEventsTest : AppHarness() {
     @Test fun settingsChooseCalendarsDeclinedInvitationsAndTheSwitch() {
         show(
             timed("Standup", at(today, 10), at(today, 10, 30)),
-            timed("Budget sync", at(today, 15), at(today, 16), declined = true),
+            timed("Budget sync", at(today, 15), at(today, 16), reply = EventReply.DECLINED),
             allDay("Sam’s birthday", today),
         )
         launch()

@@ -11,6 +11,7 @@ import com.backlog.app.events.ProviderRow
 import com.backlog.app.ui.tasks.DateFormats
 import com.backlog.model.DeviceCalendar
 import com.backlog.model.DeviceEvent
+import com.backlog.model.EventReply
 import com.backlog.model.EventTiming
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -101,12 +102,24 @@ class EventRowsTest {
         assertEquals(0xFF0099CC.toInt(), instance(begin, Instances.DISPLAY_COLOR to 0x0099CC)!!.color)
     }
 
-    @Test fun declinedIsTheSelfAttendeeStatus() {
+    @Test fun theReplyIsTheSelfAttendeeStatus() {
         val begin = Instances.BEGIN to utc(2026, 12, 17, 9)
-        assertTrue(instance(begin, Instances.SELF_ATTENDEE_STATUS to Attendees.ATTENDEE_STATUS_DECLINED)!!.declined)
-        for (status in listOf(Attendees.ATTENDEE_STATUS_TENTATIVE, Attendees.ATTENDEE_STATUS_INVITED, Attendees.ATTENDEE_STATUS_NONE, null)) {
-            assertFalse("$status", instance(begin, Instances.SELF_ATTENDEE_STATUS to status)!!.declined)
+        val expected = mapOf(
+            Attendees.ATTENDEE_STATUS_NONE to EventReply.NONE,
+            Attendees.ATTENDEE_STATUS_ACCEPTED to EventReply.ACCEPTED,
+            Attendees.ATTENDEE_STATUS_TENTATIVE to EventReply.TENTATIVE,
+            Attendees.ATTENDEE_STATUS_INVITED to EventReply.NEEDS_ACTION,
+            Attendees.ATTENDEE_STATUS_DECLINED to EventReply.DECLINED,
+            null to EventReply.NONE,
+            99 to EventReply.NONE,
+        )
+        for ((status, reply) in expected) {
+            val event = instance(begin, Instances.SELF_ATTENDEE_STATUS to status)!!
+            assertEquals("$status", reply, event.reply)
+            assertEquals("$status", reply == EventReply.DECLINED, event.declined)
         }
+        // A row without the column at all.
+        assertEquals(EventReply.NONE, InstanceRows.event(Row(mapOf(Instances.EVENT_ID to 42L, Instances.BEGIN to 0L)))!!.reply)
     }
 
     @Test fun aBlankTitleAndLocationAndAMissingIdOrStart() {
@@ -149,12 +162,12 @@ class EventRowsTest {
         val formats = DateFormats.of(Locale.UK, is24Hour = true) { mapOf("Hm" to "HH:mm").getOrDefault(it, it) }
         val zone = TimeZone.of("Asia/Kolkata")
         val start = LocalDateTime(2026, 12, 17, 10, 0).toInstant(zone).toEpochMilliseconds()
-        val standup = DeviceEvent.timed("1@0", "w", "Standup", null, 0, start, start + 30 * 60_000, false)
+        val standup = DeviceEvent.timed("1@0", "w", "Standup", null, 0, start, start + 30 * 60_000, EventReply.NONE)
         val work = DeviceCalendar("w", "Work", "me", 0)
         assertEquals("Event, Standup, 10:00 to 10:30, Work", EventText.spoken(standup, work, formats, zone = zone))
         assertEquals("Event, Standup, 10:00 to 10:30, Work, ended", EventText.spoken(standup, work, formats, ended = true, zone = zone))
         assertEquals("10:00 – 10:30", EventText.span(standup, formats, zone))
-        val birthday = DeviceEvent.allDay("2@0", "b", "Sam’s birthday", null, 0, LocalDate(2026, 12, 17), LocalDate(2026, 12, 17), false)
+        val birthday = DeviceEvent.allDay("2@0", "b", "Sam’s birthday", null, 0, LocalDate(2026, 12, 17), LocalDate(2026, 12, 17), EventReply.NONE)
         assertEquals("Event, Sam’s birthday, all day", EventText.spoken(birthday, null, formats, zone = zone))
         assertEquals("All day", EventText.span(birthday, formats, zone))
     }
