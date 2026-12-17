@@ -1,0 +1,14 @@
+-- Schema version 6 to 7 (task 6.2): the transport this device syncs through,
+-- Cloudflare or Syncthing, is kept with the others' places in sync_state.
+
+-- 1 on the selected transport's row, 0 on the rest. At most one row is
+-- selected (sync_state_selected). Switching drops the other rows, so a
+-- transport switched away from neither holds back pruning (D12) nor resumes
+-- from a stale place.
+ALTER TABLE sync_state ADD COLUMN selected INTEGER NOT NULL DEFAULT 0;
+
+CREATE UNIQUE INDEX sync_state_selected ON sync_state(selected) WHERE selected = 1;
+
+-- Until 6.2 Cloudflare was the only transport, so a device that has synced
+-- synced through it.
+UPDATE sync_state SET selected = 1 WHERE transport = 'cloudflare';

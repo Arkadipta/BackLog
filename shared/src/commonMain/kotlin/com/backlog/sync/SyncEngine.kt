@@ -29,10 +29,12 @@ import kotlin.random.Random
  *    collapse happens once, so a field's earliest `base_hlc` survives however
  *    the batches fall, and `pushed_seq` moves only after the last batch.
  *    A `clock_skew` result re-stamps the fields and pushes once more.
- * 3. Once a day, puts forward tombstones older than 90 days and drops
+ * 3. If the transport asks for one ([SyncTransport.snapshotDue]), hands it
+ *    this device's whole state to replace what it pushed before (6.2).
+ * 4. Once a day, puts forward tombstones older than 90 days and drops
  *    those the server purged (6.1, D27). A failure here doesn't fail the
  *    cycle; the next one tries again.
- * 4. Prunes change log rows every configured transport has pushed (D12), and
+ * 5. Prunes change log rows every configured transport has pushed (D12), and
  *    records the time.
  *
  * If the pull fails, the push is still tried, unless the failure says the
@@ -134,6 +136,7 @@ class SyncEngine internal constructor(
             }
             push(counts)
             if (pullFailure != null) throw pullFailure
+            snapshotIfDue()
             purgeIfDue(counts)
             val now = clock.nowMillis()
             db {
@@ -250,6 +253,19 @@ class SyncEngine internal constructor(
     }
 
     private fun rebasePending() = meta.selectValue(MetaKeys.REBASE_PENDING).executeAsOneOrNull() != null
+
+    // Snapshot (6.2) ------------------------------------------------------------
+
+    /**
+     * Gives the transport every field this device has, encoded, when it asks
+     * for a snapshot. It runs after a push, so the snapshot holds everything
+     * pushed so far. Seeds stay home (D5), as in a full push.
+     */
+    private suspend fun snapshotIfDue() {
+        if (!transport.snapshotDue()) return
+        val all = db { engine.snapshot() }.filter { it.hlc != Hlc.ZERO }
+        transport.writeSnapshot(all.map { c -> c.copy(value = codec.encode(c)) })
+    }
 
     // Purge (6.1) ---------------------------------------------------------------
 

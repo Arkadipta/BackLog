@@ -2,6 +2,7 @@ package com.backlog.db
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class DatabaseSchemaTest {
@@ -10,7 +11,7 @@ class DatabaseSchemaTest {
     @Test
     fun driverCreatesTheCurrentVersion() {
         // Derived from the migrations: version = highest N.sqm + 1.
-        assertEquals(6, schema.version)
+        assertEquals(7, schema.version)
         assertEquals(schema.version, testDriver().userVersion())
     }
 
@@ -92,6 +93,26 @@ class DatabaseSchemaTest {
     }
 
     @Test
+    fun version6MigratesWithCloudflareSelected() {
+        val driver = emptyTestDriver()
+        schema.migrate(driver, 1, 6)
+        driver.exec("INSERT INTO sync_state(transport, pushed_seq, pull_cursor) VALUES ('cloudflare', 7, '42')")
+        schema.migrate(driver, 6, 7)
+        // The only transport there was is the selected one (6.2), and its place is kept.
+        assertEquals(listOf(listOf("cloudflare", "7", "42", "1")), driver.rows("SELECT transport, pushed_seq, pull_cursor, selected FROM sync_state", 4))
+        // At most one selected row.
+        driver.exec("INSERT INTO sync_state(transport, selected) VALUES ('syncthing', 0)")
+        assertFailsWith<Exception> { driver.exec("UPDATE sync_state SET selected = 1 WHERE transport = 'syncthing'") }
+    }
+
+    @Test
+    fun migratingWithoutSyncSelectsNothing() {
+        val driver = emptyTestDriver()
+        schema.migrate(driver, 1, 7)
+        assertEquals(listOf("0"), driver.column("SELECT count(*) FROM sync_state"))
+    }
+
+    @Test
     fun aNewDatabaseNeedsNoBackfill() {
         assertEquals(emptyList(), testDriver().column("SELECT value FROM local_meta WHERE key = 'status_backfill'"))
     }
@@ -128,7 +149,8 @@ class DatabaseSchemaTest {
             "context_tombstones", "task_context_tombstones", "task_field_tombstones",
             // 4.sqm (1.12):
             "status", "list_status", "list_status_by_list", "task_by_status", "status_tombstones", "list_status_tombstones",
-            // 5.sqm (1.14) adds a column only.
+            // 5.sqm (1.14) adds a column only; 6.sqm (6.2):
+            "sync_state_selected",
         )
         assertEquals(expected, names)
         assertTrue("spike_note" !in names)

@@ -106,7 +106,44 @@ This is the spec roadmap's phase 6. Its end-to-end encryption already happened i
 - Snapshot compaction keeping the two devices converged.
 - Replaying every file being harmless.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- **Where things are.**
+
+  | Item | File |
+  | --- | --- |
+  | `FileStore` (list, read from offset, append, write, delete) and `FileEntry` | `shared/…/sync/FileStore.kt` |
+  | `SyncthingTransport`, file names (`LogName`), the line format (`WireChange`) and the cursor (`PullCursor`, `PeerCursor`) | `shared/…/sync/SyncthingTransport.kt` |
+  | The snapshot step (`snapshotIfDue`) and the transport hooks (`snapshotDue`, `writeSnapshot`) | `SyncEngine.kt`, `SyncTransport.kt` |
+  | `LocalData.syncthingSync(folder, secret, maxBackoffMillis)`, `selectedSyncTransport()`, `selectSyncTransport(kind)`; `SyncTransportKind` | `LocalData.kt`, `SyncStatus.kt` |
+  | `sync_state.selected` and the index allowing one selected row | `6.sqm`, `Sync.sq` |
+  | Tests: `DirectoryFileStore` (the temp-directory `FileStore`), `FolderDevice`, `FakeSyncthing` | `shared/src/jvmTest/…/sync/FolderSync.kt` |
+
+- **Files** (D28, refined there). `backlog-sync/<device id>/<date>-<n>.ndjson`: the device's UTC date when the file began, and a number counting the files begun that day. Files sort by (date, n), and a date never goes back past the last file's, so a clock set back doesn't reorder them. A line is one change, with the Worker's names (`tbl`, `row_id`, `field`, `value`, `hlc`, `base_hlc`), and `value` sealed by the engine (D18). The transport receives values already sealed, as `CloudflareTransport` does. A device begins a new file on a new date, past 1 MiB, and when its last file doesn't end in `\n`, which happens when an append was cut short. So no line is ever garbled, and readers fail closed on any line that isn't a change (`PROTOCOL`), as the codec does on any value it can't open (`CODEC`).
+- **Snapshots.** After a successful push, the engine asks `snapshotDue()`: the device's oldest file is 7 days old and there's a change file after its last snapshot. It then hands over `engine.snapshot()` sealed, which the transport writes as `<date>-<n>.snapshot.ndjson`, ending in `{"snapshot_end":<count>}`, before it deletes every older file of its own. A snapshot is the device's whole state, the fields it pulled included, so a new device can start from any device's snapshot.
+- **Reading.** The cursor is JSON: for each other device, `base` (the newest of its snapshots read to the end), an offset for each of its change files after the base, and the snapshot being read when a page filled partway through it. Because every file keeps its own offset, a file that arrives late, or grows after a later one arrived, is still read in full; there's no "move on to the next file" step to get wrong. A newer snapshot is read only once its last line is there, then becomes the base. Until then the device's files are read as before, including when the compaction's deletions arrive before the snapshot. A device whose files restart below the base (its folder was lost) is read again from the start.
+- **What a reader skips.** It reads only folders whose names are valid device ids, and only names that parse as `LogName`. That leaves out `.stfolder`, Syncthing's temporary files (`.syncthing.*.tmp`, `~syncthing~*.tmp`) and conflict copies (`*.sync-conflict-*`).
+- **Selection.** `sync_state.selected` marks the chosen transport, and a partial unique index allows only one. `6.sqm` selects `cloudflare` where its row exists. `syncStateInit` selects a transport's new row when nothing is selected, so the apps, which don't choose yet, keep Cloudflare selected. `selectSyncTransport(kind)` does nothing when `kind` is already selected. Otherwise it deletes every row, clears `sync_rebase_pending` and `sync_purge_checked_at`, and inserts `kind` with a full push and no cursor. A transport switched away from therefore doesn't hold back pruning (D12), and switching back starts it as new. That's 6.3's "switching does a full push".
+- **Not done here, for 6.3 or later.**
+  - Purging (D27) does nothing with Syncthing: `purge` returns null, so tombstones stay in the snapshots.
+  - There's no server clock, so pushes are never refused for skew (D17). The clock offset learned from the Worker stays in `local_meta` after a switch.
+  - A folder that's emptied while the device keeps its cursor isn't detected: the device pushes only new changes. 6.3 should reset the transport when the user picks another folder.
+  - A device folder whose device has gone away stays in the shared folder.
+- **Notes conflicts and snapshots.** `engine.snapshot()` keeps a notes field's `base_hlc` only while the change log still has it, which after pruning is usually not the case. A device that missed a notes edit's own line, because its peer compacted the edit into a snapshot before the device synced, can write a conflict block (D13) of lines the other device deleted. Nothing is lost. It needs a gap of days between syncs and a notes edit on both sides.
+- **Sizes (estimated, not measured).** A line should be about 200–300 bytes, so a week of a few hundred edits a day is well under 1 MiB per device, and a snapshot of today's ~1,100 rows (about 5,000 fields) is about 1.5 MB.
+- **Tests.**
+  - `SyncthingSyncTest` (jvmTest, 14 tests) on folders in a temp directory. Some put both devices on one folder. Others give each device its own copy, and `FakeSyncthing.deliver` copies one device's files to another, holding some back or cutting one short. They cover:
+    - delayed files: a later file read first, then an earlier one;
+    - a file cut mid-line, read up to its last whole line, then the rest;
+    - an append cut short, after which the next push goes into a new file;
+    - a full file;
+    - weekly compaction, with both devices and a third bootstrapping from snapshots five changes a page;
+    - a snapshot read only once whole, with its deletions and a later file arriving first;
+    - a device whose files restart;
+    - replaying every file and snapshot from a null cursor and from an earlier one, which applies nothing and logs nothing;
+    - another key (`CODEC`) and a stray line (`PROTOCOL`), which fail closed;
+    - a folder error, which is retried like a network error.
+  - `SyncSelectionTest` (4), `LogNameTest` (3) and `DatabaseSchemaTest`'s two `6.sqm` tests run on every target.
+  - Shared totals: jvm 552, macosArm64 540, Android host 538, with no failures. The Mac app and the Android app build, and synctest compiles.
 
 ---
 

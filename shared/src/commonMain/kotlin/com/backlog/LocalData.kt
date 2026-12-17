@@ -22,8 +22,11 @@ import com.backlog.diagnostics.DumpedRow
 import com.backlog.sync.ChangeEngine
 import com.backlog.sync.CloudflareTransport
 import com.backlog.sync.ConnectionTest
+import com.backlog.sync.FileStore
 import com.backlog.sync.SyncEngine
 import com.backlog.sync.SyncSecret
+import com.backlog.sync.SyncTransportKind
+import com.backlog.sync.SyncthingTransport
 import com.backlog.sync.test
 import com.backlog.time.Clock
 import com.backlog.time.SystemClock
@@ -110,6 +113,55 @@ class LocalData internal constructor(internal val store: Store) {
             // with; against another one it would drop every synced row.
             store.db.queries.localMetaQueries.deleteKey(MetaKeys.REBASE_PENDING)
             store.db.queries.localMetaQueries.deleteKey(MetaKeys.PURGE_CHECKED_AT)
+        }
+    }
+
+    /**
+     * A sync engine for a folder that Syncthing shares between devices (6.2,
+     * D28). Make one per folder and keep it; it runs one cycle at a time.
+     *
+     * [secret] gives the data key that seals every value (D18), so the folder
+     * never holds a plaintext value. Every device that shares the folder needs
+     * the same secret, as with Cloudflare.
+     *
+     * @param maxBackoffMillis the longest wait after a failure: the
+     *   platform's sync interval.
+     */
+    fun syncthingSync(folder: FileStore, secret: SyncSecret, maxBackoffMillis: Long): SyncEngine {
+        val transport = SyncthingTransport(folder, store.db.deviceId, store.clock, store.context)
+        return SyncEngine(store, transport, codec = secret.codec(), maxBackoffMillis = maxBackoffMillis)
+    }
+
+    /**
+     * The transport this device syncs through (6.2), kept in `sync_state`;
+     * null when none is chosen. A device that synced through Cloudflare
+     * before the choice existed has Cloudflare.
+     */
+    @Throws(Exception::class)
+    suspend fun selectedSyncTransport(): SyncTransportKind? = store.transact {
+        val id = store.db.queries.syncQueries.selectedTransport().executeAsOneOrNull()
+        SyncTransportKind.entries.firstOrNull { it.id == id }
+    }
+
+    /**
+     * Chooses the transport this device syncs through, or none. Choosing the
+     * one already chosen changes nothing. Otherwise every transport's place is
+     * forgotten, and [kind] starts as new: it pulls everything there is and
+     * pushes every field this device has. Drop the old engine first, and
+     * don't call this during a cycle.
+     */
+    @Throws(Exception::class)
+    suspend fun selectSyncTransport(kind: SyncTransportKind?) {
+        store.transact {
+            val sync = store.db.queries.syncQueries
+            val current = sync.selectedTransport().executeAsOneOrNull()
+            if (kind == null || current != kind.id) {
+                sync.deleteAllSyncState()
+                // As in resetCloudflareSync: these belong to the old place.
+                store.db.queries.localMetaQueries.deleteKey(MetaKeys.REBASE_PENDING)
+                store.db.queries.localMetaQueries.deleteKey(MetaKeys.PURGE_CHECKED_AT)
+                if (kind != null) sync.insertSelected(kind.id)
+            }
         }
     }
 
