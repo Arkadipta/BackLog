@@ -27,7 +27,8 @@ import kotlinx.serialization.SerializationException
  * Ktor. worker/API.md is the contract: this side sends what it asks for and
  * maps every status it lists to a [SyncFailure].
  *
- * The pull cursor is the Worker's `seq`, as a decimal string.
+ * The pull cursor is the Worker's `seq`, as a decimal string. It purges
+ * tombstones (6.1) and keeps the devices it waits for (D27).
  *
  * @param baseUrl the Worker's origin, such as `https://backlog.example.workers.dev`.
  * @param authToken the bearer token (D18: derived from the master secret from 3.3).
@@ -103,6 +104,50 @@ internal class CloudflareTransport(
         return PullPage(changes, parsed.nextSeq.toString(), parsed.more, parsed.serverTime)
     }
 
+    override suspend fun purge(groups: List<PurgeGroup>): List<Boolean> {
+        require(groups.size <= maxPurgeGroups) { "at most $maxPurgeGroups groups per purge: ${groups.size}" }
+        val body = CloudflareWire.PurgeRequest(
+            groups.map { g ->
+                CloudflareWire.PurgeGroup(g.root.tbl, g.root.rowId, g.deletedHlc?.encode(), g.with.map { CloudflareWire.RowRef(it.tbl, it.rowId) })
+            },
+        )
+        val response = call {
+            client.post("$base/v1/purge") {
+                headers()
+                setBody(TextContent(json.encodeToString(CloudflareWire.PurgeRequest.serializer(), body), ContentType.Application.Json))
+            }
+        }
+        val parsed = parse(response, CloudflareWire.PurgeResponse.serializer())
+        if (parsed.results.size != groups.size) {
+            throw SyncFailure.Protocol("purge: ${parsed.results.size} results for ${groups.size} groups")
+        }
+        return parsed.results.map {
+            when (it) {
+                CloudflareWire.PURGE_PURGED -> true
+                CloudflareWire.PURGE_KEPT -> false
+                else -> throw SyncFailure.Protocol("purge: unknown result '$it'")
+            }
+        }
+    }
+
+    override suspend fun devices(): List<SyncedDevice> {
+        val response = call { client.get("$base/v1/devices") { headers() } }
+        return parse(response, CloudflareWire.DevicesResponse.serializer()).devices.map {
+            SyncedDevice(it.deviceId, it.name, it.lastSeenAt, it.lastPullSeq, isThisDevice = it.deviceId == deviceId)
+        }
+    }
+
+    override suspend fun forgetDevice(deviceId: String): Boolean {
+        val body = CloudflareWire.ForgetRequest(deviceId)
+        val response = call {
+            client.post("$base/v1/devices/forget") {
+                headers()
+                setBody(TextContent(json.encodeToString(CloudflareWire.ForgetRequest.serializer(), body), ContentType.Application.Json))
+            }
+        }
+        return parse(response, CloudflareWire.ForgetResponse.serializer()).forgotten
+    }
+
     /** `GET /v1/ping`, for "Test connection" (D19). Returns the server's clock, UTC ms. */
     suspend fun ping(): Long? {
         val response = call { client.get("$base/v1/ping") { headers() } }
@@ -162,7 +207,7 @@ internal class CloudflareTransport(
         val detail = listOfNotNull("HTTP $status", code, body?.message).joinToString(": ")
         return when {
             status == 401 -> SyncFailure.Unauthorized(detail)
-            status == 409 && code == "resync_required" -> SyncFailure.ResyncRequired(detail)
+            status == 409 && code == "resync_required" -> SyncFailure.ResyncRequired(detail, purged = body?.reason == CloudflareWire.RESYNC_PURGED)
             status == 429 -> SyncFailure.RateLimited(retryAt(body, response), detail)
             status == 500 && code == "not_configured" -> SyncFailure.NotConfigured(detail)
             status >= 500 -> SyncFailure.Server(detail)

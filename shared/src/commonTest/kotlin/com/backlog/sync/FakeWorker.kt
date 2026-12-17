@@ -44,15 +44,25 @@ internal class FakeWorker(
 
         /** No answer at all: the request throws, as a dropped connection does. */
         data object Disconnect : Fault
+
+        /** No failure: the request is served, so a later fault in the queue hits a later request. */
+        data object Pass : Fault
     }
 
     val state = linkedMapOf<Triple<String, String, String>, Row>()
     var maxSeq = 0L
         private set
+
+    /** The highest `seq` among purged rows (6.1): a cursor below it gets `resync_required`, reason `purged`. */
+    var purgeSeq = 0L
+        private set
+
+    /** The purge age (API.md: 90 days); tests may shorten it, as `PURGE_AFTER_MS` does on a DEV_MODE Worker. */
+    var purgeAfterMillis = 90 * 86_400_000L
     val requests = mutableListOf<Request>()
 
-    /** `devices.last_pull_seq` by device (D16). */
-    val lastPullSeq = mutableMapOf<String, Long>()
+    /** `devices.last_pull_seq` by device (D16); a device seen but never pulling maps to null. */
+    val lastPullSeq = mutableMapOf<String, Long?>()
 
     /** Failures for the next pulls and pushes, one per request, in order. */
     val pullFaults = ArrayDeque<Fault>()
@@ -72,6 +82,7 @@ internal class FakeWorker(
     fun recreate() {
         state.clear()
         maxSeq = 0
+        purgeSeq = 0
         lastPullSeq.clear()
     }
 
@@ -81,6 +92,11 @@ internal class FakeWorker(
 
     fun pushes() = requests.filter { it.path == "/v1/push" }
 
+    fun purges() = requests.filter { it.path == "/v1/purge" }
+
+    /** The rows the Worker holds, as `tbl/row_id`, without repeats. */
+    fun rowKeys(): Set<String> = state.keys.mapTo(linkedSetOf()) { "${it.first}/${it.second}" }
+
     // The Worker -------------------------------------------------------------
 
     private fun MockRequestHandleScope.handle(request: HttpRequestData): HttpResponseData {
@@ -89,6 +105,7 @@ internal class FakeWorker(
         val limit = request.url.parameters["limit"]?.toInt()
         val body = (request.body as? TextContent)?.text
         val pushReq = if (path == "/v1/push" && body != null) CloudflareWire.json.decodeFromString(CloudflareWire.PushRequest.serializer(), body) else null
+        val device = request.headers[CloudflareTransport.HEADER_DEVICE]
         requests += Request(
             request.method.value, path, since, limit, pushReq?.changes?.size ?: 0,
             request.headers[CloudflareTransport.HEADER_DEVICE],
@@ -104,17 +121,59 @@ internal class FakeWorker(
             else -> null
         }
         when (fault) {
-            null -> Unit
+            null, Fault.Pass -> Unit
             Fault.Disconnect -> throw IllegalStateException("connection reset by fake")
             is Fault.Status -> return reply(fault.code, fault.body, fault.headers)
         }
         val now = clock.nowMillis()
+        // D16: every request with the header records the device; a pull also its cursor.
+        if (device != null && device !in lastPullSeq) lastPullSeq[device] = null
         return when {
             path == "/v1/ping" && request.method == HttpMethod.Get -> reply(200, """{"ok":true,"server_time":$now}""")
             path == "/v1/push" && request.method == HttpMethod.Post -> push(requireNotNull(pushReq), now)
-            path == "/v1/pull" && request.method == HttpMethod.Get -> pull(request.headers[CloudflareTransport.HEADER_DEVICE], since ?: 0, limit ?: 500, now)
+            path == "/v1/pull" && request.method == HttpMethod.Get -> pull(device, since ?: 0, limit ?: 500, now)
+            path == "/v1/purge" && request.method == HttpMethod.Post -> purge(
+                CloudflareWire.json.decodeFromString(CloudflareWire.PurgeRequest.serializer(), requireNotNull(body)),
+                now,
+            )
+            path == "/v1/devices" && request.method == HttpMethod.Get -> devices(now)
+            path == "/v1/devices/forget" && request.method == HttpMethod.Post -> {
+                val id = CloudflareWire.json.decodeFromString(CloudflareWire.ForgetRequest.serializer(), requireNotNull(body)).deviceId
+                val existed = id in lastPullSeq
+                lastPullSeq.remove(id)
+                reply(200, """{"forgotten":$existed,"server_time":$now}""")
+            }
             else -> reply(404, """{"error":"not_found"}""")
         }
+    }
+
+    /** The lowest cursor among known devices, a never-pulled one counting as 0 (worker/src/purge.ts). */
+    fun horizon(): Long = lastPullSeq.values.minOfOrNull { it ?: 0L } ?: 0L
+
+    private fun MockRequestHandleScope.purge(req: CloudflareWire.PurgeRequest, now: Long): HttpResponseData {
+        val results = req.groups.map { g ->
+            val keys = listOf(g.tbl to g.rowId) + g.with.map { it.tbl to it.rowId }
+            val rows = state.entries.filter { (k, _) -> (k.first to k.second) in keys }
+            val rootRows = state.keys.filter { it.first == g.tbl && it.second == g.rowId }
+            val tombstone = state[Triple(g.tbl, g.rowId, "deleted_at")]?.change?.hlc
+            val rootOk = rootRows.isEmpty() ||
+                (g.deletedHlc != null && tombstone?.encode() == g.deletedHlc && tombstone.wallMillis <= now - purgeAfterMillis)
+            val horizon = horizon()
+            if (rootOk && rows.none { it.value.seq > horizon }) {
+                purgeSeq = maxOf(purgeSeq, rows.maxOfOrNull { it.value.seq } ?: 0)
+                for (r in rows.map { it.key }) state.remove(r)
+                CloudflareWire.PURGE_PURGED
+            } else {
+                CloudflareWire.PURGE_KEPT
+            }
+        }
+        return reply(200, CloudflareWire.json.encodeToString(CloudflareWire.PurgeResponse.serializer(), CloudflareWire.PurgeResponse(results, purgeSeq, now)))
+    }
+
+    private fun MockRequestHandleScope.devices(now: Long): HttpResponseData {
+        val devices = lastPullSeq.map { (id, seq) -> CloudflareWire.Device(id, null, seq, now) }
+        val body = CloudflareWire.DevicesResponse(devices, horizon(), purgeSeq, now)
+        return reply(200, CloudflareWire.json.encodeToString(CloudflareWire.DevicesResponse.serializer(), body))
     }
 
     private fun MockRequestHandleScope.push(req: CloudflareWire.PushRequest, now: Long): HttpResponseData {
@@ -146,7 +205,16 @@ internal class FakeWorker(
 
     private fun MockRequestHandleScope.pull(device: String?, since: Long, limit: Int, now: Long): HttpResponseData {
         if (since > maxSeq) {
-            return reply(409, buildJsonObject { put("error", "resync_required"); put("max_seq", maxSeq) }.toString())
+            return reply(409, buildJsonObject { put("error", "resync_required"); put("reason", "replaced"); put("max_seq", maxSeq) }.toString())
+        }
+        // Behind a purge, only a device counted at a cursor at or below this one is safe (worker/src/sync.ts).
+        val prior = device?.let { lastPullSeq[it] }
+        if (since in 1 until purgeSeq && (prior == null || since < prior)) {
+            if (device != null) lastPullSeq[device] = null
+            return reply(
+                409,
+                buildJsonObject { put("error", "resync_required"); put("reason", "purged"); put("max_seq", maxSeq); put("purge_seq", purgeSeq) }.toString(),
+            )
         }
         if (device != null) lastPullSeq[device] = since
         val rows = state.values.filter { it.seq > since }.sortedBy { it.seq }.take(limit + 1)

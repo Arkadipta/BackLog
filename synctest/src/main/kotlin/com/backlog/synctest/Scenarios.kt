@@ -178,6 +178,88 @@ val scenarios: List<Scenario> = listOf(
         checkEqual(bread, s.task(sourdough).text("parent_id"), "the sub-task's parent")
     },
 
+    Scenario("purge-offline-past-horizon", "A device away while tombstones were purged rebases: nothing it held of them comes back, and what it made offline survives (6.1)") {
+        val mac = device("Mac")
+        val phone = device("Phone")
+        val tablet = device("Tablet")
+        val list = mac.lists.create("Purge").id
+        val doomed = mac.lists.create("Purge, doomed").id
+        val gone = mac.tasks.create(list, TaskDraft("Deleted while the tablet was away")).id
+        mac.tasks.setField(gone, "ticket", "BL-42")
+        val stays = mac.tasks.create(list, TaskDraft("Stays")).id
+        converge()
+
+        // The tablet goes away. The Mac deletes a task and a list; the phone sees it.
+        mac.tasks.delete(gone)
+        mac.lists.delete(doomed)
+        converge(mac, phone)
+        // Offline, the tablet edits the deleted task, adds to the deleted list
+        // and to one that stays, and edits a live task.
+        tablet.tasks.setTitle(gone, "Edited on the tablet, offline")
+        val inDoomed = tablet.tasks.create(doomed, TaskDraft("Made offline in the doomed list")).id
+        val fresh = tablet.tasks.create(list, TaskDraft("Made offline")).id
+        tablet.tasks.setTitle(stays, "Stays, edited offline")
+
+        // The tablet is forgotten (with earlier scenarios' devices), the
+        // tombstones age past the Worker's purge age, and the others purge.
+        check(mac.forget(tablet.id)) { "the Worker didn't know the tablet" }
+        note("forgot the tablet and ${forgetOtherScenarios(mac)} earlier scenarios' devices")
+        waitToPurge(snapshot(mac).list(doomed).stampMillis("deleted_at"))
+        settle(mac, phone)
+        // The Worker counts a pull's `since`, so one more cycle records that both have everything.
+        mac.syncOk()
+        phone.syncOk()
+        val purgedOnMac = mac.purge()
+        val purgedOnPhone = phone.purge()
+        check(purgedOnMac > 0 && purgedOnMac == purgedOnPhone) { "purged $purgedOnMac rows on the Mac, $purgedOnPhone on the phone" }
+        for (d in listOf(mac, phone)) {
+            val s = snapshot(d)
+            check(!s.has("task", gone) && !s.has("list", doomed)) { "$d still has a purged row" }
+        }
+        // Nothing of it is left on the Worker: a new device doesn't get it.
+        check(!snapshot(device("Fresh")).has("task", gone)) { "a new device bootstrapped the purged task" }
+
+        // The tablet comes back, behind the purge.
+        val r = tablet.syncOk()
+        check(r.purged > 0) { "the tablet didn't drop the purged rows: $r" }
+        note("the tablet rebased: pulled ${r.pulled}, dropped ${r.purged} purged rows, pushed ${r.pushed}")
+        val s = converge()
+        check(!s.has("task", gone)) { "the purged task came back" }
+        check(!s.has("list", doomed)) { "the purged list came back" }
+        checkEqual("Made offline", s.task(fresh).text("title"), "the task made offline")
+        checkEqual(list, s.task(fresh).text("list_id"), "its list")
+        checkEqual(inboxId(mac), s.task(inDoomed).text("list_id"), "the task made in the purged list (moved to the Inbox)")
+        checkEqual("Stays, edited offline", s.task(stays).text("title"), "the live task's offline edit")
+    },
+
+    Scenario("purge-forgotten-device", "A device that hasn't pulled a tombstone holds its purge back; once forgotten it doesn't, and it rebases when it returns (6.1)") {
+        val mac = device("Mac")
+        val phone = device("Phone")
+        note("forgot ${forgetOtherScenarios(mac)} earlier scenarios' devices")
+        val list = mac.lists.create("Forgotten").id
+        val gone = mac.tasks.create(list, TaskDraft("Deleted")).id
+        converge()
+
+        mac.tasks.delete(gone)
+        waitToPurge(snapshot(mac).task(gone).stampMillis("deleted_at"))
+        // Push, pull it back, then a pull from past it, which the Worker records.
+        repeat(3) { mac.syncOk() }
+        checkEqual(0, mac.purge(), "rows purged while the phone hasn't pulled the delete")
+        check(snapshot(mac).has("task", gone)) { "the Mac dropped a tombstone the Worker kept" }
+        val phoneSeen = mac.syncedDevices().single { it.id == phone.id }
+        note("held back by the phone, whose last pull is ${phoneSeen.lastPullSeq}")
+
+        check(mac.forget(phone.id)) { "the Worker didn't know the phone" }
+        val purged = mac.purge()
+        check(purged > 0) { "nothing purged once the phone was forgotten" }
+        check(mac.syncedDevices().none { it.id == phone.id }) { "the phone is still listed" }
+
+        val r = phone.syncOk()
+        check(r.purged > 0) { "the phone didn't drop the purged task: $r" }
+        check(phone.syncedDevices().any { it.id == phone.id }) { "the phone wasn't counted again after syncing" }
+        val s = converge()
+        check(!s.has("task", gone)) { "the purged task came back" }
+    },
     Scenario("clock-10-min-fast", "Edits from a clock 10 min fast are refused, re-stamped and accepted; later edits need no re-stamp (D17)") {
         val mac = device("Mac")
         val phone = device("Phone")
@@ -271,4 +353,5 @@ val scenarios: List<Scenario> = listOf(
         note("$count tasks × $perTask fields: ${pushed.accepted} pushed in $pushes batches; the fresh device pulled ${r.pulled} in $pulls pages, in $ms ms")
         converge()
     },
+
 )

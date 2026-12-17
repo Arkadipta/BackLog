@@ -104,7 +104,13 @@ class LocalData internal constructor(internal val store: Store) {
      */
     @Throws(Exception::class)
     suspend fun resetCloudflareSync() {
-        store.transact { store.db.queries.syncQueries.deleteSyncState(CloudflareTransport.ID) }
+        store.transact {
+            store.db.queries.syncQueries.deleteSyncState(CloudflareTransport.ID)
+            // A rebase (6.1) compares this device with the server it was paired
+            // with; against another one it would drop every synced row.
+            store.db.queries.localMetaQueries.deleteKey(MetaKeys.REBASE_PENDING)
+            store.db.queries.localMetaQueries.deleteKey(MetaKeys.PURGE_CHECKED_AT)
+        }
     }
 
     /**

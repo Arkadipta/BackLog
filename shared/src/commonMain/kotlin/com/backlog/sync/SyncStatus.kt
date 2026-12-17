@@ -75,8 +75,43 @@ data class SyncReport(
     val restamped: Int,
     /** The status the call left. */
     val status: SyncStatus,
+    /** Rows deleted for good: old tombstones purged, or rows the server purged while this device was away (6.1). */
+    val purged: Int = 0,
 ) {
     internal companion object {
         fun skipped(status: SyncStatus) = SyncReport(false, 0, 0, 0, 0, 0, status)
     }
+}
+
+/**
+ * A device the sync server knows (D16), which it waits for before purging a
+ * tombstone (D27). Times are UTC epoch ms.
+ *
+ * @property lastSeenAt accurate to an hour (worker/API.md).
+ * @property lastPullSeq how far it has pulled; null if it never has.
+ * @property isThisDevice the device asking.
+ */
+data class SyncedDevice(
+    val id: String,
+    val name: String?,
+    val lastSeenAt: Long,
+    val lastPullSeq: Long?,
+    val isThisDevice: Boolean,
+)
+
+/** What [SyncEngine.devices] found. */
+sealed interface SyncedDevices {
+    /** Most recently seen first. */
+    data class Loaded(val devices: List<SyncedDevice>) : SyncedDevices
+
+    /** The server couldn't be asked, or doesn't keep devices. */
+    data class Failed(val kind: SyncErrorKind, val message: String) : SyncedDevices
+}
+
+/** What [SyncEngine.forgetDevice] did. */
+sealed interface ForgetDeviceResult {
+    /** The server no longer waits for the device. [existed] is false if it already didn't. */
+    data class Forgotten(val existed: Boolean) : ForgetDeviceResult
+
+    data class Failed(val kind: SyncErrorKind, val message: String) : ForgetDeviceResult
 }

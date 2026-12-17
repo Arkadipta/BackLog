@@ -117,6 +117,57 @@ class CloudflareTransportTest {
     }
 
     @Test
+    fun purgeSendsGroupsAndReadsResults() = runTest {
+        val r = Recorder(200, """{ "results": ["purged", "kept"], "purge_seq": 5, "server_time": 1796457052431 }""")
+        val gone = transport(r).purge(
+            listOf(
+                PurgeGroup(RowRef("task", "t1"), Hlc.decode(hlc), listOf(RowRef("task_context", "l1"), RowRef("task_field", "f1"))),
+                PurgeGroup(RowRef("list", "x"), null, emptyList()),
+            ),
+        )
+        assertEquals(listOf(true, false), gone)
+        assertEquals(HttpMethod.Post, r.last.method)
+        assertEquals("/v1/purge", r.last.url.encodedPath)
+        assertEquals(devA, r.last.headers["X-BackLog-Device"])
+        val groups = Json.parseToJsonElement((r.last.body as TextContent).text).jsonObject["groups"]!!.jsonArray
+        assertEquals(
+            Json.parseToJsonElement(
+                """{ "tbl": "task", "row_id": "t1", "deleted_hlc": "$hlc", "with": [ { "tbl": "task_context", "row_id": "l1" }, { "tbl": "task_field", "row_id": "f1" } ] }""",
+            ),
+            groups[0],
+        )
+        assertEquals(JsonNull, groups[1].jsonObject["deleted_hlc"])
+
+        val bad = Recorder(200, """{ "results": ["maybe"], "purge_seq": 5 }""")
+        assertIs<SyncFailure.Protocol>(assertFailsWith<SyncFailure> { transport(bad).purge(listOf(PurgeGroup(RowRef("list", "x"), null, emptyList()))) })
+    }
+
+    @Test
+    fun devicesAndForgetFollowTheContract() = runTest {
+        val list = Recorder(
+            200,
+            """{ "devices": [ { "device_id": "$devA", "name": "Mac", "last_pull_seq": 41, "last_seen_at": 1796457000000 },
+                { "device_id": "phone-1", "name": null, "last_pull_seq": null, "last_seen_at": 1796450000000 } ],
+                "horizon": 0, "purge_seq": 0, "server_time": 1796457052431 }""",
+        )
+        assertEquals(
+            listOf(
+                SyncedDevice(devA, "Mac", 1796457000000, 41, isThisDevice = true),
+                SyncedDevice("phone-1", null, 1796450000000, null, isThisDevice = false),
+            ),
+            transport(list).devices(),
+        )
+        assertEquals(HttpMethod.Get, list.last.method)
+        assertEquals("/v1/devices", list.last.url.encodedPath)
+
+        val forget = Recorder(200, """{ "forgotten": true, "server_time": 1796457052431 }""")
+        assertTrue(transport(forget).forgetDevice("phone-1"))
+        assertEquals(HttpMethod.Post, forget.last.method)
+        assertEquals("/v1/devices/forget", forget.last.url.encodedPath)
+        assertEquals(Json.parseToJsonElement("""{ "device_id": "phone-1" }"""), Json.parseToJsonElement((forget.last.body as TextContent).text))
+    }
+
+    @Test
     fun theDeviceNameIsPercentEncodedAndOmittedWhenBlank() = runTest {
         val r = Recorder(200, """{"ok":true,"server_time":5}""")
         assertEquals(5, transport(r, name = "Arkadipta’s Mac / 2").ping())
@@ -134,7 +185,10 @@ class CloudflareTransportTest {
             assertFailsWith<SyncFailure> { transport(Recorder(status, body, headers)).pull("0") }
 
         assertIs<SyncFailure.Unauthorized>(failure(401, """{"error":"unauthorized"}"""))
-        assertIs<SyncFailure.ResyncRequired>(failure(409, """{"error":"resync_required","max_seq":3}"""))
+        // Without a reason (a Worker before 6.1) it's a replaced database.
+        assertEquals(false, assertIs<SyncFailure.ResyncRequired>(failure(409, """{"error":"resync_required","max_seq":3}""")).purged)
+        assertEquals(false, assertIs<SyncFailure.ResyncRequired>(failure(409, """{"error":"resync_required","reason":"replaced","max_seq":3,"purge_seq":0}""")).purged)
+        assertEquals(true, assertIs<SyncFailure.ResyncRequired>(failure(409, """{"error":"resync_required","reason":"purged","max_seq":6,"purge_seq":5}""")).purged)
         assertIs<SyncFailure.NotConfigured>(failure(500, """{"error":"not_configured"}"""))
         assertIs<SyncFailure.Server>(failure(500, """{"error":"internal"}"""))
         assertIs<SyncFailure.Server>(failure(503, """{"error":"overloaded"}""", mapOf("Retry-After" to "10")))
