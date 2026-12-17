@@ -30,6 +30,7 @@ import com.backlog.app.events.ScheduleStripLargePreview
 import com.backlog.app.events.ScheduleStripPreview
 import com.backlog.app.ui.calendar.CalendarEventsBlack
 import com.backlog.app.ui.lists.TodayNoEvents
+import com.backlog.app.ui.lists.TodayScheduleHidden
 import com.backlog.app.ui.lists.TodaySixEvents
 import com.backlog.app.ui.lists.TodaySixEventsLargeText
 import com.backlog.app.ui.lists.TodaySixEventsLight
@@ -160,6 +161,7 @@ class PreviewsTest {
         Shown("today-six-events", 1500.dp) { TodaySixEvents() },
         Shown("today-six-events-light", 1500.dp) { TodaySixEventsLight() },
         Shown("today-six-events-large-text", 1800.dp) { TodaySixEventsLargeText() },
+        Shown("today-schedule-hidden", 900.dp) { TodayScheduleHidden() },
         Shown("event-colours", null) { EventColorsPreview() },
         Shown("calendar-events-dark", 900.dp) { CalendarEventsDark() },
         Shown("calendar-events-light", 900.dp) { CalendarEventsLight() },
@@ -323,6 +325,11 @@ class PreviewsTest {
                     assertTrue(spokenAs("Standup").endsWith(", ended"))
                     assertTrue(spokenAs("Design review").endsWith(", not responded, now on"))
                     assertTrue(spokenAs("Lunch with Alex").endsWith(", tentative"))
+                }
+                "today-schedule-hidden" -> {
+                    for (text in listOf("Schedule", "2 events", "Overdue")) assertTrue(text, isShown(text))
+                    assertEquals(1, described("Show schedule"))
+                    assertFalse(isEvent("Tentative"))
                 }
                 "event-colours" -> for (title in listOf("Lemon", "Navy", "Test")) assertTrue(title, isEvent(title))
                 "calendar-events-dark", "calendar-events-light", "calendar-events-black", "calendar-events-large-text" -> {

@@ -88,6 +88,16 @@ class AppSettings(context: Context, name: String = "settings") {
         prefs.edit { putBoolean(HIDES_DECLINED_EVENTS, on) }
     }
 
+    private val _scheduleCollapsed = MutableStateFlow(prefs.getBoolean(SCHEDULE_COLLAPSED, false))
+
+    /** Today's Schedule shows its label row alone (D53): Hide and Show, kept on this phone. */
+    val scheduleCollapsed: StateFlow<Boolean> = _scheduleCollapsed.asStateFlow()
+
+    fun setScheduleCollapsed(collapsed: Boolean) {
+        _scheduleCollapsed.value = collapsed
+        prefs.edit { putBoolean(SCHEDULE_COLLAPSED, collapsed) }
+    }
+
     private val _hiddenCalendarIds = MutableStateFlow(prefs.getStringSet(HIDDEN_CALENDARS, null).orEmpty().toSet())
 
     /** The calendars whose events don't show, by the provider's id, so a calendar added later shows until it's turned off (D51). */
@@ -196,6 +206,7 @@ class AppSettings(context: Context, name: String = "settings") {
         private const val HIDES_ENDED_EVENTS = "hidesEndedEvents"
         private const val HIDES_DECLINED_EVENTS = "hidesDeclinedEvents"
         private const val HIDDEN_CALENDARS = "hiddenCalendarIds"
+        private const val SCHEDULE_COLLAPSED = "scheduleCollapsed"
         private const val LIST_FILTER = "listFilter."
         private const val LIST_SORT = "listSort."
         private const val ALL_CLEAR = "allClear"
