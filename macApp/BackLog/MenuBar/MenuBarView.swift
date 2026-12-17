@@ -22,6 +22,9 @@ struct MenuBarLabel: View {
 struct MenuBarView: View {
     let app: AppModel
 
+    /// The window's width; its content is never wider (5.28).
+    static let width: CGFloat = 360
+
     var body: some View {
         if let models = app.ready {
             MenuBarContent(app: app, models: models)
@@ -29,7 +32,7 @@ struct MenuBarView: View {
             Text("Opening your tasks…")
                 .foregroundStyle(.secondary)
                 .padding(24)
-                .frame(width: MenuBarContent.width)
+                .frame(width: Self.width)
         }
     }
 }
@@ -49,7 +52,7 @@ private struct MenuBarContent: View {
     @State private var shrinking: Task<Void, Never>?
     @Environment(\.openSettings) private var openSettings
 
-    static let width: CGFloat = 360
+    static let width = MenuBarView.width
     private static let rowHeight: CGFloat = 36
     private static let subtaskHeight: CGFloat = 30
     private static let headerHeight: CGFloat = 26
@@ -354,19 +357,26 @@ struct MenuBarTaskRow: View {
                         // Closed from here a moment ago: it waits, drawn done (D42).
                         .struckThrough(closing != nil)
                         .frame(minWidth: Self.titleMinWidth, maxWidth: .infinity, alignment: .leading)
-                    if showsList, let list {
-                        Text(list.name)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    // As in the main window, the chips give way in steps, and the due date stays (5.19).
+                    // As in the main window, the chips give way in steps once
+                    // the title is down to its minimum, and the due date stays
+                    // (5.19). The list's name is one of the steps (5.28), shown
+                    // whole or not at all: as a plain `Text` beside the title it
+                    // took its full width ahead of the title, the title's
+                    // minimum then pushed the row past the window, and the
+                    // window's content grew with it, cutting off every row's
+                    // ends.
                     ViewThatFits(in: .horizontal) {
-                        chips(.all)
-                        chips(.noHints)
-                        chips(.essentials)
-                        chips(.statusAndDue)
-                        chips(.dueOnly)
+                        if let list = shownList {
+                            trailing(.all, list: list)
+                            trailing(.noHints, list: list)
+                            trailing(.essentials, list: list)
+                        } else {
+                            trailing(.all)
+                            trailing(.noHints)
+                        }
+                        trailing(.essentials)
+                        trailing(.statusAndDue)
+                        trailing(.dueOnly)
                     }
                     .layoutPriority(1)
                 }
@@ -378,6 +388,20 @@ struct MenuBarTaskRow: View {
 
     /// What a title keeps before the chips start to give way.
     static let titleMinWidth: CGFloat = 90
+
+    /// The list's name, if this view shows it, then the chips `fit` allows.
+    private func trailing(_ fit: RowChips.Fit, list: TaskList? = nil) -> some View {
+        HStack(spacing: 8) {
+            if let list {
+                Text(list.name)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            chips(fit)
+        }
+        .fixedSize()
+    }
 
     /// The status, the notes mark and fields (D47), repeat, due and
     /// priority, as `fit` allows.
@@ -427,9 +451,9 @@ struct MenuBarTaskRow: View {
         }
     }
 
-    /// A list's own rows needn't say it.
-    private var showsList: Bool {
-        if case .list = models.menuBar.shown { false } else { true }
+    /// The task's list, which a list's own rows needn't say.
+    private var shownList: TaskList? {
+        if case .list = models.menuBar.shown { nil } else { models.lists.list(item.listId) }
     }
 
     /// In Today every row is due today or earlier, so "Today" alone says
