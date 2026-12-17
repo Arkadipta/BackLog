@@ -3,7 +3,8 @@ package com.backlog.sync
 /**
  * How changes travel to and from other devices (spec, Architecture › `sync/`).
  * The merge is the same for every transport; only this part differs. Cloudflare
- * is the first ([CloudflareTransport]); Syncthing (6.2) and CalDAV (7.2) follow.
+ * is the first ([CloudflareTransport]), then Syncthing ([SyncthingTransport],
+ * 6.2); CalDAV (7.2) follows.
  *
  * Changes cross this interface as the device stores them: `value` is the
  * field's JSON text. Encryption ([ValueCodec]) happens in [SyncEngine], on
@@ -59,6 +60,19 @@ internal interface SyncTransport {
      * [devices] isn't null support it.
      */
     suspend fun forgetDevice(deviceId: String): Boolean = throw UnsupportedOperationException("$id keeps no devices")
+
+    /**
+     * Whether the transport wants this device's whole state now, to replace
+     * what it pushed before (6.2: Syncthing's weekly snapshot). The engine
+     * asks after each successful push.
+     */
+    suspend fun snapshotDue(): Boolean = false
+
+    /**
+     * Stores [changes], every field this device has with its value encoded,
+     * in place of everything pushed before. Only called when [snapshotDue].
+     */
+    suspend fun writeSnapshot(changes: List<Change>) {}
 }
 
 /** What the server did with one pushed change, by position in the batch. */

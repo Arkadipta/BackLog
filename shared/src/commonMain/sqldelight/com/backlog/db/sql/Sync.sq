@@ -94,9 +94,23 @@ WHERE (SELECT count(*) FROM sync_state) > 0
   AND seq <= (SELECT min(pushed_seq) FROM sync_state);
 
 -- A transport seen for the first time starts with a full push (-1, see
--- SyncEngine.FULL_PUSH) and no pull cursor, which bootstraps it.
+-- SyncEngine.FULL_PUSH) and no pull cursor, which bootstraps it. It's selected
+-- when no transport is, as for apps from before the choice existed (6.2).
 syncStateInit:
-INSERT OR IGNORE INTO sync_state(transport, pushed_seq, pull_cursor) VALUES (?, -1, NULL);
+INSERT OR IGNORE INTO sync_state(transport, pushed_seq, pull_cursor, selected)
+VALUES (:transport, -1, NULL, NOT EXISTS (SELECT 1 FROM sync_state WHERE selected = 1));
+
+-- The transport chosen in Settings (6.2), if any.
+selectedTransport:
+SELECT transport FROM sync_state WHERE selected = 1;
+
+-- Switching transport (6.2): forget every place, then start the chosen one as
+-- new, with a full push and a bootstrap pull.
+deleteAllSyncState:
+DELETE FROM sync_state;
+
+insertSelected:
+INSERT INTO sync_state(transport, pushed_seq, pull_cursor, selected) VALUES (?, -1, NULL, 1);
 
 syncState:
 SELECT pushed_seq, pull_cursor, last_synced_at FROM sync_state WHERE transport = ?;

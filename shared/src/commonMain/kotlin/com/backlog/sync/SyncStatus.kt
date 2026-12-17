@@ -115,3 +115,12 @@ sealed interface ForgetDeviceResult {
 
     data class Failed(val kind: SyncErrorKind, val message: String) : ForgetDeviceResult
 }
+
+/** The ways a device can sync, one at a time (6.2): chosen in Settings, kept in `sync_state`. */
+enum class SyncTransportKind(internal val id: String) {
+    /** The Worker and D1 (3.1–3.5). */
+    CLOUDFLARE(CloudflareTransport.ID),
+
+    /** A folder that Syncthing shares between devices (6.2, D28). */
+    SYNCTHING(SyncthingTransport.ID),
+}
