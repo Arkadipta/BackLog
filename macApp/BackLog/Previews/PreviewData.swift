@@ -1,4 +1,5 @@
 #if DEBUG
+import AppKit
 import BackLogCore
 import SwiftUI
 
@@ -136,6 +137,65 @@ enum PreviewData {
             task: item, progress: progress.map { SubtaskProgress(done: $0.0, total: $0.1) },
             contexts: contexts.map(context), fields: fields, status: status
         )
+    }
+}
+
+// MARK: - Device events (5.26)
+
+extension PreviewData {
+    /// Four calendars in two accounts, coloured from system colours at run
+    /// time, as the OS's would be (D51).
+    static let calendars: [DeviceCalendar] = [
+        DeviceCalendar(id: "cal-work", title: "Work", accountName: "iCloud", color: EventColor.argb(NSColor.systemBlue)),
+        DeviceCalendar(id: "cal-home", title: "Home", accountName: "iCloud", color: EventColor.argb(NSColor.systemGreen)),
+        DeviceCalendar(id: "cal-birthdays", title: "Birthdays", accountName: "Other", color: EventColor.argb(NSColor.systemPurple)),
+        DeviceCalendar(id: "cal-travel", title: "Travel", accountName: "Google", color: EventColor.argb(NSColor.systemOrange)),
+    ]
+
+    /// Epoch ms at `hour:minute` this Mac's time, `day` days from today.
+    static func instant(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Int64 {
+        let calendar = Calendar.current
+        let start = calendar.date(byAdding: .day, value: day, to: calendar.startOfDay(for: .now))!
+        let date = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: start)!
+        return Int64(date.timeIntervalSince1970 * 1000)
+    }
+
+    /// A week of events around today: all-day and multi-day ones, a
+    /// lunchtime with a place, a late flight across midnight, a declined
+    /// invitation, and overlaps with each other and with timed tasks.
+    static var events: [DeviceEvent] {
+        func calendar(_ id: String) -> DeviceCalendar { calendars.first { $0.id == "cal-" + id }! }
+        func timed(_ title: String, _ cal: String, _ start: Int64, _ end: Int64, location: String? = nil, declined: Bool = false) -> DeviceEvent {
+            DeviceEvent.companion.timed(
+                id: "event-\(title.lowercased().filter(\.isLetter))@\(start)", calendarId: calendar(cal).id, title: title,
+                location: location, color: calendar(cal).color, startMs: start, endMs: end, declined: declined
+            )
+        }
+        func allDay(_ title: String, _ cal: String, _ first: Int, _ last: Int) -> DeviceEvent {
+            DeviceEvent.companion.allDay(
+                id: "event-\(title.lowercased().filter(\.isLetter))@\(first)", calendarId: calendar(cal).id, title: title,
+                location: nil, color: calendar(cal).color, first: day(first), last: day(last), declined: false
+            )
+        }
+        return [
+            allDay("Sam’s birthday", "birthdays", 0, 0),
+            allDay("Design conference", "work", 1, 3),
+            timed("Standup", "work", instant(0, 9, 30), instant(0, 9, 45)),
+            timed("Optional sync", "work", instant(0, 11), instant(0, 11, 30), declined: true),
+            timed("Lunch with Alex", "home", instant(0, 12, 30), instant(0, 13, 30), location: "Café Nero"),
+            timed("Design review", "work", instant(0, 15), instant(0, 16), location: "Room 4.12"),
+            timed("Flight to Berlin", "travel", instant(0, 22, 30), instant(1, 1, 15), location: "LHR Terminal 5"),
+            timed("Dentist", "home", instant(1, 10), instant(1, 11)),
+            timed("Gym", "home", instant(2, 7), instant(2, 8)),
+            timed("Gym", "home", instant(4, 7), instant(4, 8)),
+            timed("Team dinner", "work", instant(-1, 19), instant(-1, 21, 30), location: "Dishoom"),
+            timed("Planning", "work", instant(-2, 14), instant(-2, 15)),
+        ]
+    }
+
+    /// A fake source with those, access granted.
+    static func eventSource() -> FakeEventSource {
+        FakeEventSource(calendars: calendars, events: events)
     }
 }
 

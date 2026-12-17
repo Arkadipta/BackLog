@@ -40,6 +40,14 @@ extension SearchHit: @retroactive @unchecked Sendable {}
 extension Snippet: @retroactive @unchecked Sendable {}
 extension TextSpan: @retroactive @unchecked Sendable {}
 
+// Device calendar events (5.25, 5.26): immutable values. EventKit's reads run
+// off the main actor and hand their events back.
+extension DeviceEvent: @retroactive @unchecked Sendable {}
+extension DeviceCalendar: @retroactive @unchecked Sendable {}
+extension EventWindow: @retroactive @unchecked Sendable {}
+extension EventDay: @retroactive @unchecked Sendable {}
+extension EventOnDay: @retroactive @unchecked Sendable {}
+
 // kotlinx-datetime values (2.3): immutable. The inspector passes due dates and
 // times to async writes.
 extension Kotlinx_datetimeLocalDate: @retroactive @unchecked Sendable {}

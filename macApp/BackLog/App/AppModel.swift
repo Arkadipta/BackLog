@@ -111,7 +111,17 @@ final class AppModel {
             #endif
             let notifications: NotificationScheduling? = usesSystemServices ? SystemNotifications() : nil
             let secrets: SecretStore? = usesSystemServices ? KeychainSecretStore(service: environment.keychainService) : nil
-            phase = .ready(ReadyModels(data: data, settings: settings, notifications: notifications, secrets: secrets))
+            var events: EventSource? = usesSystemServices ? EventKitSource() : nil
+            #if DEBUG
+            // Scratch screenshots show made-up events, never the Mac's own (5.26).
+            if environment.seedsPreviewData {
+                events = PreviewData.eventSource()
+                settings.showsEvents = true
+            }
+            #endif
+            phase = .ready(ReadyModels(
+                data: data, settings: settings, notifications: notifications, secrets: secrets, eventSource: events
+            ))
             #if DEBUG
             if let screen = environment.previewScreen.flatMap(MainWindowPreviewKind.init(rawValue:)), let ready {
                 Task { await PreviewModels.show(screen, in: ready) }
@@ -151,6 +161,10 @@ final class ReadyModels {
     let dateViews: DateViewsModel
     /// The calendar's month or week, and its selection (5.1).
     let calendar: CalendarModel
+    /// Device calendar events: the setting, access and reads (5.26, D51).
+    let events: EventsModel
+    /// Today's Schedule strip (5.26).
+    let schedule: TodaySchedule
     let tasks: TasksModel
     let taskList: TaskListModel
     let inspector: InspectorModel
@@ -171,8 +185,12 @@ final class ReadyModels {
 
     /// With `notifications`, reminders are scheduled there. With `secrets`,
     /// a saved pairing is picked up and syncs on its triggers; without, sync
-    /// keeps its secret in memory and runs only when asked.
-    init(data: LocalData, settings: AppSettings, notifications: NotificationScheduling? = nil, secrets: SecretStore? = nil) {
+    /// keeps its secret in memory and runs only when asked. Device events
+    /// come from `eventSource`, or nowhere; `eventClock` fades Today's.
+    init(
+        data: LocalData, settings: AppSettings, notifications: NotificationScheduling? = nil, secrets: SecretStore? = nil,
+        eventSource: EventSource? = nil, eventClock: EventClock = SystemEventClock()
+    ) {
         self.data = data
         self.settings = settings
         navigation = NavigationModel()
@@ -185,9 +203,12 @@ final class ReadyModels {
         )
         contexts = ContextsModel(repository: data.contexts, navigation: navigation, undo: undo)
         dateViews = DateViewsModel(repository: data.dates)
+        events = EventsModel(source: eventSource ?? NoEventSource(), settings: settings)
         calendar = CalendarModel(
-            repository: data.dates, dateViews: dateViews, navigation: navigation, defaults: settings.defaults
+            repository: data.dates, dateViews: dateViews, navigation: navigation, defaults: settings.defaults,
+            events: events
         )
+        schedule = TodaySchedule(events: events, dateViews: dateViews, clock: eventClock)
         tasks = TasksModel(repository: data.tasks, contexts: data.contexts, undo: undo)
         taskList = TaskListModel(
             repository: data.tasks, tasks: tasks, settings: settings, dateViews: dateViews, contexts: contexts,

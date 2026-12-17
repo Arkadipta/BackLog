@@ -13,6 +13,10 @@ final class AppSettings {
         static let listFilters = "listFilters"
         static let listSorts = "listSorts"
         static let allClear = "allClear"
+        static let showsEvents = "showsEvents"
+        static let hidesEndedEvents = "hidesEndedEvents"
+        static let hidesDeclinedEvents = "hidesDeclinedEvents"
+        static let hiddenCalendarIds = "hiddenCalendarIds"
     }
 
     /// Where these live; the calendar keeps its month or week there too (5.1).
@@ -74,6 +78,28 @@ final class AppSettings {
         listSorts[id] = sort.isManual ? nil : sort.encode()
     }
 
+    /// Show calendar events (D51, 5.26): this Mac's own calendars' events in
+    /// the calendar and Today's strip. Off until turned on in Settings.
+    var showsEvents: Bool {
+        didSet { defaults.set(showsEvents, forKey: Key.showsEvents) }
+    }
+
+    /// Today's strip drops a timed event once it ends, instead of fading it (D51).
+    var hidesEndedEvents: Bool {
+        didSet { defaults.set(hidesEndedEvents, forKey: Key.hidesEndedEvents) }
+    }
+
+    /// Events you've declined don't show anywhere (D51).
+    var hidesDeclinedEvents: Bool {
+        didSet { defaults.set(hidesDeclinedEvents, forKey: Key.hidesDeclinedEvents) }
+    }
+
+    /// The calendars turned off in Settings, by the OS's id. The hidden ones
+    /// are kept, not the shown, so a calendar added later shows (D51).
+    var hiddenCalendarIds: Set<String> {
+        didSet { defaults.set(hiddenCalendarIds.sorted(), forKey: Key.hiddenCalendarIds) }
+    }
+
     /// Whether `screen` may show the all clear now (D42): once a day for
     /// each view, counted on this Mac. Claiming it uses today's turn.
     func claimAllClear(screen: String, today: Kotlinx_datetimeLocalDate) -> Bool {
@@ -88,6 +114,10 @@ final class AppSettings {
         self.defaults = defaults
         listFilters = defaults.dictionary(forKey: Key.listFilters) as? [String: String] ?? [:]
         listSorts = defaults.dictionary(forKey: Key.listSorts) as? [String: String] ?? [:]
+        showsEvents = defaults.bool(forKey: Key.showsEvents)
+        hidesEndedEvents = defaults.bool(forKey: Key.hidesEndedEvents)
+        hidesDeclinedEvents = defaults.bool(forKey: Key.hidesDeclinedEvents)
+        hiddenCalendarIds = Set(defaults.stringArray(forKey: Key.hiddenCalendarIds) ?? [])
         dockIcon = defaults.string(forKey: Key.dockIcon).flatMap(DockIcon.init) ?? .always
         syncWorkerUrl = defaults.string(forKey: Key.syncWorkerUrl)
         dateOrder = defaults.string(forKey: Key.dateOrder) == "monthDay" ? .monthDay : .dayMonth

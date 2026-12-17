@@ -7,7 +7,9 @@ import UniformTypeIdentifiers
 /// week. All-day tasks sit in a band at the top of each day, timed ones at
 /// their time in the week. Drag a task to another day to reschedule it.
 /// Ghosts, the future repeats of recurring tasks, are faint and read-only
-/// (D26).
+/// (D26). The Mac's own calendar events show too, read-only, in their
+/// calendars' colours (5.26, D51): after the tasks in a month cell, before
+/// them in the all-day band, and at their real length on the timeline.
 ///
 /// Keys: arrows move between days (Up and Down by a week), J and K between a
 /// day's tasks, T goes to today, Option+Left and Right move the selected task
@@ -240,8 +242,9 @@ private struct DayNumber: View {
     }
 }
 
-/// A day of the month grid: its number, then as many tasks as fit, then
-/// "n more". The selected task is always among those shown.
+/// A day of the month grid: its number, then as many tasks and then events
+/// as fit, then "n more". The selected task is always among those shown,
+/// and events give way before tasks (D51).
 private struct MonthCell: View {
     let models: ReadyModels
     let day: Int64
@@ -256,11 +259,14 @@ private struct MonthCell: View {
     var body: some View {
         let model = models.calendar
         let entries = model.day(day)?.entries ?? []
+        let events = model.events(on: day)
         let isSelected = model.selectedDay == day
         let inMonth = CalendarDays.isSameMonth(month, day)
         GeometryReader { geometry in
             let capacity = max(1, Int((geometry.size.height - Self.headerHeight - 4) / Self.rowHeight))
-            let shown = MonthCellLayout.window(entries, capacity: capacity, selected: isSelected ? model.selectedEntryId : nil)
+            let shown = MonthCellLayout.window(
+                entries, events: events.count, capacity: capacity, selected: isSelected ? model.selectedEntryId : nil
+            )
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Spacer(minLength: 0)
@@ -269,6 +275,10 @@ private struct MonthCell: View {
                 .frame(height: Self.headerHeight)
                 ForEach(shown.entries, id: \.id) { entry in
                     CalendarEntryView(models: models, entry: entry, style: .compact, focus: focus)
+                        .frame(height: Self.rowHeight)
+                }
+                ForEach(events.prefix(shown.events), id: \.key) { event in
+                    EventView(onDay: event, style: .line, events: models.events)
                         .frame(height: Self.rowHeight)
                 }
                 if shown.hidden > 0 {
@@ -297,16 +307,21 @@ private struct MonthCell: View {
     }
 }
 
-/// Which of a month cell's tasks show.
+/// Which of a month cell's tasks and events show.
 enum MonthCellLayout {
-    /// At most `capacity` rows: the entries, or all but one of them and a
-    /// "more" row, sliding so that the selected entry is shown.
-    static func window(_ entries: [CalendarEntry], capacity: Int, selected: String?) -> (entries: [CalendarEntry], hidden: Int) {
-        guard entries.count > capacity else { return (entries, 0) }
+    /// At most `capacity` rows: the entries and then the first `events`, or
+    /// all but one row's worth of them and a "more" row. Events go first
+    /// (D51); among the tasks, the window slides so the selected one shows.
+    static func window(
+        _ entries: [CalendarEntry], events: Int = 0, capacity: Int, selected: String?
+    ) -> (entries: [CalendarEntry], events: Int, hidden: Int) {
+        let total = entries.count + events
+        guard total > capacity else { return (entries, events, 0) }
         let fit = max(capacity - 1, 1)
+        guard entries.count >= fit else { return (entries, fit - entries.count, total - fit) }
         let index = selected.flatMap { id in entries.firstIndex { $0.id == id } } ?? 0
         let start = min(max(index - fit + 1, 0), entries.count - fit)
-        return (Array(entries[start..<(start + fit)]), entries.count - fit)
+        return (Array(entries[start..<(start + fit)]), 0, total - fit)
     }
 }
 
@@ -372,7 +387,7 @@ struct CalendarWeekView: View {
     }
 }
 
-/// Each day's all-day tasks, over the timeline.
+/// Each day's all-day events and tasks, over the timeline.
 private struct AllDayBand: View {
     let models: ReadyModels
     let days: [Int64]
@@ -383,7 +398,7 @@ private struct AllDayBand: View {
 
     var body: some View {
         let model = models.calendar
-        let rows = days.map { model.day($0)?.allDay.count ?? 0 }.max() ?? 0
+        let rows = days.map { (model.day($0)?.allDay.count ?? 0) + model.events(on: $0).count(where: \.isAllDay) }.max() ?? 0
         let height = CGFloat(min(max(rows, 1), Self.maxRows)) * Self.rowHeight + 8
         HStack(alignment: .top, spacing: 0) {
             Text("all-day")
@@ -411,8 +426,15 @@ private struct AllDayCell: View {
     var body: some View {
         let model = models.calendar
         let entries = model.day(day)?.allDay ?? []
+        let events = model.events(on: day).filter(\.isAllDay)
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
+                // Events first, as Today's strip sits above its tasks (D51).
+                // A multi-day event is a bar on each of its days.
+                ForEach(events, id: \.key) { event in
+                    EventView(onDay: event, style: .line, events: models.events)
+                        .frame(height: 20)
+                }
                 ForEach(entries, id: \.id) { entry in
                     CalendarEntryView(models: models, entry: entry, style: .compact, focus: focus)
                         .frame(height: 20)
@@ -456,8 +478,9 @@ private struct HourLabels: View {
     }
 }
 
-/// A day of the week: hour lines, its timed tasks at their times, and the
-/// time a drag would give, shown under the pointer.
+/// A day of the week: hour lines, its timed events at their times and
+/// lengths and its timed tasks at their times, side by side where they
+/// overlap, and the time a drag would give, shown under the pointer.
 private struct TimelineColumn: View {
     let models: ReadyModels
     let day: Int64
@@ -470,17 +493,28 @@ private struct TimelineColumn: View {
     var body: some View {
         let model = models.calendar
         let entries = model.day(day)?.timed ?? []
+        let events = model.events(on: day).filter { !$0.isAllDay }
         let hour = CalendarWeekView.hourHeight
+        // Events, then tasks: at the same start an event takes the left column.
+        let spans = events.map(TimelineLayout.span(of:)) + entries.map { TimelineLayout.span(ofTaskAt: minutes(of: $0)) }
         GeometryReader { geometry in
-            let placed = TimelineLayout.columns(entries.map { minutes(of: $0) }, blockMinutes: 30)
+            let placed = TimelineLayout.columns(spans)
             ZStack(alignment: .topLeading) {
                 DayBackground(isSelected: model.selectedDay == day, targeted: false)
                 ForEach(1..<24, id: \.self) { h in
                     Rectangle().fill(.separator).frame(height: 0.5).offset(y: CGFloat(h) * hour)
                 }
+                ForEach(Array(events.enumerated()), id: \.element.key) { index, event in
+                    let slot = placed[index]
+                    let span = spans[index]
+                    let width = (geometry.size.width - 4) / CGFloat(slot.of)
+                    EventView(onDay: event, style: .block, events: models.events)
+                        .frame(width: max(width - 2, 10), height: max(CGFloat(span.end - span.start) / 60 * hour - 2, 10))
+                        .offset(x: 2 + CGFloat(slot.column) * width, y: CGFloat(span.start) / 60 * hour + 1)
+                }
                 if day == model.today { NowLine(hourHeight: hour) }
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                    let slot = placed[index]
+                    let slot = placed[events.count + index]
                     let width = (geometry.size.width - 4) / CGFloat(slot.of)
                     CalendarEntryView(models: models, entry: entry, style: .block, focus: focus)
                         .frame(width: max(width - 2, 10), height: Self.blockHeight - 2)
@@ -582,7 +616,7 @@ private struct NowLine: View {
     }
 }
 
-/// Side by side columns for timed tasks whose blocks overlap.
+/// Side by side columns for timed tasks and events whose blocks overlap.
 enum TimelineLayout {
     struct Slot: Equatable {
         let column: Int
@@ -590,9 +624,31 @@ enum TimelineLayout {
         let of: Int
     }
 
-    /// `starts` in minutes, in display order; each block lasts `blockMinutes`.
-    static func columns(_ starts: [Int], blockMinutes: Int) -> [Slot] {
-        var slots = [Slot?](repeating: nil, count: starts.count)
+    /// A block's place on the day, in minutes from midnight: `end` excluded.
+    struct Span: Equatable {
+        let start: Int
+        let end: Int
+    }
+
+    /// A timed task has no length, so its block lasts 30 minutes (5.1).
+    static let taskMinutes = 30
+    /// An event shorter than this is drawn this long, so its title shows.
+    static let shortestEvent = 20
+
+    static func span(ofTaskAt start: Int) -> Span { Span(start: start, end: start + taskMinutes) }
+
+    /// An event's block on its day: its real length, carried over midnight
+    /// (5.25 gives 0 or 1440 where it does), and no shorter than `shortestEvent`.
+    static func span(of event: EventOnDay) -> Span {
+        let start = min(Int(event.startMinute), 24 * 60 - shortestEvent)
+        return Span(start: start, end: max(Int(event.endMinute), start + shortestEvent))
+    }
+
+    /// `spans` in display order; a block's column, and how many its cluster
+    /// of overlapping blocks needs.
+    static func columns(_ spans: [Span]) -> [Slot] {
+        var slots = [Slot?](repeating: nil, count: spans.count)
+        let starts = spans.map(\.start)
         let order = starts.indices.sorted { (starts[$0], $0) < (starts[$1], $1) }
         var cluster: [Int] = []
         var columnEnds: [Int] = []
@@ -604,13 +660,14 @@ enum TimelineLayout {
         }
         for i in order {
             let start = starts[i]
+            let end = max(spans[i].end, start + 1)
             if start >= clusterEnd { close() }
             let column = columnEnds.firstIndex { $0 <= start } ?? columnEnds.count
             if column == columnEnds.count { columnEnds.append(0) }
-            columnEnds[column] = start + blockMinutes
+            columnEnds[column] = end
             slots[i] = Slot(column: column, of: 1)
             cluster.append(i)
-            clusterEnd = max(clusterEnd == Int.min ? start : clusterEnd, start + blockMinutes)
+            clusterEnd = max(clusterEnd == Int.min ? start : clusterEnd, end)
         }
         close()
         return slots.map { $0! }

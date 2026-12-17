@@ -55,6 +55,8 @@ targets:
         com.apple.security.files.user-selected.read-write: true
         # Sync with the Cloudflare Worker (3.5).
         com.apple.security.network.client: true
+        # Read this Mac's calendar events, to show beside the tasks (5.26, D51).
+        com.apple.security.personal-information.calendars: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.backlog.app
@@ -64,6 +66,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: BackLog
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        # EventKit's prompt (5.26). Full access, because write-only can't read.
+        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "BackLog shows your calendars' events beside your tasks. It never changes them."
         ENABLE_HARDENED_RUNTIME: YES
         # The Gradle phase below runs outside Xcode's script sandbox.
         ENABLE_USER_SCRIPT_SANDBOXING: NO
