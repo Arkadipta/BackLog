@@ -159,7 +159,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.24 | Widget redesign B: quick add, new task and smart lists | 5.23, 4.6 | done |
 | 5.25 | Device events: shared model and day layout | 5.1 | done |
 | 5.26 | Device events on the Mac | 5.25, 5.11 | done |
-| 5.27 | Device events on Android | 5.25, 5.2, 5.7 | doing |
+| 5.27 | Device events on Android | 5.25, 5.2, 5.7 | done |
 
 ### Phase 6: hardening and Syncthing ([phase-6-hardening-syncthing.md](phase-6-hardening-syncthing.md))
 
