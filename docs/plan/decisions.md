@@ -765,6 +765,11 @@ Items 27–28 in [dogfood.md](dogfood.md).
   - The cursor keeps a byte offset for every file after the newest snapshot read, not a single (file, offset) pair. Syncthing can deliver a later file before an earlier one, or an earlier one's last lines after a later file, and each file is still read in full.
   - A writer never appends to a file that doesn't end in `\n`. It begins a new file instead, so every whole line is a change, and readers fail closed on any line that isn't.
   - The selected transport is `sync_state.selected` (`6.sqm`). Switching forgets every transport's place and starts the new one with a full push.
+- *Refined in 6.3:*
+  - Apps keep the Worker's address and the folder whichever is in use, and the choice is the app's setting, which `sync_state.selected` is made to agree with. Choosing a folder, even the same one again, or pairing with a Worker restarts that transport (`restartSyncTransport`), because a place in one folder or Worker means nothing in another.
+  - A pairing link may carry the secret alone (`backlog://pair?k=…`), as D19 foresaw: the device then asks for the folder. A `u` that's present must still be a usable address.
+  - A rebase while the full push after a switch is still owed (`pushed_seq = -1`) drops only the tombstones the Worker lacks, with their dependents, not every row it lacks: the log was pruned against the other transport, so rows made there would count as synced and be lost (refines D27's rebase).
+  - The Mac watches the folder with FSEvents, not `NSFilePresenter`, since Syncthing doesn't coordinate its writes. Android watches it only while the app is open, through content observers on the open listings, and otherwise syncs with the periodic job, which needs no network for a folder. The Android store uses `DocumentsContract`, not the `DocumentFile` wrapper.
 
 **D29. CalDAV mapping.** Timed tasks map to `DUE` as a floating local time with no `TZID`, which matches D6. All-day tasks map to `DUE;VALUE=DATE`.
 - Store each object's raw iCalendar text and ETag. On push, change only the properties BackLog owns, so fields set by Apple Reminders or Tasks.org survive.

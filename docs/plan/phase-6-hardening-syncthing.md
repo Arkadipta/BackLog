@@ -162,4 +162,59 @@ This is the spec roadmap's phase 6. Its end-to-end encryption already happened i
 
 **Done when** with Cloudflare switched off, the Mac and the phone converge through a folder shared by Syncthing.
 
+**Notes:**
+- **Where things are.**
+
+  | Item | File |
+  | --- | --- |
+  | `LocalData.restartSyncTransport(kind)`: starts a transport afresh even when it's chosen; `LocalData.deviceId` | `shared/…/LocalData.kt` |
+  | The rebase while a full push is owed (below) | `shared/…/sync/Purge.kt` (`rebase`, `tombstonesNotIn`) |
+  | The Mac's `FileStore`: `FolderFileStore(rootPath)`, POSIX | `shared/src/macosMain/…/sync/FolderFileStore.kt` |
+  | `DirectoryFileStore`, moved from jvmTest for synctest | `shared/src/jvmMain/…/sync/DirectoryFileStore.kt` |
+  | Mac: the bookmark (`SyncFolder`), FSEvents (`FolderWatcher`) | `macApp/BackLog/Sync/SyncFolder.swift` |
+  | Mac: `SyncModel` (`transport`, `folder`, `useSyncthing(folder:secret:)`, `useCloudflare()`), `SyncTriggers.folderChanged()` | `macApp/BackLog/Sync/` |
+  | Mac: Settings (`UnpairedForm`'s Choose Folder…, `TransportSection`, `SyncFolderPanel`) | `macApp/BackLog/Sync/SyncSettingsView.swift` |
+  | Android: `DocumentFileStore` (the store and `watch`) | `androidApp/…/sync/DocumentFileStore.kt` |
+  | Android: `SyncController` (`setup`, `transport`, `useSyncthing(uri)`, `useCloudflare()`, `PairingState.ChoosingFolder`), `SyncSystem`'s folder calls, `SyncRecord.transport`/`folderUri` | `androidApp/…/sync/` |
+  | Android: Settings (`TransportRow`, the picker launch, `FORK_NOTE`) | `androidApp/…/ui/settings/SyncSettings.kt` |
+  | `synctest device --folder DIR` | `synctest/…/Device.kt`, `Main.kt` |
+
+- **One secret, two places, one at a time.** Both apps keep the Worker's address and the folder (a bookmark on the Mac, a tree URI with a persisted grant on Android) whichever is in use, so switching back needs no setup. The transport in use is in the app's settings (`AppSettings.syncTransport`, `SyncRecord.transport`); a device from before 6.3 has only a Worker, which means Cloudflare. The database's `sync_state.selected` (6.2) is made to agree before the first cycle (`selectSyncTransport`, which does nothing when it already agrees).
+  - Choosing a folder always calls `restartSyncTransport(SYNCTHING)`, even the same folder again: a cursor into another folder's files would read the new one wrongly (6.2's "a folder that's emptied isn't detected"). Switching to the Worker calls `selectSyncTransport(CLOUDFLARE)`, which starts it afresh because the choice changed. Setting up a Worker, or pairing with one, calls `restartSyncTransport(CLOUDFLARE)`, which replaces `resetCloudflareSync` in the apps.
+  - Unpairing forgets the secret and both places, gives back the Android grant, and selects nothing.
+- **Pairing links without a Worker** (D19's "with or without a URL"). A device set up only with Syncthing shows `backlog://pair?k=<secret>`. On the Mac, Use Link with one opens the folder panel; on Android, the folder picker opens by itself (`PairingState.ChoosingFolder`), and closing it pairs nothing. A link's `u`, when present, must still be a usable address. Android pairs from the Mac's code only, as before: it doesn't show a code itself.
+- **Switching back after a purge.** The Worker always allows a pull from 0, so a switch back to Cloudflare normally bootstraps without a rebase. But a bootstrap cut short leaves a cursor above 0 while the full push is still owed, and if the device is then forgotten and a purge passes it, the next pull is refused and it rebases. The 6.1 rebase drops every synced row the Worker lacks, and "synced" (a stamp that isn't an unpushed edit) is wrong after a switch: the log was pruned against Syncthing, so rows made there counted as synced and were dropped. `PurgeSyncTest.aSwitchBackFromSyncthingRebasedForAPurgeKeepsWhatItMadeThere` lost the task without the fix. Now a rebase with `pushed_seq = FULL_PUSH` drops only tombstones the Worker lacks, with their dependents; the full push after it sends every live row whole, so nothing comes back as half a row. D27 is refined.
+- **Mac.**
+  - The folder is chosen in an `NSOpenPanel` and kept as a security-scoped bookmark (`com.apple.security.files.bookmarks.app-scope` added). Connecting resolves it and starts access; a stale bookmark is replaced. `FolderFileStore` checks on every call that the folder is still there and fails if it isn't, so a folder that went is reported (`Can’t use the sync folder. … isn’t there. Choose the folder again…`) rather than made again.
+  - `FolderWatcher` is an FSEvents stream (file events, 0.5 s latency). Syncthing writes files directly without file coordination, so `NSFilePresenter` wouldn't hear it. Only paths under `backlog-sync/` and outside this Mac's own folder count, and Syncthing's temporary files don't (`SyncModel.isPeerFile`). A change syncs after `Timing.folderSettle` (1 s) of quiet. The other triggers stay as they were.
+  - Settings: unpaired, "Sync through a Syncthing folder" › Choose Folder… makes a new secret. Set up, "Sync through" is a picker (Cloudflare Worker, Syncthing folder) with the Worker's address or the folder and Change…. Choosing the Worker with none set up begins D19's setup with this Mac's secret, showing its token, and the folder stays in use until it's done. The Devices section shows only with the Worker. Failures are worded for the folder (`SyncModel.describeFolder`).
+  - The Mac's open panel can't be scripted (Accessibility is off), so the Mac's side was checked in hosted tests, on folders in the test host's container.
+- **Android.**
+  - `DocumentFileStore` uses `DocumentsContract` directly, not `DocumentFile`, which it wraps: listing a folder is then one query for every child's name, size and type, where `DocumentFile.listFiles` costs a query per child for those. Ids are cached by path as hints; a stale one (the provider answers a missing folder's query with a null cursor) clears the cache and is looked up again. Files are made with `application/octet-stream`, which keeps the name as given; appends use mode `"wa"`, with a `"rw"` write at the end for a provider without append. Nothing is made above the picked folder, and a picked folder that can't be read fails every call.
+  - While the app is on screen, `watch` keeps the listings of `backlog-sync` and each other device's folder open, with a content observer on each: Android's storage provider tells of changes only to a folder whose listing is open. It's best effort, since another provider may not tell; the 30-second poll (D38) is still there. The listings are opened again after each change, which may have added a device.
+  - In the background the periodic job runs as before, every 15 minutes, but with no network constraint for a folder (Syncthing sends the files when it can); `periodically` now uses `ExistingPeriodicWorkPolicy.UPDATE`, so a switch changes the constraint and keeps the rhythm. A one-off job after a background change is the same. A content-URI trigger can't replace the periodic job: the provider tells of changes only while a listing is open.
+  - Settings: unpaired, a note says that a Mac on Syncthing leads to the folder, and that the phone needs a community version of Syncthing, since the official app was discontinued. Set up, "Sync through" is two radio rows; the Worker's row is disabled when the phone has none ("Unpair, then scan the Mac's code once the Mac syncs with a Worker"). With the folder, Change folder and the same note. The picker is `SyncSystem.folderPicker`, an `ActivityResultContract` (`OpenDocumentTree` in the app), so tests answer it at once with `getSynchronousResult`.
+- **Rehearsal on the emulator** (`BackLog_API_36`), with the real SAF store and picker: `synctest device --folder` played the Mac on a scratch folder, and `adb push`/`pull` played Syncthing. A link without `u` opened the picker by itself; after Use this folder and Allow, Settings said Up to date, Syncthing folder, `Sync`. The phone's folder got `backlog-sync/<id>/2026-12-17-1.ndjson` (the name kept, 883 bytes: the Mac's 4 fields), the Mac's task showed in the Inbox, and a task added on the phone appended to the same file (1769 bytes) and reached the Mac's side. No title was in the folder in plain text. With the app open, a new file from the Mac showed on screen 2.3, 2.2 and 2.5 s after the push, against up to 30 s from the poll. `dumpsys jobscheduler` showed the job with only its timing constraints, no connectivity.
+- **Tests.**
+  - Shared: `PurgeSyncTest` +1, `SyncSelectionTest` +1, and `FolderFileStoreTest` (macosTest, 5: the `FileStore` contract, a large read, a folder that went, paths that climb out, and two devices converging through a folder). Totals: jvm 554, macosArm64 547, Android host 540, no failures.
+  - Mac: `SyncTests` +9 (a link without a Worker; a folder converging with another device; a relaunch from the bookmark; switching to a Worker with none and back; a Mac from before 6.3; which paths wake a sync; the watcher hearing a file; the folder trigger's settle). The whole suite passes (283).
+  - Android: `SyncTest` +5 on the emulator, with the folder as a plain directory (`DirectoryStore`): a link without a Worker, closing the picker, switching to a folder and back, unpairing from a folder, and a new process picking up the folder; and the background-work test checks a folder's job has no network constraint. `PairingLinkTest` +1. The whole instrumented suite passes on `BackLog_API_36` (185). Unit tests and lint pass (lint's one warning is the old `MissingApplicationIcon`).
+  - `synctest/run.sh`: all 11 scenarios converged.
+- **Not done here.**
+  - Purging (D27) doesn't happen on Syncthing (6.2), and a device switched to Syncthing stays in the Worker's `devices`, where it holds purging back until it syncs there again or is forgotten. Nothing is purged while every device is on Syncthing anyway.
+  - Every device that Syncthing shares the folder with gets the `backlog-sync` files, sealed. On this Mac, `~/Sync` is shared with GalaxyS24 and DN2101.
+  - A device's folder whose device has gone away stays (6.2).
+  - The done-when on the real devices needs the phone and the user, so it's 6.3b. Here it was met with the emulator's real SAF store and picker standing in for the phone, and the Mac's side through hosted tests and synctest.
+
+### 6.3b Syncthing between your Mac and phone
+**Depends on:** 6.3 · **Decisions:** D28
+
+**Build**
+- Update the Mac's `/Applications` build and install the new APK on the phone, each with your go-ahead.
+- On the Mac, Settings › Sync › Sync through › Syncthing folder, and choose `~/Sync`, which Syncthing already shares with the phone; BackLog's files go in `~/Sync/backlog-sync`. On the phone, with a community Syncthing app sharing that folder, choose its copy of it under Sync through.
+
+**Done when**
+- With Cloudflare switched off on both, a task added on each device shows on the other, and an edit and a delete each cross.
+- Switching both back to the Worker afterwards loses nothing, if you want to keep the Worker.
+
 **Notes:** _(filled in by the session)_

@@ -177,7 +177,8 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 6.1 | Purging old tombstones | 3.5, 4.5 | done |
 | 6.1b | Purging on the deployed Worker | 6.1 | done |
 | 6.2 | Syncthing transport (shared) | 3.3 | done |
-| 6.3 | Syncthing on Mac and Android | 6.2, 3.5, 4.5 | todo |
+| 6.3 | Syncthing on Mac and Android | 6.2, 3.5, 4.5 | done |
+| 6.3b | Syncthing between your Mac and phone | 6.3 | todo |
 
 End-to-end encryption has moved from this phase to 3.3.
 
