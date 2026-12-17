@@ -25,9 +25,16 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.backlog.app.events.EventColorsPreview
 import com.backlog.app.events.ScheduleStripLargePreview
 import com.backlog.app.events.ScheduleStripPreview
 import com.backlog.app.ui.calendar.CalendarEventsBlack
+import com.backlog.app.ui.lists.TodayNoEvents
+import com.backlog.app.ui.lists.TodayScheduleHidden
+import com.backlog.app.ui.lists.TodaySixEvents
+import com.backlog.app.ui.lists.TodaySixEventsLargeText
+import com.backlog.app.ui.lists.TodaySixEventsLight
+import com.backlog.app.ui.lists.TodayTwoEvents
 import com.backlog.app.ui.calendar.CalendarEventsDark
 import com.backlog.app.ui.calendar.CalendarEventsLargeText
 import com.backlog.app.ui.calendar.CalendarEventsLight
@@ -81,6 +88,7 @@ import com.backlog.app.ui.tasks.TaskRowsLight
 import com.backlog.app.ui.theme.title
 import com.backlog.model.StatusCategory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -148,6 +156,13 @@ class PreviewsTest {
         Shown("home-landscape", 390.dp, 844.dp) { HomeLandscape() },
         Shown("schedule-strip", null) { ScheduleStripPreview() },
         Shown("schedule-strip-large-text", null) { ScheduleStripLargePreview() },
+        Shown("today-no-events", 900.dp) { TodayNoEvents() },
+        Shown("today-two-events", 1000.dp) { TodayTwoEvents() },
+        Shown("today-six-events", 1500.dp) { TodaySixEvents() },
+        Shown("today-six-events-light", 1500.dp) { TodaySixEventsLight() },
+        Shown("today-six-events-large-text", 1800.dp) { TodaySixEventsLargeText() },
+        Shown("today-schedule-hidden", 900.dp) { TodayScheduleHidden() },
+        Shown("event-colours", null) { EventColorsPreview() },
         Shown("calendar-events-dark", 900.dp) { CalendarEventsDark() },
         Shown("calendar-events-light", 900.dp) { CalendarEventsLight() },
         Shown("calendar-events-black", 900.dp) { CalendarEventsBlack() },
@@ -292,6 +307,31 @@ class PreviewsTest {
                         node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith("Event, Design review,") && !it.endsWith("ended") }
                     }).fetchSemanticsNodes().isNotEmpty())
                 }
+                "today-no-events" -> {
+                    for (text in listOf("Overdue", "Today", "Do laundry")) assertTrue(text, isShown(text))
+                    assertFalse(isShown("Schedule"))
+                    assertTrue(compose.onAllNodesWithText(" · 3 tasks", substring = true).fetchSemanticsNodes().isNotEmpty())
+                    assertFalse(compose.onAllNodesWithText("events", substring = true).fetchSemanticsNodes().isNotEmpty())
+                }
+                "today-two-events" -> {
+                    for (text in listOf("Schedule", "2 events", "1 open", "2 open")) assertTrue(text, isShown(text))
+                    assertTrue(compose.onAllNodesWithText(" · 3 tasks · 2 events", substring = true).fetchSemanticsNodes().isNotEmpty())
+                    assertEquals(2, compose.onAllNodes(eventMatcher("Tentative")).fetchSemanticsNodes().size)
+                }
+                "today-six-events", "today-six-events-light", "today-six-events-large-text" -> {
+                    assertTrue(isShown("6 events"))
+                    for (title in listOf("Sam’s birthday", "Standup", "Design review", "Lunch with Alex", "Budget sync", "Flight to Lisbon")) assertTrue(title, isEvent(title))
+                    // 11:00: the standup has ended, the review is on and unanswered, lunch is tentative.
+                    assertTrue(spokenAs("Standup").endsWith(", ended"))
+                    assertTrue(spokenAs("Design review").endsWith(", not responded, now on"))
+                    assertTrue(spokenAs("Lunch with Alex").endsWith(", tentative"))
+                }
+                "today-schedule-hidden" -> {
+                    for (text in listOf("Schedule", "2 events", "Overdue")) assertTrue(text, isShown(text))
+                    assertEquals(1, described("Show schedule"))
+                    assertFalse(isEvent("Tentative"))
+                }
+                "event-colours" -> for (title in listOf("Lemon", "Navy", "Test")) assertTrue(title, isEvent(title))
                 "calendar-events-dark", "calendar-events-light", "calendar-events-black", "calendar-events-large-text" -> {
                     for (text in listOf("Today", "Do laundry", "Water the plants")) assertTrue(text, isShown(text))
                     for (title in listOf("Standup", "Sam’s birthday")) assertTrue(title, isEvent(title))
@@ -308,10 +348,15 @@ class PreviewsTest {
         }
     }
 
-    /** An event in the strip: TalkBack's words, which stand for its text, start "Event, <title>,". */
-    private fun isEvent(title: String) = compose.onAllNodes(SemanticsMatcher("the event $title") { node ->
+    /** An event: TalkBack's words, which stand for its text, start "Event, <title>,". */
+    private fun eventMatcher(title: String) = SemanticsMatcher("the event $title") { node ->
         node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith("Event, $title,") }
-    }).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun isEvent(title: String) = compose.onAllNodes(eventMatcher(title)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun spokenAs(title: String): String =
+        compose.onAllNodes(eventMatcher(title)).fetchSemanticsNodes().first().config[SemanticsProperties.ContentDescription].single()
 
     private fun isShown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
