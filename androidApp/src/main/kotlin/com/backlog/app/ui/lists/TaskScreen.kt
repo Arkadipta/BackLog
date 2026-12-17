@@ -184,6 +184,14 @@ internal fun GroupHeader(
     }
 }
 
+/**
+ * The label rows' spacing (D53), Today's and the calendar's agenda's: 22 dp above, 10 below; the first, under a
+ * title block or heading that has its own space, 6 above.
+ */
+internal val LABEL_TOP = 22.dp
+internal val LABEL_FIRST_TOP = 6.dp
+internal val LABEL_BOTTOM = 10.dp
+
 /** "1 task", "5 tasks": [noun] counted, in the singular for one. */
 internal fun counted(n: Int, noun: String): String = if (n == 1) "1 $noun" else "$n ${noun}s"
 

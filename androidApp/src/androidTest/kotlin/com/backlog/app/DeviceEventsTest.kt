@@ -7,6 +7,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -170,6 +172,81 @@ class DeviceEventsTest : AppHarness() {
         shown("1 open")
         assertFalse(isShown("Schedule"))
         assertFalse(eventShown("Standup"))
+    }
+
+    @Test fun theAgendaShowsTheScheduleThenTheTasksAndADayWithoutEventsNeither() {
+        add("Pay rent", today)
+        val tomorrow = today.plus(1, DateTimeUnit.DAY)
+        add("Call bank", tomorrow)
+        val standup = timed("Standup", at(today, 10), at(today, 10, 30), reply = EventReply.TENTATIVE)
+        show(standup, allDay("Sam’s birthday", today))
+        launch()
+        openCalendar()
+
+        // The Schedule label row with its count, and no Hide or Show: that's Today's (D53).
+        val schedule = shown("Schedule")
+        shown("2 events")
+        assertFalse(isShown("Hide schedule") || compose.onAllNodesWithContentDescription("Hide schedule").fetchSemanticsNodes().isNotEmpty())
+        // The events by TalkBack's words, the whole day as it is: the reply, never a state.
+        assertEquals(spokenOf(standup, work), description("Standup"))
+        assertEquals("Event, Sam’s birthday, all day, Birthdays", description("Sam’s birthday"))
+        // Then the Tasks label row and the tasks.
+        val tasks = shown("Tasks")
+        assertTrue(top(schedule) < top(event("Sam’s birthday")))
+        assertTrue(top(event("Sam’s birthday")) < top(event("Standup")))
+        assertTrue(top(event("Standup")) < top(tasks))
+        assertTrue(top(tasks) < top(shown("Pay rent")))
+
+        // A day without events has neither label row.
+        cell(tomorrow).performClick()
+        shown("Call bank")
+        eventually { !isShown("Schedule") && !isShown("Tasks") }
+        assertFalse(eventShown("Standup"))
+        // And a day with events and no tasks keeps the empty text, under the Tasks label row.
+        cell(today).performClick()
+        shown("Schedule")
+        compose.runOnIdle { events.events.value = listOf(timed("Dentist", at(tomorrow, 15), at(tomorrow, 15, 30))) }
+        cell(tomorrow).performClick()
+        event("Dentist")
+        shown("1 event")
+        assertTrue(top(shown("Tasks")) < top(shown("Call bank")))
+    }
+
+    @Test fun aPastEventOnTodaysAgendaIsntFadedAndSaysNoState() {
+        val now = System.currentTimeMillis()
+        val midnight = today.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone).toEpochMilliseconds()
+        assumeTrue(
+            "not within 2 hours of midnight",
+            midnight - now > 2 * 3_600_000 && now - today.atStartOfDayIn(zone).toEpochMilliseconds() > 2 * 3_600_000,
+        )
+        // Ended, on, and to come, all in one calendar.
+        val ended = timed("Breakfast", now - 90 * 60_000, now - 60 * 60_000)
+        val on = timed("Review", now - 5 * 60_000, now + 30 * 60_000)
+        val later = timed("Dinner", now + 60 * 60_000, now + 90 * 60_000)
+        show(ended, on, later)
+        launch()
+
+        // In Today, the ended one is faded and says so (D53): what the agenda must not do.
+        openToday(0)
+        eventually { description("Breakfast").endsWith(", ended") }
+        assertTrue(description("Review").endsWith(", now on"))
+        assertTrue("Today fades it", badge("Breakfast") != badge("Dinner"))
+        back()
+
+        openCalendar()
+        assertEquals(spokenOf(ended, work), description("Breakfast"))
+        assertEquals(spokenOf(on, work), description("Review"))
+        assertEquals(spokenOf(later, work), description("Dinner"))
+        assertEquals("the ended event's badge is as strong as the next one's", badge("Dinner"), badge("Breakfast"))
+        assertEquals(badge("Dinner"), badge("Review"))
+    }
+
+    /** A pixel of an event row's badge, left of its icon (D53: 4 dp in, a 48 dp slot, the 30 dp badge centred, 8 dp down). */
+    private fun badge(title: String): Int {
+        val node = event(title)
+        val image = node.captureToImage().asAndroidBitmap()
+        val density = context.resources.displayMetrics.density
+        return image.getPixel((16 * density).toInt(), (32 * density).toInt())
     }
 
     @Test fun hideLeavesTheLabelRowAndIsKeptOnThisPhone() {

@@ -64,7 +64,7 @@ internal object PreviewEvents {
 
     fun today(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
 
-    /** Today's strip at 11:00, with the standup ended and the review in progress. */
+    /** Today's Schedule at 11:00, with the standup ended and the review in progress. */
     fun todaySchedule(): Schedule {
         val zone = TimeZone.currentSystemDefault()
         val today = today()
@@ -72,7 +72,7 @@ internal object PreviewEvents {
         return DeviceEventLayout.schedule(events(today, zone), today, eleven, zone.id, hideEnded = false)
     }
 
-    /** Today's strip at 11:00, as the handoff's six-event case: an all-day event, one ended, one on, one tentative (D53). */
+    /** Today's Schedule at 11:00, as the handoff's six-event case: an all-day event, one ended, one on, one tentative (D53). */
     fun sixEvents(): Schedule = todaySchedule().let { all -> all.copy(items = all.items.filterNot { it.event.title == "Design conference" }) }
 
     /** The handoff's calendar (`today.png`): a green one named "Test". */
@@ -103,6 +103,33 @@ internal object PreviewEvents {
         val zone = TimeZone.currentSystemDefault()
         val today = today()
         return DeviceEventLayout.days(events(today, zone), today.minus(7, DateTimeUnit.DAY), today.plus(7, DateTimeUnit.DAY), zone.id)
+            .filter { it.events.isNotEmpty() }
+            .associate { it.date to it.events }
+    }
+
+    /**
+     * The agenda's preview (5.31): today an all-day birthday and two timed
+     * events, one in a light yellow and one in a dark blue calendar, the hard
+     * cases (D53); and bars in both colours on days around it.
+     */
+    fun agendaDays(): Map<LocalDate, List<EventOnDay>> {
+        val zone = TimeZone.currentSystemDefault()
+        val today = today()
+        var next = 300L
+        fun at(day: Int, hour: Int, minute: Int = 0) =
+            LocalDateTime(today.plus(day, DateTimeUnit.DAY), LocalTime(hour, minute)).toInstant(zone).toEpochMilliseconds()
+        fun timed(calendar: DeviceCalendar, title: String, start: Long, end: Long, reply: EventReply = EventReply.NONE) =
+            DeviceEvent.timed(EventLink.id(next++, start), calendar.id, title, null, calendar.color, start, end, reply)
+        val birthdays = calendarsById.getValue("3")
+        val events = listOf(
+            DeviceEvent.allDay(EventLink.id(next++, at(0, 0)), birthdays.id, "Sam’s birthday", null, birthdays.color, today, today, EventReply.NONE),
+            timed(darkBlue, "Standup", at(0, 9, 30), at(0, 9, 45), EventReply.ACCEPTED),
+            timed(lightYellow, "Lunch with Alex", at(0, 13), at(0, 14), EventReply.TENTATIVE),
+            timed(lightYellow, "Dentist", at(1, 15), at(1, 15, 30)),
+            timed(darkBlue, "Planning", at(3, 14), at(3, 15, 30)),
+            timed(lightYellow, "Yoga", at(-2, 18), at(-2, 19)),
+        )
+        return DeviceEventLayout.days(events, today.minus(7, DateTimeUnit.DAY), today.plus(7, DateTimeUnit.DAY), zone.id)
             .filter { it.events.isNotEmpty() }
             .associate { it.date to it.events }
     }
