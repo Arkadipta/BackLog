@@ -3,42 +3,53 @@ import Foundation
 import Observation
 import os
 
-/// Cloudflare sync on the Mac (3.5): pairing (D19), the engine, its triggers
-/// and its status for the sync dot. The Worker's address lives in
-/// UserDefaults and the secret in the Keychain; when both are there, the Mac
-/// is paired.
+/// Sync on the Mac: pairing (D19), the engine for the chosen transport, its
+/// triggers and its status for the sync dot. One secret serves both
+/// transports (D18): the Cloudflare Worker (3.5), whose address lives in
+/// UserDefaults, and a Syncthing folder (6.3), kept as a security-scoped
+/// bookmark. The secret is in the Keychain. Both places are remembered, so
+/// switching back needs no setup; one syncs at a time.
 @MainActor @Observable
 final class SyncModel {
-    /// The Worker this Mac syncs with; nil when it isn't paired.
+    /// The Worker this Mac has been set up with, synced through or not.
     private(set) var workerUrl: String?
-    /// What the engine is doing; nil when not paired.
+    /// The Syncthing folder, while it's open: only when Syncthing is chosen.
+    private(set) var folder: URL?
+    /// The transport this Mac syncs through; nil when it isn't set up.
+    private(set) var transport: SyncTransportKind?
+    /// What the engine is doing; nil when nothing syncs.
     private(set) var status: SyncStatus?
     /// The setup in progress, if any. It lives here, not in the Settings
     /// window, so closing the window midway doesn't lose the secret whose
     /// token is already on the Worker.
     var setup: SyncSetup?
-    /// A Keychain or database failure, for Settings › Sync.
+    /// A Keychain, folder or database failure, for Settings › Sync.
     var errorMessage: String?
 
-    var isPaired: Bool { workerUrl != nil }
+    var isPaired: Bool { transport != nil }
+    var isSyncthing: Bool { transport == .syncthing }
 
-    /// What pairs another device; it holds the secret.
+    /// What pairs another device; it holds the secret. With Syncthing and no
+    /// Worker, it carries the secret alone (D19).
     var pairingLink: PairingLink? {
-        guard let workerUrl, let secret else { return nil }
+        guard isPaired, let secret else { return nil }
         return PairingLink(workerUrl: workerUrl, secret: secret.encoded)
     }
 
     @ObservationIgnored private var secret: SyncSecret?
     @ObservationIgnored private var engine: SyncEngine?
     @ObservationIgnored private var triggers: SyncTriggers?
+    @ObservationIgnored private var watcher: FolderWatcher?
     @ObservationIgnored private var observations: [Task<Void, Never>] = []
     @ObservationIgnored private var lastLocalChange: Int64?
+    /// Whether the database has been told the transport this session (`cycle`).
+    @ObservationIgnored private var selectionChecked = false
     /// Runs after each cycle that ran, failed or not: the old completed
     /// tasks' sweep (5.22), since a pull can bring a list's setting or an
     /// old completion.
     @ObservationIgnored var onCycle: (@MainActor () async -> Void)?
 
-    private let data: LocalData
+    let data: LocalData
     private let settings: AppSettings
     private let secrets: SecretStore
     private let timing: SyncTriggers.Timing?
@@ -55,16 +66,21 @@ final class SyncModel {
         self.timing = timing
     }
 
-    /// Picks up the pairing saved earlier, if there is one.
+    /// Picks up the setup saved earlier, if there is one.
     func start() {
-        guard engine == nil, let url = settings.syncWorkerUrl else { return }
+        guard engine == nil else { return }
+        workerUrl = settings.syncWorkerUrl
+        let kind = Self.kind(settings.syncTransport) ?? (workerUrl != nil ? .cloudflare : nil)
+        guard let kind else { return }
         do {
             guard let secret = try SyncSecret.companion.load(store: secrets) else {
                 // The Keychain lost it: there's nothing to sync with.
-                settings.syncWorkerUrl = nil
+                forgetSetup()
                 return
             }
-            connect(url: url, secret: secret)
+            self.secret = secret
+            transport = kind
+            connect()
         } catch {
             errorMessage = "Couldn’t read the sync secret. \(error.localizedDescription)"
             log.error("Loading the sync secret failed: \(error.localizedDescription, privacy: .public)")
@@ -74,25 +90,36 @@ final class SyncModel {
     func stop() {
         triggers?.stop()
         triggers = nil
+        watcher?.stop()
+        watcher = nil
         observations.forEach { $0.cancel() }
         observations = []
     }
 
     // Setup (D19) -------------------------------------------------------------
 
-    /// D19 step 1: a new secret, whose token goes onto the Worker.
+    /// D19 step 1: the token goes onto the Worker. A new secret, unless this
+    /// Mac already has one (it syncs through Syncthing), whose token is then
+    /// what the Worker needs.
     func beginSetup() {
-        setup = SyncSetup(secret: SyncSecret.companion.generate(), isNewSecret: true, address: "")
+        setup = SyncSetup(secret: secret ?? SyncSecret.companion.generate(), isNewSecret: true, address: "")
     }
 
-    /// Pairs with a Worker that already has a secret, from its pairing link.
-    /// False if the text isn't one.
+    /// Pairs from another device's link: with its Worker, if it names one.
+    /// False if the text isn't a pairing link, or names no Worker (then it's
+    /// for a Syncthing folder: `pairingSecret(link:)`).
     func beginSetup(link text: String) -> Bool {
-        guard let link = PairingLink(parsing: text),
+        guard let link = PairingLink(parsing: text), let url = link.workerUrl,
               let secret = try? SyncSecret.companion.parse(encoded: link.secret)
         else { return false }
-        setup = SyncSetup(secret: secret, isNewSecret: false, address: link.workerUrl)
+        setup = SyncSetup(secret: secret, isNewSecret: false, address: url)
         return true
+    }
+
+    /// The secret in a pairing link that names no Worker, for `useSyncthing`.
+    static func pairingSecret(link text: String) -> SyncSecret? {
+        guard let link = PairingLink(parsing: text), link.workerUrl == nil else { return nil }
+        return try? SyncSecret.companion.parse(encoded: link.secret)
     }
 
     func cancelSetup() {
@@ -122,7 +149,7 @@ final class SyncModel {
         }
     }
 
-    /// D19 step 4: keeps the secret in the Keychain and starts syncing.
+    /// D19 step 4: keeps the secret in the Keychain and syncs through the Worker.
     func finishSetup() async {
         guard let setup, case .connected(let url) = setup.check, url == setup.normalizedAddress else { return }
         do {
@@ -131,20 +158,89 @@ final class SyncModel {
             setup.check = .failed("Couldn’t save the secret in the Keychain. \(error.localizedDescription)")
             return
         }
-        // A pairing from before an unpair is gone, but make sure: this Mac
-        // starts with this Worker as a new device.
+        disconnect()
+        // This Mac starts with this Worker as a new device.
         do {
-            try await data.resetCloudflareSync()
+            try await data.restartSyncTransport(kind: .cloudflare)
         } catch {
             log.error("Resetting sync state failed: \(error.localizedDescription, privacy: .public)")
         }
         settings.syncWorkerUrl = url
+        settings.syncTransport = SyncTransportKind.cloudflare.settingsName
+        workerUrl = url
+        secret = setup.secret
+        transport = .cloudflare
         self.setup = nil
         errorMessage = nil
-        connect(url: url, secret: setup.secret)
+        connect()
     }
 
-    // Paired --------------------------------------------------------------------
+    // Choosing a transport (6.3) ------------------------------------------------
+
+    /// Syncs through `folder`, which the open panel has just granted: a
+    /// folder Syncthing shares with the other devices. Starts afresh there,
+    /// pulling every other device's files and writing all of this Mac's.
+    /// `secret` sets up sync with it first, for a Mac that isn't set up yet:
+    /// a new one, or one from another device's link. False if it failed; the
+    /// reason is in `errorMessage`.
+    @discardableResult
+    func useSyncthing(folder url: URL, secret newSecret: SyncSecret? = nil) async -> Bool {
+        let bookmark: Data
+        do {
+            bookmark = try SyncFolder.bookmark(for: url)
+        } catch {
+            errorMessage = "Couldn’t keep access to that folder. \(error.localizedDescription)"
+            return false
+        }
+        if let newSecret {
+            do {
+                try newSecret.save(store: secrets)
+            } catch {
+                errorMessage = "Couldn’t save the secret in the Keychain. \(error.localizedDescription)"
+                return false
+            }
+            secret = newSecret
+        }
+        guard secret != nil else { return false }
+        disconnect()
+        do {
+            // Another folder holds other files: no cursor into the last one counts.
+            try await data.restartSyncTransport(kind: .syncthing)
+        } catch {
+            errorMessage = "Couldn’t switch to Syncthing. \(error.localizedDescription)"
+            return false
+        }
+        settings.syncFolderBookmark = bookmark
+        settings.syncTransport = SyncTransportKind.syncthing.settingsName
+        transport = .syncthing
+        setup = nil
+        errorMessage = nil
+        connect()
+        return true
+    }
+
+    /// Switches back to the Worker this Mac was set up with, starting afresh
+    /// there. Without one, it begins the Worker's setup with this Mac's secret.
+    func useCloudflare() async {
+        guard let workerUrl else {
+            beginSetup()
+            return
+        }
+        guard transport != .cloudflare else { return }
+        disconnect()
+        do {
+            try await data.selectSyncTransport(kind: .cloudflare)
+        } catch {
+            errorMessage = "Couldn’t switch to the Worker. \(error.localizedDescription)"
+        }
+        settings.syncTransport = SyncTransportKind.cloudflare.settingsName
+        self.workerUrl = workerUrl
+        transport = .cloudflare
+        errorMessage = nil
+        connect()
+    }
+
+    // Set up --------------------------------------------------------------------
 
     /// "Sync Now": ignores a backoff and a refused token, though not the
     /// daily limit's pause.
@@ -156,24 +252,30 @@ final class SyncModel {
         }
     }
 
-    /// Stops syncing and forgets the secret. Tasks stay on this Mac and on the
-    /// Worker; pairing again sends everything again, which changes nothing.
+    /// Stops syncing and forgets the secret, the Worker and the folder. Tasks
+    /// stay on this Mac, and on the Worker or in the folder; setting up again
+    /// sends everything again, which changes nothing.
     func unpair() async {
-        stop()
-        engine = nil
-        secret = nil
-        workerUrl = nil
-        status = nil
+        disconnect()
+        transport = nil
         lastLocalChange = nil
-        settings.syncWorkerUrl = nil
+        forgetSetup()
         do {
             try SyncSecret.companion.forget(store: secrets)
             // A cycle still running finds no sync state and fails quietly.
-            try await data.resetCloudflareSync()
+            try await data.selectSyncTransport(kind: nil)
             errorMessage = nil
         } catch {
             errorMessage = "Couldn’t finish unpairing. \(error.localizedDescription)"
         }
+    }
+
+    private func forgetSetup() {
+        secret = nil
+        workerUrl = nil
+        settings.syncWorkerUrl = nil
+        settings.syncFolderBookmark = nil
+        settings.syncTransport = nil
     }
 
     // Devices (6.1) -----------------------------------------------------------
@@ -209,11 +311,33 @@ final class SyncModel {
         }
     }
 
-    private func connect(url: String, secret: SyncSecret) {
-        let engine = data.cloudflareSync(workerUrl: url, secret: secret, maxBackoffMillis: Self.interval)
+    /// Starts the engine for `transport`, with its triggers; a Syncthing
+    /// folder is opened from its bookmark and watched.
+    private func connect() {
+        guard let transport, let secret else { return }
+        let engine: SyncEngine
+        switch transport {
+        case .cloudflare:
+            guard let workerUrl else { return }
+            engine = data.cloudflareSync(workerUrl: workerUrl, secret: secret, maxBackoffMillis: Self.interval)
+        case .syncthing:
+            guard let bookmark = settings.syncFolderBookmark else {
+                errorMessage = "Choose the Syncthing folder again."
+                return
+            }
+            do {
+                let opened = try SyncFolder.open(bookmark)
+                if let refreshed = opened.refreshed { settings.syncFolderBookmark = refreshed }
+                folder = opened.url
+            } catch {
+                errorMessage = error.localizedDescription
+                return
+            }
+            let path = folder!.path(percentEncoded: false)
+            engine = data.syncthingSync(folder: FolderFileStore(rootPath: path), secret: secret, maxBackoffMillis: Self.interval)
+        }
         self.engine = engine
-        self.secret = secret
-        workerUrl = url
+        selectionChecked = false
         status = engine.status.value
         observations.append(observe(engine.status, for: self) { $0.status = $1 })
 
@@ -231,13 +355,57 @@ final class SyncModel {
             defer { model.lastLocalChange = max(seq, model.lastLocalChange ?? seq) }
             if let last = model.lastLocalChange, seq > last { model.triggers?.localChange() }
         })
+        if transport == .syncthing, let folder {
+            let ownFiles = "/\(Self.folderRoot)/\(data.deviceId)/"
+            let watcher = FolderWatcher(path: folder.path(percentEncoded: false)) { [weak self] paths in
+                if paths.contains(where: { Self.isPeerFile($0, ownFiles: ownFiles) }) { self?.triggers?.folderChanged() }
+            }
+            if !watcher.start() { log.error("FSEvents wouldn’t watch the sync folder; syncing on the timer only") }
+            self.watcher = watcher
+        }
         triggers.start()
+    }
+
+    /// Stops the engine and lets go of the folder; what's set up stays.
+    private func disconnect() {
+        stop()
+        engine = nil
+        status = nil
+        if let folder { SyncFolder.close(folder) }
+        folder = nil
+    }
+
+    /// The folder inside the shared one that BackLog writes (D28).
+    static let folderRoot = "backlog-sync"
+
+    /// Whether a changed path is another device's file: inside `backlog-sync`,
+    /// outside this Mac's own folder, and not one of Syncthing's temporary files.
+    static func isPeerFile(_ path: String, ownFiles: String) -> Bool {
+        guard path.contains("/\(folderRoot)/"), !path.contains(ownFiles), !path.hasSuffix("/\(folderRoot)") else { return false }
+        let name = (path as NSString).lastPathComponent
+        return !name.hasPrefix(".syncthing.") && !name.hasPrefix("~syncthing~") && !name.hasSuffix(".tmp")
+    }
+
+    private static func kind(_ name: String?) -> SyncTransportKind? {
+        SyncTransportKind.allCases.first { $0.settingsName == name }
     }
 
     /// One cycle; when a failed one may be tried again, if it says.
     @discardableResult
     func cycle(force: Bool) async -> Date? {
-        guard let engine else { return nil }
+        guard let engine, let transport else { return nil }
+        if !selectionChecked {
+            // The database agrees with Settings before the first cycle: a Mac
+            // set up before 6.3 has no choice recorded, and one whose database
+            // says otherwise starts the chosen transport afresh.
+            do {
+                try await data.selectSyncTransport(kind: transport)
+                selectionChecked = true
+            } catch {
+                log.error("Choosing the transport failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        guard self.engine === engine else { return nil }
         let report: SyncReport
         do {
             report = try await engine.sync(force: force)
@@ -277,6 +445,36 @@ final class SyncModel {
             "A change from the Worker couldn’t be decrypted. Was it paired with another secret? \(message)"
         default:
             "Sync failed: \(message)"
+        }
+    }
+
+    /// The same for the Syncthing folder (6.3), whose failures are the folder's.
+    static func describeFolder(_ kind: SyncErrorKind, _ message: String) -> String {
+        let reason = message.replacingOccurrences(of: "the sync folder failed: ", with: "")
+        return switch kind {
+        case .network:
+            "Can’t use the sync folder. \(reason)"
+        case .codec:
+            "A change in the sync folder couldn’t be decrypted. Was another device set up with another secret? \(reason)"
+        case .`protocol`:
+            "The sync folder has a file BackLog can’t read. \(reason)"
+        default:
+            "Sync failed: \(reason)"
+        }
+    }
+
+    /// `describe` or `describeFolder`, for the transport this Mac syncs through.
+    func describe(_ failed: SyncStatusFailed) -> String {
+        isSyncthing ? Self.describeFolder(failed.kind, failed.message) : Self.describe(failed.kind, failed.message, newSecret: false)
+    }
+}
+
+extension SyncTransportKind {
+    /// How `AppSettings.syncTransport` names it.
+    var settingsName: String {
+        switch self {
+        case .cloudflare: "cloudflare"
+        case .syncthing: "syncthing"
         }
     }
 }

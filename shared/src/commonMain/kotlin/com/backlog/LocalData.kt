@@ -48,6 +48,12 @@ class LocalData internal constructor(internal val store: Store) {
     val reminders = ReminderRepository(store)
     val backups = BackupRepository(store)
 
+    /**
+     * This device's id: the HLCs' device part, and the folder it writes in a
+     * Syncthing folder (D28), which the apps' folder watchers ignore (6.3).
+     */
+    val deviceId: String get() = store.db.deviceId
+
     /** UTC epoch ms, from the clock the rest of the data uses, so a test that moves the clock moves this too (4.3). */
     fun nowMillis(): Long = store.clock.nowMillis()
 

@@ -73,7 +73,7 @@ struct SyncDotButton: View {
         .accessibilityValue(helpText)
         .popover(isPresented: $showsPopover, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 12) {
-                SyncStatusLabel(status: sync.status)
+                SyncStatusLabel(status: sync.status, syncthing: sync.isSyncthing)
                 HStack {
                     SettingsLink { Text("Sync Settings…") }
                     Spacer()
@@ -95,7 +95,7 @@ struct SyncDotButton: View {
             let date = Date(timeIntervalSince1970: Double(at.int64Value) / 1000)
             return "Last synced " + date.formatted(date: .abbreviated, time: .shortened)
         case .syncing: return "Syncing"
-        case .failed(let failed): return SyncModel.describe(failed.kind, failed.message, newSecret: false)
+        case .failed(let failed): return sync.describe(failed)
         }
     }
 }
