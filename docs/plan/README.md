@@ -12,6 +12,8 @@ Using both apps added tasks 1.13, 1.14 and 5.15–5.22 on 15 Dec 2026 ([dogfood.
 
 Your widget redesign added tasks 5.23 and 5.24 on 16 Dec 2026 ([handoff](../design/widget-redesign/HANDOFF.md), D50). Order: 5.23, then 5.24.
 
+Read-only device calendar events added tasks 5.25–5.27 on 17 Dec 2026 (D51). They go in phase 5, not after CalDAV: neither needs the other, and CalDAV waits on 6.3. Order: 5.25, then 5.26 and 5.27 in either order.
+
 ## Running a session
 
 1. Start a fresh session with: `Read CLAUDE.md and docs/plan/README.md, then do task 1.3.`
@@ -29,6 +31,7 @@ Tasks whose dependencies are all done can run at the same time in separate workt
 - 1.7 alongside 1.3–1.6.
 - 3.1 any time after 1.1, for example during the week you trial the Mac app.
 - 7.1 any time after 1.6, 1.10 and 1.12.
+- 5.26 alongside 5.27, once 5.25 is done.
 
 To run tasks one at a time instead, go down the tables in order; that order respects every dependency, except in phase 5, where 5.5–5.9 come before 5.4 and 5.10–5.14 before 5.3, and 1.13 and 1.14 (added later) come after 5.13 and 5.21.
 
@@ -154,6 +157,9 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.22 | The list setting to delete completed tasks | 1.14 | done |
 | 5.23 | Widget redesign A: theme, shapes and the list widget | 4.7, 5.5 | done |
 | 5.24 | Widget redesign B: quick add, new task and smart lists | 5.23, 4.6 | done |
+| 5.25 | Device events: shared model and day layout | 5.1 | todo |
+| 5.26 | Device events on the Mac | 5.25, 5.11 | todo |
+| 5.27 | Device events on Android | 5.25, 5.2, 5.7 | todo |
 
 ### Phase 6: hardening and Syncthing ([phase-6-hardening-syncthing.md](phase-6-hardening-syncthing.md))
 
