@@ -16,6 +16,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -26,8 +29,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.backlog.app.events.EventColorsPreview
-import com.backlog.app.events.ScheduleStripLargePreview
-import com.backlog.app.events.ScheduleStripPreview
+import com.backlog.app.ui.calendar.CalendarAgendaBlack
+import com.backlog.app.ui.calendar.CalendarAgendaDark
+import com.backlog.app.ui.calendar.CalendarAgendaLargeText
+import com.backlog.app.ui.calendar.CalendarAgendaLight
 import com.backlog.app.ui.calendar.CalendarEventsBlack
 import com.backlog.app.ui.lists.TodayNoEvents
 import com.backlog.app.ui.lists.TodayScheduleHidden
@@ -154,8 +159,6 @@ class PreviewsTest {
         Shown("home-many-contexts", 880.dp) { HomeManyContexts() },
         Shown("home-search-nothing", 880.dp) { HomeSearchNothing() },
         Shown("home-landscape", 390.dp, 844.dp) { HomeLandscape() },
-        Shown("schedule-strip", null) { ScheduleStripPreview() },
-        Shown("schedule-strip-large-text", null) { ScheduleStripLargePreview() },
         Shown("today-no-events", 900.dp) { TodayNoEvents() },
         Shown("today-two-events", 1000.dp) { TodayTwoEvents() },
         Shown("today-six-events", 1500.dp) { TodaySixEvents() },
@@ -163,10 +166,14 @@ class PreviewsTest {
         Shown("today-six-events-large-text", 1800.dp) { TodaySixEventsLargeText() },
         Shown("today-schedule-hidden", 900.dp) { TodayScheduleHidden() },
         Shown("event-colours", null) { EventColorsPreview() },
-        Shown("calendar-events-dark", 900.dp) { CalendarEventsDark() },
-        Shown("calendar-events-light", 900.dp) { CalendarEventsLight() },
-        Shown("calendar-events-black", 900.dp) { CalendarEventsBlack() },
-        Shown("calendar-events-large-text", 1000.dp) { CalendarEventsLargeText() },
+        Shown("calendar-events-dark", 1400.dp) { CalendarEventsDark() },
+        Shown("calendar-events-light", 1400.dp) { CalendarEventsLight() },
+        Shown("calendar-events-black", 1400.dp) { CalendarEventsBlack() },
+        Shown("calendar-events-large-text", 1700.dp) { CalendarEventsLargeText() },
+        Shown("calendar-agenda-dark", 1000.dp) { CalendarAgendaDark() },
+        Shown("calendar-agenda-light", 1000.dp) { CalendarAgendaLight() },
+        Shown("calendar-agenda-black", 1000.dp) { CalendarAgendaBlack() },
+        Shown("calendar-agenda-large-text", 1200.dp) { CalendarAgendaLargeText() },
     )
 
     @Test fun theStatusCheckboxPreviewShowsAllFiveCategories() {
@@ -333,12 +340,31 @@ class PreviewsTest {
                 }
                 "event-colours" -> for (title in listOf("Lemon", "Navy", "Test")) assertTrue(title, isEvent(title))
                 "calendar-events-dark", "calendar-events-light", "calendar-events-black", "calendar-events-large-text" -> {
-                    for (text in listOf("Today", "Do laundry", "Water the plants")) assertTrue(text, isShown(text))
-                    for (title in listOf("Standup", "Sam’s birthday")) assertTrue(title, isEvent(title))
+                    for (text in listOf("Today", "Schedule", "7 events")) assertTrue(text, isShown(text))
+                    for (title in listOf("Standup", "Sam’s birthday", "Design review")) assertTrue(title, isEvent(title))
+                    // The agenda shows the whole day: nothing ended or on (D53), whatever the clock says.
+                    assertFalse(compose.onAllNodesWithContentDescription(", ended", substring = true).fetchSemanticsNodes().isNotEmpty())
+                    assertFalse(compose.onAllNodesWithContentDescription(", now on", substring = true).fetchSemanticsNodes().isNotEmpty())
                     // Today's cell counts its tasks and its events apart.
                     assertTrue(compose.onAllNodes(SemanticsMatcher("today's cell") { node ->
                         node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.contains("today, 2 tasks") && it.endsWith("7 events") }
                     }).fetchSemanticsNodes().isNotEmpty())
+                    // Seven events reach below the screen: the Tasks label row and the tasks come after them.
+                    agenda().performScrollToNode(hasText("Water the plants"))
+                    for (text in listOf("Tasks", "Do laundry", "Water the plants")) assertTrue(text, isShown(text))
+                    assertTrue(top(eventMatcher("Flight to Lisbon")) < top(hasText("Tasks")))
+                }
+                "calendar-agenda-dark", "calendar-agenda-light", "calendar-agenda-black", "calendar-agenda-large-text" -> {
+                    for (text in listOf("Schedule", "3 events")) assertTrue(text, isShown(text))
+                    // The light yellow and the dark blue calendar, and the reply but no state.
+                    assertTrue(spokenAs("Standup").endsWith(", Navy"))
+                    assertTrue(spokenAs("Lunch with Alex").endsWith(", Lemon, tentative"))
+                    val events = listOf("Sam’s birthday", "Standup", "Lunch with Alex")
+                    assertEquals(events, events.sortedBy { top(eventMatcher(it)) })
+                    agenda().performScrollToNode(hasText("Water the plants"))
+                    for (text in listOf("Tasks", "Do laundry", "Water the plants")) assertTrue(text, isShown(text))
+                    assertTrue(top(eventMatcher("Lunch with Alex")) < top(hasText("Tasks")))
+                    assertTrue(top(hasText("Tasks")) < top(hasText("Do laundry")))
                 }
                 "task-details-subtask" -> {
                     assertTrue(isShown("Sub-task of"))
@@ -358,7 +384,12 @@ class PreviewsTest {
     private fun spokenAs(title: String): String =
         compose.onAllNodes(eventMatcher(title)).fetchSemanticsNodes().first().config[SemanticsProperties.ContentDescription].single()
 
-    private fun isShown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    private fun isShown(text: String, substring: Boolean = false) = compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
+
+    private fun top(matcher: SemanticsMatcher) = compose.onAllNodes(matcher).fetchSemanticsNodes().first().boundsInRoot.top
+
+    /** The calendar previews' agenda: the one list that scrolls down (the month's pager scrolls across). */
+    private fun agenda() = compose.onNode(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
 
     private fun described(label: String) = compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().size
 

@@ -101,7 +101,7 @@ class DeviceEvents(
         }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     /**
-     * Today's Schedule strip (D51): today's events, with ended ones marked,
+     * Today's Schedule (D51, D53): today's events, with ended ones marked,
      * or left out with "Hide events that have ended", and those on now marked
      * in progress (D53). It lays out again at the next start or end, on a
      * timer, with no polling; midnight comes through the date.

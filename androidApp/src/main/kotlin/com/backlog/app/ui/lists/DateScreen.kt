@@ -270,11 +270,6 @@ private fun ScheduleToggle(collapsed: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Today's label rows (D53): 22 dp above, 10 below; the first under the title block has its 16 dp already. */
-private val LABEL_TOP = 22.dp
-private val LABEL_FIRST_TOP = 6.dp
-private val LABEL_BOTTOM = 10.dp
-
 /** Today's tasks in the previews: the landlord overdue, then the laundry and the plants. */
 private fun previewSections(): List<DueSection> {
     val byTitle = PreviewTasks.rows.associateBy { it.task.title }

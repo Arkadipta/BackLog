@@ -166,10 +166,8 @@ class EventRowsTest {
         val work = DeviceCalendar("w", "Work", "me", 0)
         assertEquals("Event, Standup, 10:00 to 10:30, Work", EventText.spoken(standup, work, formats, zone = zone))
         assertEquals("Event, Standup, 10:00 to 10:30, Work, ended", EventText.spoken(standup, work, formats, ended = true, zone = zone))
-        assertEquals("10:00 – 10:30", EventText.span(standup, formats, zone))
         val birthday = DeviceEvent.allDay("2@0", "b", "Sam’s birthday", null, 0, LocalDate(2026, 12, 17), LocalDate(2026, 12, 17), EventReply.NONE)
         assertEquals("Event, Sam’s birthday, all day", EventText.spoken(birthday, null, formats, zone = zone))
-        assertEquals("All day", EventText.span(birthday, formats, zone))
     }
 
     /** D53: the reply, then the state, in TalkBack's words; the tag says "Tentative" or "Not responded" alone. */
