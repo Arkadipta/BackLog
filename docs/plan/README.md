@@ -16,6 +16,8 @@ Read-only device calendar events added tasks 5.25–5.27 on 17 Dec 2026 (D51). T
 
 The Mac menu bar added task 5.28 on 17 Dec 2026 ([dogfood.md](dogfood.md) items 27–28, D52): rows cut off in Today and Planned, and stepping through Today, Planned and the lists only. Its dependencies are done, so it can run any time.
 
+Your Today handoff added tasks 5.29–5.31 on 17 Dec 2026 ([handoff](../design/android-redesign/HANDOFF-today.md), D53). They redraw Android's events as rows like the tasks', in Today and in the calendar. The Mac keeps its look for now. Order: 5.29, 5.30, 5.31.
+
 ## Running a session
 
 1. Start a fresh session with: `Read CLAUDE.md and docs/plan/README.md, then do task 1.3.`
@@ -34,6 +36,7 @@ Tasks whose dependencies are all done can run at the same time in separate workt
 - 3.1 any time after 1.1, for example during the week you trial the Mac app.
 - 7.1 any time after 1.6, 1.10 and 1.12.
 - 5.26 alongside 5.27, once 5.25 is done.
+- 5.28 (Mac menu bar) alongside 5.29–5.31 (Android events).
 
 To run tasks one at a time instead, go down the tables in order; that order respects every dependency, except in phase 5, where 5.5–5.9 come before 5.4 and 5.10–5.14 before 5.3, and 1.13 and 1.14 (added later) come after 5.13 and 5.21.
 
@@ -163,6 +166,9 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.26 | Device events on the Mac | 5.25, 5.11 | done |
 | 5.27 | Device events on Android | 5.25, 5.2, 5.7 | done |
 | 5.28 | Mac menu bar: rows that fit, and only Today, Planned and lists | 5.17, 5.19 | todo |
+| 5.29 | Device events: replies and events in progress | 5.25, 5.26, 5.27 | todo |
+| 5.30 | Android Today: events as grouped rows | 5.29 | todo |
+| 5.31 | Android calendar: events as grouped rows | 5.30 | todo |
 
 ### Phase 6: hardening and Syncthing ([phase-6-hardening-syncthing.md](phase-6-hardening-syncthing.md))
 

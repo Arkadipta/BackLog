@@ -14,6 +14,8 @@ Tasks 5.25–5.27 (added 17 Dec 2026) show the device's calendar events, read-on
 
 Task 5.28 (added 17 Dec 2026) fixes the Mac menu bar window ([dogfood.md](dogfood.md) items 27–28, D52): rows cut off in Today and Planned, and the views it steps through. It depends only on done tasks, so it can run any time.
 
+Tasks 5.29–5.31 (added 17 Dec 2026) restyle Android's events to match the task rows ([handoff](../design/android-redesign/HANDOFF-today.md), D53). 5.29 adds the reply and "in progress" to the shared model. 5.30 does Today, and 5.31 the calendar. Order: 5.29, 5.30, 5.31. They can run alongside 5.28, which touches only the Mac's menu bar.
+
 ---
 
 ### 5.1 Calendar data and Mac calendar
@@ -1493,5 +1495,102 @@ The device-event tasks (5.25–5.27) share these rules:
 - Screenshots of the hosted window, light and dark, in Today, Planned and a list, before and after: chevrons and chips whole, and nothing shifted sideways.
 - `MenuBarViewsTests` steps Today → Planned → each list → back to Today, forwards and backwards, with no calendar or context view. Checks that existed only for the removed views go; every other existing test passes.
 - Checked by you in the real menu bar of the Release build, which scripted checks can't open (5.17's Notes). `/Applications/BackLog.app` is updated to it.
+
+**Notes:**
+
+---
+
+The Android event restyle tasks (5.29–5.31) share these rules:
+- Read D53 first, then [HANDOFF-today.md](../design/android-redesign/HANDOFF-today.md), its screenshots, and `designs/today.html` for exact sizes. D53 overrides the handoff where they disagree. D51 still holds where D53 doesn't change it.
+- Read 5.27's Notes first. They cover the event source, `DeviceEvents`, the tap, long-press and swipe handling, TalkBack's words, and the pitfall of tapping an event in a test, which opens Google Calendar's sign-in and hangs the run. Tests still never tap an event; they find events by their TalkBack words.
+- Reuse the redesign's components: `SegmentedGroup`/`segmentedItems`, `SegmentedRow`, `MetaChip`, `GroupHeader` and the theme's tokens. Don't make parallel versions. A component that needs a new slot (such as a trailing button on `GroupHeader`) gets it, and its other callers don't change.
+- Events still never reach the database, sync, export, counts or widgets (D51, and the out-of-scope list for 5.25–5.27). The one count is Today's header (D53).
+- No `Color(0x…)` outside `ui/theme/`. Event colours come from the OS at run time (D51, D53).
+- Every **Done when** includes:
+  - screenshots on the API 36 emulator next to the handoff's (dark, 390 dp), plus light, black background and 1.3× text, with nothing clipped, reading the emulator's own calendar provider seeded as 5.27's Notes describe;
+  - `@Preview`s with `PreviewEvents`;
+  - `:androidApp:testDebugUnitTest :androidApp:lintDebug`, and `ANDROID_SERIAL=emulator-5554 ./gradlew :androidApp:connectedDebugAndroidTest` on `BackLog_API_36` and `BackLog_API_31`. 5.27's Notes record one known failure on API 31 (`PreviewsTest`'s list-light check). Say whether it's still there; it's not this task's to fix.
+
+---
+
+### 5.29 Device events: replies and events in progress
+**Depends on:** 5.25, 5.26, 5.27 · **Decisions:** D53, D51
+
+**Build**
+- In `com.backlog.model` (`DeviceEvents.kt`):
+  - Add `EventReply`: `NONE`, `ACCEPTED`, `TENTATIVE`, `NEEDS_ACTION`, `DECLINED`.
+  - `DeviceEvent` takes `reply: EventReply` in place of `declined: Boolean`, and `declined` becomes a property derived from it. `allDay(…)` and `timed(…)` take `reply` too.
+  - `DeviceEventLayout.shown` doesn't change.
+- `ScheduleItem` gets `inProgress`: true for a timed event whose start is at or before now and whose end is after now; never for an all-day one. It's never true together with `ended`.
+- `Schedule.nextChangeMs` becomes the next of today's starts or ends after now, up to midnight, so the strip's timer fires when an event starts as well as when one ends. Update its KDoc. With "Hide events that have ended" on, an ended event's start no longer counts, because the event is gone.
+- **Android's reader** (`ProviderRows.kt`) maps `SELF_ATTENDEE_STATUS` as D53 says: `ATTENDEE_STATUS_NONE` (or missing) is none, `ACCEPTED` is accepted, `TENTATIVE` is tentative, `INVITED` is needs action and `DECLINED` is declined. `PreviewEvents` and `FakeEventSource` callers pass a reply, and the previews include one tentative and one needs-action event.
+- **The Mac's reader** (`EventKitSource.swift`) maps the current user's `participantStatus`: `.accepted` is accepted, `.tentative` is tentative, `.pending` is needs action and `.declined` is declined. Anything else, and no current user, is none. The Mac's views stay as they are (D53): its popover's "You declined this invitation" reads `declined` as before. `PreviewData.swift` and `DeviceEventsTests.swift`, which build events, pass a reply.
+
+**Done when**
+- `./gradlew :shared:allTests :shared:testAndroidHostTest` passes, with new tests:
+  - `declined` follows the reply, and `shown` with "Hide declined invitations" hides only declined events;
+  - `inProgress` holds at the start and up to just before the end; it's false at the end, where `ended` is true; and an all-day event is never in progress;
+  - `nextChangeMs` is the next start when that comes before every end, the next end otherwise, and null when nothing starts or ends before midnight; with "Hide events that have ended", an ended event doesn't count.
+- `EventRowsTest` reads each `SELF_ATTENDEE_STATUS`, and a missing one, into the right reply.
+- `:androidApp:testDebugUnitTest :androidApp:lintDebug` and the Mac app tests pass. The Mac's build and its event tests show the Swift side compiles against the new constructor.
+- `CalendarProviderTest` (emulator only) still finds its declined invitation as declined. It also adds a tentative one and finds it as tentative.
+
+**Notes:**
+
+---
+
+### 5.30 Android Today: events as grouped rows
+**Depends on:** 5.29 · **Spec:** Android app › Screens (Today) · **Decisions:** D53, D51, D41, D42
+
+**Build**
+- Three commits, as the handoff asks: the header and the label rows, then the event rows, then Hide and Show.
+- **Header** (`DateScreen`'s Today only):
+  - The badge is the 52 dp rounded square with 18 dp corners (`primary` on `primaryContainer`).
+  - The line under the title is "EEE d MMM · N tasks · M events", from the app's `DateFormats` and the counts as D53 defines them. Use "1 task" and "1 event" for one. Leave the events part out when the Schedule is hidden.
+  - Planned's header stays as it is.
+- **Label rows.** "Schedule" with "N events", "Overdue" (in the error colour) with "N open", and "Today" with "N open". Each is `GroupHeader` with a count, in the handoff's sizes. Schedule's row also has the Hide ⌃ / Show ⌄ text button.
+- **Event rows** (`events/EventViews.kt`), in a `SegmentedGroup` as D53 describes: the badge, the title, and the time, calendar and reply tags. Ended events are drawn at reduced emphasis. In-progress events read "Now – …". The tap, long-press and swipe handling and the semantics come from 5.27 unchanged. TalkBack's words gain the reply and the state (D53).
+- **Colours.** An `EventColors` helper (in `ui/theme/`, or `events/` if it takes the scheme as input) turns an event's ARGB and the current scheme into its container and content colours, as D53 says. Use `androidx.core.graphics.ColorUtils` for contrast and blending, and cache by colour and scheme. With the black background, the container goes over that theme's `surfaceContainer`.
+- **Hide and Show.** Add `AppSettings.schedulesCollapsed` (or a name that fits `AppSettings`'s other keys). The button toggles it. TalkBack reads "Hide schedule" or "Show schedule", and the label row is a heading. The change animates as other rows do (`animateItem`, D42) and is instant with reduced motion.
+- **The section is hidden** in every case D53 lists. Today's empty state or all clear still shows under it, or alone when it's hidden.
+- Remove `ScheduleStrip`, `AllDayChip`, `TimedLine` and `ENDED_ALPHA` only once 5.31 no longer uses them. Until then the agenda keeps the strip. If 5.30 and 5.31 run in one session, remove them in 5.31.
+- **Previews,** as the handoff lists them: no events, 2 events, 6 events (one all-day, one in progress, one ended, one tentative), and Schedule collapsed. Each in dark, and the 6-event one in light and at 1.3× text. Also an `EventColors` preview of the light yellow and dark blue calendars in every scheme.
+
+**Done when**
+- The emulator's Today matches `today.png` and `today-schedule-hidden.png` in dark, within normal platform differences, apart from the "Today" label (D53). Seed the emulator's calendar with two "Tentative" events at 5:30–6:00 pm and 9:00–10:00 pm in a green calendar named "Test". Also take light, black and 1.3× screenshots.
+- Unit tests for `EventColors`: a light yellow and a dark blue calendar, and the handoff's green, each reach 4.5:1 for the content colour on its container, in light, dark and black. The green comes close to the handoff's example in dark.
+- Connected tests (`DeviceEventsTest`, updated where text changed):
+  - Today shows the Schedule label with its count, and the event rows by their TalkBack words, in the shared order. The header line reads "… · 1 task · 2 events", and Home's tile and `todayCount()` don't change.
+  - Hide leaves the label row only, and the setting is saved. A new container on the same settings opens Today collapsed. Show brings the rows back.
+  - The section is gone, label and all, with no events, with access off, with the setting off and with every event ended under "Hide events that have ended". The header then has no events part.
+  - With `clockOffset`, an event reads "now on" while it's on and "ended" after. The strip's timer changes it at the start, without a new emission from the source.
+  - A tentative event reads "tentative", an invited one "not responded", and an accepted one neither.
+  - The existing checks still pass: an event can't be ticked, swiped or dragged, hidden calendars and declined invitations go, and the all clear and the empty state still show under the section.
+- **You check, on your phone:** Today with your real calendars, expanded and collapsed, with collapsed kept after the app is closed and reopened. Each calendar's tag is readable. Tapping an event opens it in the calendar app.
+
+**Notes:**
+
+---
+
+### 5.31 Android calendar: events as grouped rows
+**Depends on:** 5.30 · **Spec:** Android app › Screens (Calendar) · **Decisions:** D53, D51, D26
+
+**Build**
+- **The agenda** (`AgendaList`): under the day's heading, a "Schedule · N events" label row with no Hide or Show, and the selected day's events in 5.30's event rows, in a `SegmentedGroup`. A "Tasks" label row comes before the day's tasks when the day has events, and not otherwise. The day's tasks, ghosts and sub-tasks are drawn as now, and the empty text stays.
+- As D51 and D53 say, the agenda shows the whole day as it is: no row is faded and no "Now" appears. Give the event row a parameter for this rather than a second row.
+- **The month grid's** `EventBar` takes the first event's content colour from `EventColors`.
+- Remove `ScheduleStrip` and the code only it used (`AllDayChip`, `TimedLine`, `ENDED_ALPHA`, `asSchedule` if nothing else uses it), and its previews and their entries in `PreviewsTest`.
+- **Previews:** `CalendarEvents*` updated, plus an agenda with an all-day event, two timed events and tasks.
+
+**Done when**
+- Screenshots of the agenda and the month grid with events from calendars of several colours (light yellow and dark blue among them), in dark, light, black and 1.3× text. Side by side with 5.30's Today, the event rows look the same, apart from what the agenda doesn't fade.
+- Connected tests (updated where text changed):
+  - the agenda shows the Schedule label row and the events by their TalkBack words, then the "Tasks" label row and the tasks;
+  - a day without events has neither label row;
+  - an event can't be ticked, swiped or dragged;
+  - dragging a task onto a day with events still reschedules it;
+  - a past event on today's agenda isn't faded and has no "ended" in its TalkBack words.
+- Nothing named `ScheduleStrip` is left (`grep`).
+- **You check, on your phone:** the calendar's agenda and month grid with your real calendars.
 
 **Notes:**

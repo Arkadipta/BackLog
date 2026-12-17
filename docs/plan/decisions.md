@@ -682,6 +682,50 @@ Items 27–28 in [dogfood.md](dogfood.md).
 - Code that served only the removed views goes: the calendar's sections, ghost rows, its time-only chip, `upcomingDays`, the context observation, and their prompt and empty text. `DateViewRepository.upcoming()` then has no caller in either app. It stays in `shared`, with its tests.
 - D51's note that the menu bar shows no events now covers Today alone.
 
+## Events restyled on Android (17 Dec 2026)
+
+**D53. Android's events as grouped rows.** Your handoff, [HANDOFF-today.md](../design/android-redesign/HANDOFF-today.md) (with `designs/today.html` and two `today*.png` screenshots), replaces 5.27's Schedule strip on Today. The strip was an outlined card with coloured bars and chips. In its place, Today gets a Schedule section of event rows, in the same grouped rows, tags and spacing as tasks. You want the calendar's agenda to match, which the handoff doesn't draw. Tasks 5.29–5.31 build it. Where the handoff and this entry disagree, this entry wins. D51 still holds except where this entry changes it.
+- **Android only (your call, 17 Dec 2026).** The Mac keeps 5.26's look. It can follow later as its own task, once there's a Mac mockup. The Mac's event reader still fills in the new reply field, so both apps share one model.
+- **No filter on Today (your call).** The handoff's Filter button isn't built. D41 still holds: the filter is on list screens only. Today's bar keeps Back only, and the title appears in it once scrolled, as now.
+- **Overdue and Today stay two groups (your call).** The handoff's single "Tasks" group isn't built. Each group gets the handoff's label row: the name, then "N open" in `onSurfaceVariant`. Overdue's name stays in the error colour. With nothing overdue, Today looks like `today.png`, except that the label says "Today" where the mockup says "Tasks". The task rows and their order don't change.
+- **Today's header:**
+  - The badge is the handoff's 52 dp rounded square, with 18 dp corners, `primary` on `primaryContainer`. It replaces the circle. Home's Today tile keeps its circle (D41).
+  - The line under the title is "Thu 17 Dec · 5 tasks · 2 events". "N tasks" counts the open tasks shown, the number "N open" gave before. "M events" is the Schedule's count, and the part is left out when the Schedule is hidden. Both numbers roll as they do now (5.4).
+  - This is the one place an event is counted. D51's "events never count" still holds everywhere else: Today's tile and badge, `todayCount()`, the widgets, the all clear and the "N open" of the groups.
+  - Planned's header doesn't change.
+- **The Schedule section:**
+  - The label row is "Schedule", then "N events" (or "1 event"), then a Hide ⌃ / Show ⌄ text button.
+  - Collapsed, only the label row shows. The collapsed state is kept on this device in `AppSettings`, not synced. `AppSettings` is SharedPreferences (4.1), so the handoff's DataStore isn't used.
+  - The whole section, label row included, is gone when nothing would show. That covers no events today, access off, the setting off, every calendar hidden, and every event ended with "Hide events that have ended" on.
+  - The rows come in D51's shared order: all-day events, then timed events by start.
+- **Event rows:**
+  - An event row is a `SegmentedRow` in a `SegmentedGroup`, sized like a task row.
+  - In the checkbox's place there's a 30 dp badge with 10 dp corners, showing a calendar icon.
+  - Under the title, the tags come in this order:
+    - the time tag, bold, with a clock icon: "5:30 – 6:00 pm", "All day", or "Now – 6:00 pm" while the event is on;
+    - the calendar tag, a neutral `MetaChip` with an 8 dp dot and the calendar's name;
+    - "Tentative" or "Not responded" when that's your reply.
+
+    The event's location isn't on the row. A tap shows it in the calendar app.
+  - An ended event in Today has `onSurfaceVariant` text and its badge and tags at 60 % opacity. This replaces 5.27's 45 % fade of the whole line. "Hide events that have ended" still drops it.
+  - A tap, a long press and a swipe do what they do now (5.27): a tap opens the event in the phone's calendar app, and the other two do nothing.
+  - TalkBack reads the row as 5.27's words, then the reply ("tentative", "not responded") and the state ("now on", "ended"), for example "Event, Standup, 10:00 to 10:30, Work, tentative, now on".
+- **Colours:**
+  - Each event's pair comes from its colour, which D51 takes from the OS (the event's own colour or its calendar's). The container is that colour at 22 % over `surfaceContainer`. The content colour starts from the event's colour and moves toward white in a dark scheme, or toward black in a light one, until it has 4.5:1 contrast on the container. The handoff covers only dark; the light rule is this entry's.
+  - The badge is the container with its icon in the content colour. The time tag is the container with its text and icon in the content colour. The calendar tag's dot is in the content colour.
+  - The pair is computed at run time from the OS colour and the theme. As D51 says, it's never a constant in code.
+  - A light yellow and a dark blue calendar must each reach 4.5:1 in the light and dark schemes and on the black background.
+- **Reply (a shared model change).** `DeviceEvent.declined` becomes a reply, `EventReply`: none, accepted, tentative, needs action or declined. `declined` stays as a property derived from it, so D51's "Hide declined invitations" doesn't change. "Not responded" is only for needs action. An event you organise, or one with no attendees, reads as none and gets no tag.
+  - On Android it comes from `SELF_ATTENDEE_STATUS`, where `ATTENDEE_STATUS_INVITED` means needs action.
+  - On the Mac it comes from the current user's `EKParticipantStatus`, where `.pending` means needs action.
+- **In progress (a shared model change).** `ScheduleItem` gets `inProgress`: a timed event that has started and not yet ended. `Schedule.nextChangeMs` then counts today's starts as well as its ends, so the tag turns to "Now" on time without polling. All-day events are never in progress. The Mac's strip ignores the flag and redraws at starts as well, which changes nothing it shows.
+- **The calendar (Android):**
+  - The agenda shows the selected day's events in the same rows, under a "Schedule · N events" label row without Hide or Show. When the day has events, a "Tasks" label row goes above the day's tasks, so the two groups read apart.
+  - As D51 says, the agenda shows the whole day as it is. Nothing is faded, and no "Now" appears.
+  - The month grid's event bar (D51) takes its first event's content colour, so a dark calendar's bar still shows on the dark grid.
+- **Removed:** the strip's outlined card, its coloured side bars and its all-day chips (`ScheduleStrip` and its previews). The handoff's "calendar-name tag at the top" was one of those all-day chips.
+- **Unchanged:** where events show and where they don't (D51), the settings, access, the reader, the order, and Planned.
+
 ## Later phases
 
 **D27. Purging tombstones (task 6.1).** The data model says a tombstone is purged once it's more than 90 days old and every device has synced past it, but the roadmap never schedules this. Task 6.1 owns it:
