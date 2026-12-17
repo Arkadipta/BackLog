@@ -19,6 +19,9 @@ class TestWorker(private val token: String) : Dispatcher() {
     private var seq = 0
     private val requests = mutableListOf<String>()
 
+    /** The devices that sent a request, by id: their name and when (6.1). */
+    private val devices = LinkedHashMap<String, Pair<String?, Long>>()
+
     /** Answers every request with this status and error code instead. */
     @Volatile var failure: Pair<Int, String>? = null
 
@@ -39,10 +42,14 @@ class TestWorker(private val token: String) : Dispatcher() {
         requests += path
         failure?.let { (code, error) -> return answer(code, JSONObject().put("error", error)) }
         if (request.headers["Authorization"] != "Bearer $token") return answer(401, JSONObject().put("error", "unauthorized"))
+        request.headers["X-BackLog-Device"]?.let { devices[it] = request.headers["X-BackLog-Device-Name"]?.let { name -> java.net.URLDecoder.decode(name, "UTF-8") } to System.currentTimeMillis() }
         return when (path) {
             "/v1/ping" -> answer(200, JSONObject().put("ok", true))
             "/v1/push" -> push(JSONObject(request.body!!.utf8()).getJSONArray("changes"))
             "/v1/pull" -> pull(request.url.queryParameter("since")?.toInt() ?: 0, request.url.queryParameter("limit")?.toInt() ?: 500)
+            "/v1/devices" -> listDevices()
+            "/v1/devices/forget" ->
+                answer(200, JSONObject().put("forgotten", devices.remove(JSONObject(request.body!!.utf8()).getString("device_id")) != null))
             else -> answer(404, JSONObject().put("error", "not_found"))
         }
     }
@@ -68,6 +75,15 @@ class TestWorker(private val token: String) : Dispatcher() {
             .put("more", rows.size > limit)
             .put("max_seq", seq)
         return answer(200, body)
+    }
+
+    /** Every device as never having pulled: what Settings shows doesn't depend on it. */
+    private fun listDevices(): MockResponse {
+        val list = JSONArray()
+        for ((id, seen) in devices) {
+            list.put(JSONObject().put("device_id", id).put("name", seen.first ?: JSONObject.NULL).put("last_pull_seq", JSONObject.NULL).put("last_seen_at", seen.second))
+        }
+        return answer(200, JSONObject().put("devices", list).put("horizon", 0).put("purge_seq", 0))
     }
 
     private fun answer(code: Int, body: JSONObject) = MockResponse.Builder()

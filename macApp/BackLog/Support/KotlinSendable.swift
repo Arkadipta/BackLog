@@ -95,3 +95,9 @@ extension SyncStatusSyncing: @retroactive @unchecked Sendable {}
 extension SyncStatusFailed: @retroactive @unchecked Sendable {}
 extension ConnectionTestConnected: @retroactive @unchecked Sendable {}
 extension ConnectionTestRefused: @retroactive @unchecked Sendable {}
+// Purging (6.1): the devices the Worker waits for, and what forgetting one did.
+extension SyncedDevice: @retroactive @unchecked Sendable {}
+extension SyncedDevicesLoaded: @retroactive @unchecked Sendable {}
+extension SyncedDevicesFailed: @retroactive @unchecked Sendable {}
+extension ForgetDeviceResultForgotten: @retroactive @unchecked Sendable {}
+extension ForgetDeviceResultFailed: @retroactive @unchecked Sendable {}
