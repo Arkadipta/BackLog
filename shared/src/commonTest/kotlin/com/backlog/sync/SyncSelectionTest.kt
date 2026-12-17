@@ -62,6 +62,23 @@ class SyncSelectionTest {
     }
 
     @Test
+    fun restartingStartsTheTransportAsNewEvenWhenItsChosen() = runTest {
+        data.selectSyncTransport(SyncTransportKind.SYNCTHING)
+        sync.setPushedSeq(3, SyncthingTransport.ID)
+        sync.setPullCursor("{}", SyncthingTransport.ID)
+        meta.upsert(MetaKeys.REBASE_PENDING, "1")
+        meta.upsert(MetaKeys.PURGE_CHECKED_AT, "1")
+
+        // Another folder (6.3): its files aren't the ones the cursor counted.
+        data.restartSyncTransport(SyncTransportKind.SYNCTHING)
+        assertEquals(listOf(listOf("syncthing", "-1", null, "1")), rows())
+        assertEquals(emptyList(), driver.column("SELECT key FROM local_meta WHERE key IN ('sync_rebase_pending', 'sync_purge_checked_at')"))
+
+        data.restartSyncTransport(SyncTransportKind.CLOUDFLARE)
+        assertEquals(listOf(listOf("cloudflare", "-1", null, "1")), rows())
+    }
+
+    @Test
     fun choosingNoneForgetsEveryPlace() = runTest {
         data.selectSyncTransport(SyncTransportKind.CLOUDFLARE)
         data.selectSyncTransport(null)

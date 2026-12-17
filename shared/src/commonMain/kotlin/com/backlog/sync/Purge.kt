@@ -116,8 +116,17 @@ internal class Purger(private val db: LocalDatabase, private val engine: ChangeE
      * Then a live task left on a list or under a parent that no longer exists
      * (new, made offline in something purged meanwhile) moves to the Inbox or
      * to the top level, as D14 does for a deleted one, so it isn't lost.
+     *
+     * A transport starting as new ([pushedSeq] is [SyncEngine.FULL_PUSH]: a
+     * switch back from Syncthing, or pairing again, 6.3) is different. Its log
+     * was pruned against another transport, so "synced" says nothing about
+     * this server: a live row it lacks may have been made while this device
+     * synced elsewhere. And the push that follows sends every row whole, so
+     * nothing can come back as half a row. Then only tombstones the server
+     * lacks go, with the rows that hang off them ([DEPENDENTS]).
      */
     fun rebase(seen: Set<RowRef>, pushedSeq: Long): RebaseResult {
+        if (pushedSeq == SyncEngine.FULL_PUSH) return RebaseResult(purge(tombstonesNotIn(seen)), rehome())
         val unpushed = sync.changesAfter(pushedSeq).executeAsList()
             .mapTo(HashSet()) { "${it.tbl}\u0000${it.row_id}\u0000${it.field_}\u0000${it.hlc}" }
         val seeds = seedRows()
@@ -136,6 +145,26 @@ internal class Purger(private val db: LocalDatabase, private val engine: ChangeE
         }
         val dropped = purge(drop)
         return RebaseResult(dropped, rehome())
+    }
+
+    /** Every tombstone not in [seen], with its dependents that aren't either; seeds never. */
+    private fun tombstonesNotIn(seen: Set<RowRef>): List<RowRef> {
+        val seeds = seedRows()
+        val drop = mutableListOf<RowRef>()
+        for (table in FieldRegistry.tables) {
+            if (table.field(DELETED_AT) == null) continue
+            for (id in query("SELECT id FROM ${table.name} WHERE deleted_at IS NOT NULL ORDER BY id") { getString(0)!! }) {
+                val root = RowRef(table.name, id)
+                if (root in seen || root in seeds) continue
+                drop += root
+                for ((depTable, column) in DEPENDENTS[table.name].orEmpty()) {
+                    query("SELECT id FROM $depTable WHERE $column = ? ORDER BY id", bind = id) { getString(0)!! }
+                        .map { RowRef(depTable, it) }
+                        .filterTo(drop) { it !in seen && it !in seeds }
+                }
+            }
+        }
+        return drop
     }
 
     private fun rehome(): Int {

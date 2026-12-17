@@ -166,6 +166,25 @@ class LocalData internal constructor(internal val store: Store) {
     }
 
     /**
+     * Chooses [kind] and starts it as new even when it's already chosen, as
+     * [selectSyncTransport] does for another: for a new place to sync with,
+     * such as another Syncthing folder or another Worker (6.3). A cursor into
+     * the old place would read the new one wrongly, and the new place needs
+     * every field this device has. Drop the old engine first, and don't call
+     * this during a cycle.
+     */
+    @Throws(Exception::class)
+    suspend fun restartSyncTransport(kind: SyncTransportKind) {
+        store.transact {
+            val sync = store.db.queries.syncQueries
+            sync.deleteAllSyncState()
+            store.db.queries.localMetaQueries.deleteKey(MetaKeys.REBASE_PENDING)
+            store.db.queries.localMetaQueries.deleteKey(MetaKeys.PURGE_CHECKED_AT)
+            sync.insertSelected(kind.id)
+        }
+    }
+
+    /**
      * Sets the name other devices see for this one: the Worker's `devices`
      * table (D16) and the line above a conflicting notes edit (spec, Sync).
      * Blank clears it.
