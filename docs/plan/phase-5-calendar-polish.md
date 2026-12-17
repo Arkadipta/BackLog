@@ -1590,7 +1590,7 @@ The Android event restyle tasks (5.29–5.31) share these rules:
 - **You check, on your phone:** Today with your real calendars, expanded and collapsed, with collapsed kept after the app is closed and reopened. Each calendar's tag is readable. Tapping an event opens it in the calendar app.
 
 **Notes:**
-- Built 17 Dec 2026 on `task/5.30-today-event-rows`, in the handoff's three commits (header and label rows, event rows, Hide and Show) plus a fix the previews found. Every Done when item is met except your check on the phone, which is still to do; the status stays `doing` until then.
+- Built 17 Dec 2026 on `task/5.30-today-event-rows`, in the handoff's three commits (header and label rows, event rows, Hide and Show) plus a fix the previews found. Every Done when item is met, including your check on the phone (below).
 - **Where things are:**
 
   | Item | File |
@@ -1639,6 +1639,7 @@ The Android event restyle tasks (5.29–5.31) share these rules:
     - The existing ones, updated where text changed, still pass, and now also check the line has no events part with access off, the setting off and every event ended under "Hide events that have ended". `PreviewsTest` checks the six new previews.
   - On `BackLog_API_31` (Android 12): **176 of 177 pass**. The failure is still the known `PreviewsTest` list-light check (5.27's Notes; line 227 now). It stops `everyPreviewDraws` before the new previews, so they were also run there with the list checks skipped in a local edit, not committed: every Today and event-colour preview passes. That run then fails at the `calendar-events-*` check ("Water the plants" not found, though the PNG draws it), which `main` does too on API 31 (checked in a worktree): another existing API 31 issue the list-light failure had been hiding. Neither is this task's.
   - Screenshots on `BackLog_API_36` at 390 dp, reading the emulator's own provider (a local green calendar "Test" with two "Tentative" events, 5:30–6:00 pm and 9:00–10:00 pm), BackLog's own colours, the clock set to 16:00: Today expanded and collapsed in dark next to `today.png` and `today-schedule-hidden.png`, plus light, black and 1.3× text. They match the handoff's layout, sizes and colours: the 52 dp badge, the line, the label rows and their spacing (58 dp between the two collapsed label rows, as in the handoff), Hide ⌃ and Show ⌄, the 30 dp badges, the green time tags and the "Test" tags. What differs is D53's: no Filter button, and "Today" where the mockup says "Tasks". At 1.3× nothing clips. At 21:15 (clock moved) the first event is faded and the second reads "Now – 10:00 PM". The calendar, the tasks and the app's data were deleted afterwards and the emulator's clock, density and night mode put back.
+- **Your check on the phone, 17 Dec 2026** (the debug build from `main` at the merge): Today with your real calendars looked right expanded and collapsed, collapsed was kept after closing and reopening the app, each calendar's tag was readable, and tapping an event opened it in the calendar app.
 
 ---
 
