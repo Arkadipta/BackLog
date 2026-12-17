@@ -157,7 +157,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.22 | The list setting to delete completed tasks | 1.14 | done |
 | 5.23 | Widget redesign A: theme, shapes and the list widget | 4.7, 5.5 | done |
 | 5.24 | Widget redesign B: quick add, new task and smart lists | 5.23, 4.6 | done |
-| 5.25 | Device events: shared model and day layout | 5.1 | todo |
+| 5.25 | Device events: shared model and day layout | 5.1 | done |
 | 5.26 | Device events on the Mac | 5.25, 5.11 | todo |
 | 5.27 | Device events on Android | 5.25, 5.2, 5.7 | todo |
 

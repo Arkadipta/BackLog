@@ -1285,7 +1285,18 @@ The device-event tasks (5.25–5.27) share these rules:
 - the strip: all-day events first; an event that ended at `nowMs` kept and marked ended, or left out with `hideEnded`; one in progress kept and not ended; tomorrow's left out; the next change time;
 - hidden calendars filtered out, and declined events kept unless `hideDeclined`.
 
-**Notes:** _(filled in by the session)_
+**Notes:**
+- Done 17 Dec 2026. Everything is in `shared/src/commonMain/kotlin/com/backlog/model/DeviceEvents.kt`; the tests are `DeviceEventLayoutTest` (19 tests). `:shared:allTests :shared:testAndroidHostTest` pass: 512 on jvm, 514 on macosArm64, 512 on the Android host, with no existing test changed. No schema, query, sync or export change, as D51 says.
+- **Types.** `DeviceCalendar(id, title, accountName, color)`; `DeviceEvent(id, calendarId, title, location, color, timing, declined)`, where `timing` is the sealed `EventTiming`: `AllDay(first, last)` (both dates included) or `Timed(startMs, endMs)` (end excluded). Colours are ARGB `Int`s (`Int32` in Swift; on Android, `Color(argb)`). The readers build events with `DeviceEvent.allDay(…)` or `DeviceEvent.timed(…)`, so neither app has to construct an `EventTiming`.
+- **Swift names** (checked in the linked framework's header): `DeviceEventLayout.shared.days(events:from:to:zone:)`, `.schedule(events:today:nowMs:zone:hideEnded:)`, `.shown(events:hiddenCalendarIds:hideDeclined:)`, `.window(from:to:zone:)`; `DeviceEvent.companion.timed(id:calendarId:title:location:color:startMs:endMs:declined:)` and `.allDay(…first:last:…)`; the timings are `EventTimingAllDay` and `EventTimingTimed` (switch with SKIE's `onEnum(of:)`). None of the new names clash with a Swift or app type.
+- **Pipeline for both apps:** read the OS over `window(from, to, zone)`, filter with `shown(events, hiddenIds, hideDeclined)`, then `days(…)` for the calendar or `schedule(…)` for Today. `zone` must be a zone the device knows (`TimeZone.current.identifier`, `ZoneId.systemDefault().id`); an unknown id throws.
+- **`window`** runs from the zone's midnight the day *before* `from` to its midnight two days after `to`, a day wider than the range at each end. Android keys all-day instances to UTC midnights, which can fall outside the range's local midnights in a zone far from UTC (Kiritimati, +14; Pago Pago, −11). `days` drops whatever lands outside the range, so the extra day costs only a few rows.
+- **`days`** returns every date of `from..to`, empty ones included, so an app can index it by position. Each `EventOnDay` has `startMinute`/`endMinute` by the wall clock (0 and 1440 where it carries over; all-day events are 0–1440), `continuesFromPreviousDay`, `continuesToNextDay` and a `key` (`id@date`) for lists. Choices the task left open:
+  - All-day events order by first date, then last date, then folded title, then id, the same keys as timed ones (start, end, title, id). A multi-day event that began earlier comes first, so its bar keeps its place across days.
+  - On the day the clocks go back, an event in the repeated hour can end before it starts by the wall clock; `endMinute` is clamped to `startMinute`, so a timeline never gets a negative height.
+  - An end before the start (bad OS data) is treated as an event with no length.
+- **`schedule`** gives `Schedule(items, nextChangeMs)`; each `ScheduleItem` is an `EventOnDay` plus `ended` (a timed event whose end is at or before `nowMs`; never an all-day one). `nextChangeMs` is the earliest end after `nowMs` and no later than tonight's midnight, or null. An event that runs into tomorrow doesn't set it: the strip next changes at midnight, which the apps' date signal already covers. It's the same with `hideEnded` on or off.
+
 
 ---
 
