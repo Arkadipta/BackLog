@@ -14,6 +14,8 @@ Your widget redesign added tasks 5.23 and 5.24 on 16 Dec 2026 ([handoff](../desi
 
 Read-only device calendar events added tasks 5.25–5.27 on 17 Dec 2026 (D51). They go in phase 5, not after CalDAV: neither needs the other, and CalDAV waits on 6.3. Order: 5.25, then 5.26 and 5.27 in either order.
 
+The Mac menu bar added task 5.28 on 17 Dec 2026 ([dogfood.md](dogfood.md) items 27–28, D52): rows cut off in Today and Planned, and stepping through Today, Planned and the lists only. Its dependencies are done, so it can run any time.
+
 ## Running a session
 
 1. Start a fresh session with: `Read CLAUDE.md and docs/plan/README.md, then do task 1.3.`
@@ -160,6 +162,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.25 | Device events: shared model and day layout | 5.1 | done |
 | 5.26 | Device events on the Mac | 5.25, 5.11 | done |
 | 5.27 | Device events on Android | 5.25, 5.2, 5.7 | done |
+| 5.28 | Mac menu bar: rows that fit, and only Today, Planned and lists | 5.17, 5.19 | todo |
 
 ### Phase 6: hardening and Syncthing ([phase-6-hardening-syncthing.md](phase-6-hardening-syncthing.md))
 

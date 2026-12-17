@@ -12,6 +12,8 @@ Tasks 5.23 and 5.24 (added 16 Dec 2026) build your widget redesign ([handoff](..
 
 Tasks 5.25–5.27 (added 17 Dec 2026) show the device's calendar events, read-only, in the calendar and in Today (D51). 5.25 builds the shared model and day layout. Then 5.26 (Mac) and 5.27 (Android) can run in either order, or side by side. They sit in this phase, not after CalDAV, because the two don't touch (D51).
 
+Task 5.28 (added 17 Dec 2026) fixes the Mac menu bar window ([dogfood.md](dogfood.md) items 27–28, D52): rows cut off in Today and Planned, and the views it steps through. It depends only on done tasks, so it can run any time.
+
 ---
 
 ### 5.1 Calendar data and Mac calendar
@@ -1472,3 +1474,24 @@ The device-event tasks (5.25–5.27) share these rules:
   - **Screenshots on API 36** of the real app, reading the emulator's own provider (three local calendars, nine events, seeded as the shell) with `READ_CALENDAR` granted: Today, the calendar and its agenda, in light, dark, black background and 1.3× text, plus Settings › Calendar events in dark. Checked by eye: the strip above Today's tasks, with the standup and design review faded at 13:15; the flight across midnight; all-day chips in their colours; the bars under the 15th to the 18th and the 20th; Today's count staying at "1 open". Previews (`ScheduleStripPreview`, `CalendarEvents*`) saved and checked the same way. The seeded calendars were deleted afterwards and the emulator's night mode set back to auto.
 - **Your check on the phone, 17 Dec 2026** (the debug build from `main` at the merge): with access granted, your calendars and their events showed, and you could tick and untick calendars in Settings. An event added in the phone's calendar app showed up in BackLog at once, without reopening it. Nothing can be written to the phone's calendars: the app doesn't hold `WRITE_CALENDAR`, which `CalendarProviderTest` checks.
 
+---
+
+### 5.28 Mac menu bar: rows that fit, and only Today, Planned and lists
+**Depends on:** 5.17, 5.19 · **Source:** [dogfood.md](dogfood.md) items 27 and 28 · **Decisions:** D52, D47, D42
+
+**Build**
+- **Views (item 28, D52).** `MenuBarModel.views` becomes Today, Planned, then the lists in the sidebar's order. Remove what only the calendar and context views used:
+  - in `MenuBarModel`: the `.calendar` and `.context` branches of `show`, `title` and `loadedSections`; `calendarSections`, `calendarDays`, `Section(day:today:)` and its `title(of:today:)`, `upcomingDays`; the context observation; and `contextTasks`, `contexts` and `dates` from `init` if nothing else needs them;
+  - in `MenuBarView`: the context prompt, the calendar's and the context's empty text, ghost rows (`isGhost`, `Section.ghostIds`, the dashed circle) and the calendar's time-only chip.
+  - Keep `shown` falling back to Today when the selected list is deleted, and the window opening on Today.
+  - `DateViewRepository.upcoming()` stays in `shared` (D52).
+- **Rows that fit (item 27).** First reproduce and measure. Host `MenuBarView(app:)` as the content view of an `NSPanel` (5.17's Notes) on a scratch profile seeded with rows like the screenshots': short titles, list names, a timed due chip with a bell, priority, repeat, and a task with sub-tasks. Measure the content's width and each row's frame in Today and Planned, and compare a list's view. Confirm the cause in item 27's finding, or record the real one.
+- Fix it so the window's content is never wider than 360 pt and every row stays inside it. The chevron and checkbox always show, the title keeps its 90 pt (`MenuBarTaskRow.titleMinWidth`), and the due chip stays (5.19). If the list's name is the cause, it gives way too: it truncates, or it goes as its own step before the chips' later steps. Choose from the measurement, and say which in the Notes.
+
+**Done when**
+- A test hosts the whole menu bar content, not one row, at 360 pt in Today and Planned, with rows like the screenshots'. Every row's frame lies within the window. Run it before the fix and record that it fails.
+- Screenshots of the hosted window, light and dark, in Today, Planned and a list, before and after: chevrons and chips whole, and nothing shifted sideways.
+- `MenuBarViewsTests` steps Today → Planned → each list → back to Today, forwards and backwards, with no calendar or context view. Checks that existed only for the removed views go; every other existing test passes.
+- Checked by you in the real menu bar of the Release build, which scripted checks can't open (5.17's Notes). `/Applications/BackLog.app` is updated to it.
+
+**Notes:**
