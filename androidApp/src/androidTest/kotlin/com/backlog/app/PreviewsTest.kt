@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -24,6 +25,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.backlog.app.events.ScheduleStripLargePreview
+import com.backlog.app.events.ScheduleStripPreview
+import com.backlog.app.ui.calendar.CalendarEventsBlack
+import com.backlog.app.ui.calendar.CalendarEventsDark
+import com.backlog.app.ui.calendar.CalendarEventsLargeText
+import com.backlog.app.ui.calendar.CalendarEventsLight
 import com.backlog.app.ui.common.BadgesPreview
 import com.backlog.app.ui.common.LazySegmentedPreview
 import com.backlog.app.ui.common.SegmentedGroupPreview
@@ -139,6 +146,12 @@ class PreviewsTest {
         Shown("home-many-contexts", 880.dp) { HomeManyContexts() },
         Shown("home-search-nothing", 880.dp) { HomeSearchNothing() },
         Shown("home-landscape", 390.dp, 844.dp) { HomeLandscape() },
+        Shown("schedule-strip", null) { ScheduleStripPreview() },
+        Shown("schedule-strip-large-text", null) { ScheduleStripLargePreview() },
+        Shown("calendar-events-dark", 900.dp) { CalendarEventsDark() },
+        Shown("calendar-events-light", 900.dp) { CalendarEventsLight() },
+        Shown("calendar-events-black", 900.dp) { CalendarEventsBlack() },
+        Shown("calendar-events-large-text", 1000.dp) { CalendarEventsLargeText() },
     )
 
     @Test fun theStatusCheckboxPreviewShowsAllFiveCategories() {
@@ -271,6 +284,22 @@ class PreviewsTest {
                     assertTrue(isShown("Darks"))
                     assertTrue(compose.onAllNodesWithContentDescription("1 of 3 sub-tasks done").fetchSemanticsNodes().isNotEmpty())
                 }
+                "schedule-strip", "schedule-strip-large-text" -> {
+                    for (title in listOf("Sam’s birthday", "Design conference", "Standup", "Design review", "Flight to Lisbon")) assertTrue(title, isEvent(title))
+                    // 11:00: the standup has ended, the review hasn't.
+                    assertTrue(compose.onAllNodesWithContentDescription("ended", substring = true).fetchSemanticsNodes().isNotEmpty())
+                    assertTrue(compose.onAllNodes(SemanticsMatcher("the review, not ended") { node ->
+                        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith("Event, Design review,") && !it.endsWith("ended") }
+                    }).fetchSemanticsNodes().isNotEmpty())
+                }
+                "calendar-events-dark", "calendar-events-light", "calendar-events-black", "calendar-events-large-text" -> {
+                    for (text in listOf("Today", "Do laundry", "Water the plants")) assertTrue(text, isShown(text))
+                    for (title in listOf("Standup", "Sam’s birthday")) assertTrue(title, isEvent(title))
+                    // Today's cell counts its tasks and its events apart.
+                    assertTrue(compose.onAllNodes(SemanticsMatcher("today's cell") { node ->
+                        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.contains("today, 2 tasks") && it.endsWith("7 events") }
+                    }).fetchSemanticsNodes().isNotEmpty())
+                }
                 "task-details-subtask" -> {
                     assertTrue(isShown("Sub-task of"))
                     assertTrue(isShown("Plan the Goa trip"))
@@ -278,6 +307,11 @@ class PreviewsTest {
             }
         }
     }
+
+    /** An event in the strip: TalkBack's words, which stand for its text, start "Event, <title>,". */
+    private fun isEvent(title: String) = compose.onAllNodes(SemanticsMatcher("the event $title") { node ->
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith("Event, $title,") }
+    }).fetchSemanticsNodes().isNotEmpty()
 
     private fun isShown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 

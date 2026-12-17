@@ -19,6 +19,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!--
+      The phone's calendar events beside the tasks, read-only (D51, 5.27). Asked
+      for at run time when "Show calendar events" is turned on. Never
+      WRITE_CALENDAR: BackLog doesn't change them.
+    -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+
     <!-- The quick-add window's mic asks whether there's speech input (4.6). -->
     <queries>
         <intent>

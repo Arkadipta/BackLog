@@ -13,6 +13,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.backlog.app.R
+import com.backlog.app.events.ScheduleStrip
+import com.backlog.app.events.rememberOpenEvent
 import com.backlog.app.data.AppGraph
 import com.backlog.app.ui.Route
 import com.backlog.app.ui.TaskRoute
@@ -38,13 +40,19 @@ import com.backlog.app.ui.tasks.title
 import com.backlog.app.ui.tasks.withSubtasks
 import com.backlog.app.ui.theme.BackLogShapes
 import com.backlog.model.DueGroup
+import com.backlog.model.DeviceCalendar
 import com.backlog.model.DueSection
+import com.backlog.model.Schedule
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 
 data class DateState(val sections: List<DueSection>, val context: RowContext)
+
+/** Today's Schedule strip (D51) and the calendars' names. Planned has none. */
+data class DateEvents(val schedule: Schedule, val calendars: Map<String, DeviceCalendar>)
 
 /** Today or Planned. The shared core moves tasks between the groups at midnight (D10). */
 class DateViewModel(graph: AppGraph, planned: Boolean) : ViewModel() {
@@ -53,6 +61,15 @@ class DateViewModel(graph: AppGraph, planned: Boolean) : ViewModel() {
         graph.data.rowContext(),
         ::DateState,
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Never counted: Today's count, its tile and the all clear are the tasks' alone (D51). */
+    val events: StateFlow<DateEvents> = (
+        if (planned) flowOf(NO_EVENTS) else combine(graph.events.schedule(), graph.events.calendarsById, ::DateEvents)
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NO_EVENTS)
+
+    private companion object {
+        val NO_EVENTS = DateEvents(Schedule(emptyList(), null), emptyMap())
+    }
 }
 
 /** Open tasks by due date (D10). Their order is the dates', so nothing is dragged here. */
@@ -61,6 +78,8 @@ fun DateScreen(planned: Boolean, open: (Route) -> Unit, onBack: () -> Unit) {
     val model = graphViewModel { DateViewModel(it, planned) }
     val actions = graphViewModel { TaskActionsViewModel(it, if (planned) "planned" else "today") }
     val state by model.state.collectAsStateWithLifecycle()
+    val events by model.events.collectAsStateWithLifecycle()
+    val openEvent = rememberOpenEvent()
     val expansions by actions.expansions.collectAsStateWithLifecycle()
     val formats = rememberDateFormats()
     val icon = if (planned) R.drawable.ic_calendar_clock else R.drawable.ic_sunny
@@ -92,6 +111,14 @@ fun DateScreen(planned: Boolean, open: (Route) -> Unit, onBack: () -> Unit) {
     }
     TaskScreen(header, onBack, button = { QuickAddButton(if (planned) QuickAddScreen.Planned else QuickAddScreen.Today, QuickAddDefaults(dueToday = true), medium = true) }) {
         val context = state?.context ?: return@TaskScreen
+        // Above Overdue and Today; the all clear or the empty state still shows under it (D51).
+        val schedule = events.schedule.items
+        if (schedule.isNotEmpty()) {
+            item("schedule-header") { GroupHeader("Schedule", colors.primary, Modifier.animateItem(), top = 0.dp) }
+            item("schedule", contentType = "events") {
+                ScheduleStrip(schedule, events.calendars, formats, openEvent, Modifier.animateItem())
+            }
+        }
         if (sections.isEmpty() && allClear) {
             item("all-clear") {
                 if (planned) AllClear(colors.tertiary, colors.tertiaryContainer, Modifier.animateItem()) else AllClear(colors.primary, colors.primaryContainer, Modifier.animateItem())
@@ -112,7 +139,7 @@ fun DateScreen(planned: Boolean, open: (Route) -> Unit, onBack: () -> Unit) {
                     section.group.title,
                     if (section.group == DueGroup.OVERDUE) colors.error else colors.primary,
                     Modifier.animateItem(),
-                    top = if (section === sections.first()) 0.dp else 20.dp,
+                    top = if (section === sections.first() && schedule.isEmpty()) 0.dp else 20.dp,
                 )
             }
             segmentedItems(section.tasks.withSubtasks(expansions), key = { it.key }, contentType = { it.contentType }) { row, position ->

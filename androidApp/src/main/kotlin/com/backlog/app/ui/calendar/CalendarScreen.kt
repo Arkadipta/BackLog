@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -82,6 +83,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.backlog.app.R
+import com.backlog.app.events.ScheduleStrip
+import com.backlog.app.events.asSchedule
+import com.backlog.app.events.rememberOpenEvent
 import com.backlog.app.ui.Route
 import com.backlog.app.ui.TaskRoute
 import com.backlog.app.ui.common.BUTTON_SPACE
@@ -105,6 +109,8 @@ import com.backlog.app.ui.tasks.RowContext
 import com.backlog.app.ui.tasks.StatusCheckbox
 import com.backlog.app.ui.tasks.SubtaskRow
 import com.backlog.app.ui.tasks.TaskActionsViewModel
+import com.backlog.app.ui.tasks.TaskRowActions
+import com.backlog.app.ui.tasks.Expansions
 import com.backlog.app.ui.tasks.TaskPrompts
 import com.backlog.app.ui.tasks.TaskRow
 import com.backlog.app.ui.tasks.closedAs
@@ -117,6 +123,19 @@ import com.backlog.app.ui.theme.listIcon
 import com.backlog.app.ui.theme.tabular
 import com.backlog.model.CalendarDay
 import com.backlog.model.CalendarEntry
+import com.backlog.model.EventOnDay
+import com.backlog.model.DeviceEvent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
+import com.backlog.app.events.PreviewEvents
+import com.backlog.app.ui.common.PreviewSurface
+import com.backlog.app.ui.tasks.PreviewTasks
+import com.backlog.app.ui.theme.Tone
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.plus
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -358,7 +377,11 @@ private val CalendarEntry.kind: DotKind
         else -> DotKind.OPEN
     }
 
-/** A day: its number, ringed for today and filled when selected, and up to three dots. It glows while a task is dragged over it. */
+/**
+ * A day: its number, ringed for today and filled when selected, up to three
+ * dots, and a thin bar under them when it has events (D51). It glows while a
+ * task is dragged over it.
+ */
 @Composable
 private fun RowScope.DayCell(
     date: LocalDate,
@@ -372,6 +395,7 @@ private fun RowScope.DayCell(
     val isToday = date == state.today
     val isSelected = date == state.selected
     val entries = state.days[date]?.entries.orEmpty()
+    val events = state.events[date].orEmpty()
     val shape = RoundedCornerShape(12.dp)
     // The drop target glows in as the finger arrives, and the selection's fill follows the tap (5.4).
     val glow by animateSwitch(isTarget, enter = Motion.fade(120), exit = Motion.fade(Motion.CROSSFADE_MILLIS))
@@ -393,7 +417,7 @@ private fun RowScope.DayCell(
             )
             .clickable(onClickLabel = "Show its tasks", role = Role.Button, onClick = onClick)
             .semantics {
-                contentDescription = dayDescription(date, isToday, entries, formats)
+                contentDescription = dayDescription(date, isToday, entries, formats, events.size)
                 selected = isSelected
             },
     ) {
@@ -417,8 +441,27 @@ private fun RowScope.DayCell(
             )
         }
         Dots(entries, state.context, content)
+        EventBar(events.firstOrNull(), content)
     }
 }
+
+/**
+ * D51's mark for a day with events: a thin bar under the dots, in its first
+ * event's colour, which isn't counted as a dot. A day without events keeps
+ * the space, so the rows line up.
+ */
+@Composable
+private fun EventBar(first: EventOnDay?, modifier: Modifier) {
+    Box(
+        modifier
+            .width(EVENT_BAR_WIDTH)
+            .height(EVENT_BAR_HEIGHT)
+            .then(if (first != null) Modifier.background(Color(first.event.color), RoundedCornerShape(1.dp)) else Modifier),
+    )
+}
+
+private val EVENT_BAR_WIDTH = 14.dp
+private val EVENT_BAR_HEIGHT = 2.dp
 
 /** One dot per task, at most three: open tasks in their list's colour, then ghosts as rings, then completed ones in grey. */
 @Composable
@@ -443,8 +486,8 @@ private fun Dots(entries: List<CalendarEntry>, context: RowContext, modifier: Mo
 private val DOT = 5.dp
 private const val MAX_DOTS = 3
 
-/** "Monday 14 December, today, 2 tasks, 1 future repeat". */
-internal fun dayDescription(date: LocalDate, isToday: Boolean, entries: List<CalendarEntry>, formats: DateFormats): String {
+/** "Monday 14 December, today, 2 tasks, 1 future repeat, 3 events". */
+internal fun dayDescription(date: LocalDate, isToday: Boolean, entries: List<CalendarEntry>, formats: DateFormats, events: Int = 0): String {
     val ghosts = entries.count { it.isGhost }
     val done = entries.count { !it.isGhost && it.task.isCompleted }
     val open = entries.size - ghosts - done
@@ -454,12 +497,16 @@ internal fun dayDescription(date: LocalDate, isToday: Boolean, entries: List<Cal
         count(open, "task", "tasks").takeIf { open > 0 } ?: "no tasks".takeIf { ghosts == 0 && done == 0 },
         count(ghosts, "future repeat", "future repeats").takeIf { ghosts > 0 },
         "$done completed".takeIf { done > 0 },
+        count(events, "event", "events").takeIf { events > 0 },
     ).joinToString(", ")
 }
 
 private fun count(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
 
-/** The selected day's tasks: open, then ghosts, then completed (5.1's order). */
+/**
+ * The selected day: its events first, in the Schedule strip (D51), then its
+ * tasks: open, then ghosts, then completed (5.1's order).
+ */
 @Composable
 private fun Agenda(
     state: CalendarState,
@@ -483,10 +530,36 @@ private fun Agenda(
     )
     val entries = lingered.open + lingered.closed
     val expansions by actions.expansions.collectAsStateWithLifecycle()
+    AgendaList(state, entries, expansions, actions, drag, formats, open, rememberOpenEvent(), model::refuse, contentPadding, modifier)
+}
+
+/** The agenda's rows, for [Agenda] and the previews: the heading, the day's events, then [entries]. */
+@Composable
+private fun AgendaList(
+    state: CalendarState,
+    entries: List<CalendarEntry>,
+    expansions: Expansions,
+    actions: TaskRowActions,
+    drag: CalendarDrag,
+    formats: DateFormats,
+    open: (Route) -> Unit,
+    openEvent: (DeviceEvent) -> Unit,
+    onRefuse: () -> Unit,
+    contentPadding: PaddingValues,
+    modifier: Modifier,
+) {
+    val day: CalendarDay? = state.selectedDay
     // A task's sub-tasks stay out of the way while it's dragged onto a day.
     val rows = entries.withSubtasks(expansions, { it.id }, { it.summary.takeUnless { _ -> it.isGhost } }, hidden = drag.entry?.id)
+    val events = state.selectedEvents
     LazyColumn(contentPadding = contentPadding, modifier = modifier) {
         item("heading") { AgendaHeading(state.selected, state.today, formats, Modifier.animateItem()) }
+        // Read-only: no checkbox, swipe, menu or drag, so CalendarDrag never starts on one.
+        if (events.isNotEmpty()) {
+            item("events", contentType = "events") {
+                ScheduleStrip(events.asSchedule(), state.calendars, formats, openEvent, Modifier.animateItem().padding(bottom = 12.dp))
+            }
+        }
         if (day != null && entries.isEmpty()) {
             item("none") {
                 Text(
@@ -508,7 +581,7 @@ private fun Agenda(
                 GhostRow(
                     entry, state.context, formats,
                     onOpen = { open(TaskRoute(entry.task.id)) },
-                    onLongPress = model::refuse,
+                    onLongPress = onRefuse,
                     position = position,
                     modifier = Modifier.animateItem(),
                 )
@@ -660,3 +733,49 @@ private fun DraggedCopy(drag: CalendarDrag, context: RowContext?, formats: DateF
         }
     }
 }
+
+/**
+ * The month and the agenda with made-up events (5.27): today's strip above
+ * its tasks, and the bars under the days that have events. The grid's
+ * columns start on Monday.
+ */
+@Composable
+private fun CalendarPreview(tone: Tone, fontScale: Float = 1f) = PreviewSurface(tone) {
+    val today = PreviewEvents.today()
+    fun on(day: Int, title: String, time: LocalTime? = null): CalendarEntry {
+        val row = PreviewTasks.rows.first { it.task.title == title }
+        val date = today.plus(day, DateTimeUnit.DAY)
+        return CalendarEntry(row.copy(task = row.task.copy(dueDate = date, dueTime = time ?: row.task.dueTime)), date, isGhost = false)
+    }
+    val entries = listOf(on(0, "Do laundry"), on(0, "Water the plants", LocalTime(18, 30)), on(1, "Hello Test Task."), on(3, "Help"))
+    val days = entries.groupBy { it.date }.mapValues { (date, all) -> CalendarDay(date, all.filter { it.task.dueTime == null }, all.filter { it.task.dueTime != null }) }
+    val state = CalendarState(today, today, DayOfWeek.MONDAY, days, PreviewTasks.context, showsCompleted = false, PreviewEvents.days(), PreviewEvents.calendarsById)
+    val formats = rememberDateFormats()
+    val drag = rememberCalendarDrag()
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+        Column(Modifier.fillMaxSize()) {
+            MonthGrid(CalendarMonths.page(today), settled = false, state, drag, formats, fill = false, onSelect = {})
+            AgendaList(
+                state, days[today]?.entries.orEmpty(), Expansions.NONE, PreviewTasks.actions, drag, formats,
+                open = {}, openEvent = {}, onRefuse = {}, PaddingValues(horizontal = 8.dp), Modifier.weight(1f).fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Preview(name = "Calendar with events, dark", widthDp = 390, heightDp = 900)
+@Composable
+internal fun CalendarEventsDark() = CalendarPreview(Tone.DARK)
+
+@Preview(name = "Calendar with events, light", widthDp = 390, heightDp = 900)
+@Composable
+internal fun CalendarEventsLight() = CalendarPreview(Tone.LIGHT)
+
+@Preview(name = "Calendar with events, black", widthDp = 390, heightDp = 900)
+@Composable
+internal fun CalendarEventsBlack() = CalendarPreview(Tone.BLACK)
+
+@Preview(name = "Calendar with events, 1.3× text", widthDp = 390, heightDp = 1000)
+@Composable
+internal fun CalendarEventsLargeText() = CalendarPreview(Tone.DARK, fontScale = 1.3f)

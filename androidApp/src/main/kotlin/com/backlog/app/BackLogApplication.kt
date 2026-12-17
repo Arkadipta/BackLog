@@ -3,6 +3,7 @@ package com.backlog.app
 import android.app.Application
 import android.content.Context
 import com.backlog.app.data.AppContainer
+import com.backlog.app.events.AndroidEventSource
 import com.backlog.app.remind.AndroidReminderSystem
 import com.backlog.app.remind.Channels
 import com.backlog.app.sync.AndroidSyncSystem
@@ -22,6 +23,7 @@ class BackLogApplication : Application() {
             reminderSystem = AndroidReminderSystem(this),
             syncSystem = AndroidSyncSystem(this),
             widgetSystem = AndroidWidgetSystem(this),
+            eventSource = AndroidEventSource(this),
         ) { openLocalData(this) }
     }
 }

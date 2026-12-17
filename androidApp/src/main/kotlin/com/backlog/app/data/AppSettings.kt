@@ -58,6 +58,47 @@ class AppSettings(context: Context, name: String = "settings") {
         prefs.edit { putBoolean(CALENDAR_SHOWS_COMPLETED, on) }
     }
 
+    private val _showsEvents = MutableStateFlow(prefs.getBoolean(SHOWS_EVENTS, false))
+
+    /** D51's "Show calendar events": the phone's own events in the calendar and Today, read-only. Off by default. */
+    val showsEvents: StateFlow<Boolean> = _showsEvents.asStateFlow()
+
+    fun setShowsEvents(on: Boolean) {
+        _showsEvents.value = on
+        prefs.edit { putBoolean(SHOWS_EVENTS, on) }
+    }
+
+    private val _hidesEndedEvents = MutableStateFlow(prefs.getBoolean(HIDES_ENDED_EVENTS, false))
+
+    /** Today's Schedule strip drops a timed event once it ends, instead of fading it (D51). */
+    val hidesEndedEvents: StateFlow<Boolean> = _hidesEndedEvents.asStateFlow()
+
+    fun setHidesEndedEvents(on: Boolean) {
+        _hidesEndedEvents.value = on
+        prefs.edit { putBoolean(HIDES_ENDED_EVENTS, on) }
+    }
+
+    private val _hidesDeclinedEvents = MutableStateFlow(prefs.getBoolean(HIDES_DECLINED_EVENTS, false))
+
+    /** Events you've declined are left out everywhere events show (D51). */
+    val hidesDeclinedEvents: StateFlow<Boolean> = _hidesDeclinedEvents.asStateFlow()
+
+    fun setHidesDeclinedEvents(on: Boolean) {
+        _hidesDeclinedEvents.value = on
+        prefs.edit { putBoolean(HIDES_DECLINED_EVENTS, on) }
+    }
+
+    private val _hiddenCalendarIds = MutableStateFlow(prefs.getStringSet(HIDDEN_CALENDARS, null).orEmpty().toSet())
+
+    /** The calendars whose events don't show, by the provider's id, so a calendar added later shows until it's turned off (D51). */
+    val hiddenCalendarIds: StateFlow<Set<String>> = _hiddenCalendarIds.asStateFlow()
+
+    fun setCalendarShown(id: String, shown: Boolean) {
+        val hidden = if (shown) _hiddenCalendarIds.value - id else _hiddenCalendarIds.value + id
+        _hiddenCalendarIds.value = hidden
+        prefs.edit { putStringSet(HIDDEN_CALENDARS, hidden) }
+    }
+
     private val _listFilters = MutableStateFlow(byList(LIST_FILTER))
 
     /** Each list's filter (5.8, D41), by list id, as `TaskFilter.encode` wrote it. A list without one isn't here. */
@@ -151,6 +192,10 @@ class AppSettings(context: Context, name: String = "settings") {
         private const val BLACK_BACKGROUND = "blackBackground"
         private const val ASKED_TO_NOTIFY = "askedToNotify"
         private const val CALENDAR_SHOWS_COMPLETED = "calendarShowsCompleted"
+        private const val SHOWS_EVENTS = "showsEvents"
+        private const val HIDES_ENDED_EVENTS = "hidesEndedEvents"
+        private const val HIDES_DECLINED_EVENTS = "hidesDeclinedEvents"
+        private const val HIDDEN_CALENDARS = "hiddenCalendarIds"
         private const val LIST_FILTER = "listFilter."
         private const val LIST_SORT = "listSort."
         private const val ALL_CLEAR = "allClear"

@@ -1,0 +1,298 @@
+package com.backlog.app
+
+import android.text.format.DateFormat
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.backlog.app.data.DataState
+import com.backlog.app.events.EventText
+import com.backlog.app.ui.tasks.DateFormats
+import com.backlog.model.DeviceCalendar
+import com.backlog.model.DeviceEvent
+import com.backlog.repo.TaskDraft
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.plus
+import kotlinx.datetime.toInstant
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.Locale
+
+/**
+ * The phone's calendar events (5.27, D51), from a fake source: Today's
+ * Schedule strip and the calendar's agenda show them, they never count and
+ * never act like tasks, and Settings chooses which show.
+ */
+@RunWith(AndroidJUnit4::class)
+class DeviceEventsTest : AppHarness() {
+    private val inbox get() = lists().first { it.isInbox }.id
+    private val today: LocalDate get() = runBlocking { data.dates.currentDate.first() }
+    private val zone = TimeZone.currentSystemDefault()
+    private val formats: DateFormats by lazy {
+        val locale = Locale.getDefault()
+        DateFormats.of(locale, DateFormat.is24HourFormat(context)) { DateFormat.getBestDateTimePattern(locale, it) }
+    }
+
+    private val work = DeviceCalendar("1", "Work", "me@work.example", 0xFF3F51B5.toInt())
+    private val birthdays = DeviceCalendar("2", "Birthdays", "me@mail.example", 0xFF8E24AA.toInt())
+
+    private fun at(date: LocalDate, hour: Int, minute: Int = 0) =
+        LocalDateTime(date, LocalTime(hour, minute)).toInstant(zone).toEpochMilliseconds()
+
+    private var next = 1L
+
+    private fun timed(title: String, start: Long, end: Long, calendar: DeviceCalendar = work, declined: Boolean = false) =
+        DeviceEvent.timed("${next++}@$start", calendar.id, title, null, calendar.color, start, end, declined)
+
+    private fun allDay(title: String, date: LocalDate, calendar: DeviceCalendar = birthdays) =
+        DeviceEvent.allDay("${next++}@0", calendar.id, title, null, calendar.color, date, date, false)
+
+    private fun show(vararg all: DeviceEvent) {
+        events.calendars.value = listOf(work, birthdays)
+        events.events.value = all.toList()
+        settings.setShowsEvents(true)
+    }
+
+    private fun add(title: String, date: LocalDate) = runBlocking { data.tasks.create(inbox, TaskDraft(title, dueDate = date)).id }
+
+    /** An event's line or chip: TalkBack's words start "Event, <title>,". */
+    private fun isEvent(title: String) = SemanticsMatcher("the event $title") { node ->
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith("Event, $title,") }
+    }
+
+    private fun eventShown(title: String) = compose.onAllNodes(isEvent(title)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun event(title: String): SemanticsNodeInteraction {
+        eventually { eventShown(title) }
+        return compose.onNode(isEvent(title))
+    }
+
+    private fun description(title: String) = event(title).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+
+    private fun top(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot.top
+
+    private fun openToday(count: Int) {
+        eventually { compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Today, ${taskCount(count)}"))).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Today, ${taskCount(count)}").performClick()
+        shown("$count open")
+    }
+
+    private fun taskCount(n: Int) = if (n == 1) "1 task" else "$n tasks"
+
+    private fun back() = compose.onNodeWithContentDescription("Back").performClick()
+
+    private fun hasDay(date: LocalDate) = SemanticsMatcher("the cell of $date") { node ->
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith(formats.longDay(date) + ",") }
+    }
+
+    private fun cell(date: LocalDate): SemanticsNodeInteraction {
+        eventually { compose.onAllNodes(hasDay(date)).fetchSemanticsNodes().isNotEmpty() }
+        return compose.onNode(hasDay(date))
+    }
+
+    private fun center(node: SemanticsNodeInteraction): Offset = node.fetchSemanticsNode().boundsInRoot.center
+
+    private fun openCalendar() {
+        compose.onNodeWithContentDescription("Calendar").performClick()
+        shown(formats.monthAndYear(today))
+    }
+
+    @Test fun todayAndTheAgendaShowTheStripAndNoCountChanges() {
+        add("Pay rent", today)
+        val standup = timed("Standup", at(today, 10), at(today, 10, 30))
+        show(standup, allDay("Sam’s birthday", today))
+        launch()
+        // Home's tile and the shared count are the tasks' alone.
+        openToday(1)
+        assertEquals(1, runBlocking { data.dates.todayCount().first() })
+
+        shown("Schedule")
+        assertEquals(EventText.spoken(standup, work, formats, ended = description("Standup").endsWith("ended")), description("Standup"))
+        assertEquals("Event, Sam’s birthday, all day, Birthdays", description("Sam’s birthday"))
+        // Above the tasks.
+        assertTrue(top(event("Standup")) < top(shown("Pay rent")))
+        shown("1 open")
+
+        back()
+        openCalendar()
+        event("Standup")
+        event("Sam’s birthday")
+        assertTrue(top(event("Standup")) < top(shown("Pay rent")))
+        val cell = cell(today).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+        assertTrue(cell, cell.contains("1 task") && cell.contains("2 events"))
+        // Planned has no strip.
+        back()
+        compose.onNodeWithContentDescription("Planned, 1 task").performClick()
+        shown("1 open")
+        assertFalse(isShown("Schedule"))
+        assertFalse(eventShown("Standup"))
+    }
+
+    @Test fun anEventCantBeTickedSwipedOrDraggedButADropOnItsDayReschedules() {
+        val id = add("Call bank", today)
+        val inTwo = today.plus(2, DateTimeUnit.DAY)
+        show(timed("Lunch", at(today, 13), at(today, 14)), timed("Standup", at(inTwo, 10), at(inTwo, 10, 30)))
+        launch()
+        openCalendar()
+        val lunch = event("Lunch")
+        val config = lunch.fetchSemanticsNode().config
+        assertFalse("no checkbox", config.contains(SemanticsProperties.ToggleableState))
+        assertFalse("no long-press menu", config.contains(SemanticsActions.OnLongClick))
+        val before = runBlocking { data.dump() }
+
+        lunch.performTouchInput { longClick() }
+        compose.waitForIdle()
+        assertFalse(isShown("Reschedule"))
+        lunch.performTouchInput { swipeLeft() }
+        lunch.performTouchInput { swipeRight() }
+        compose.waitForIdle()
+        assertFalse(isShown("Reschedule"))
+
+        // A long press that moves lifts nothing.
+        val from = center(lunch)
+        val to = center(cell(today.plus(3, DateTimeUnit.DAY)))
+        compose.onRoot().performTouchInput {
+            down(from)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            repeat(24) { moveBy((to - from) / 24f, delayMillis = 16) }
+        }
+        compose.waitForIdle()
+        assertFalse(isShown("Drop on another day") || compose.onAllNodes(androidx.compose.ui.test.hasText("Move to", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        compose.onRoot().performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(before, runBlocking { data.dump() })
+
+        // The 2nd day on has an event; a task dropped there still moves.
+        assertTrue(cell(inTwo).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single().contains("1 event"))
+        val task = center(shown("Call bank"))
+        val target = center(cell(inTwo))
+        compose.onRoot().performTouchInput {
+            down(task)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            repeat(24) { moveBy((target - task) / 24f, delayMillis = 16) }
+            up()
+        }
+        eventually { runBlocking { data.tasks.detail(id).first()!!.task.dueDate } == inTwo }
+    }
+
+    @Test fun anEndedEventFadesInTodaysStripAndGoesWithHideEnded() {
+        val now = System.currentTimeMillis()
+        val midnight = today.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone).toEpochMilliseconds()
+        assumeTrue("not within 10 minutes of midnight", midnight - now > 10 * 60_000 && now - today.atStartOfDayIn(zone).toEpochMilliseconds() > 10 * 60_000)
+        add("Pay rent", today)
+        // One the strip's timer catches, and one the test's clock passes.
+        show(timed("Standup", now - 5 * 60_000, now + 3_000), timed("Review", now - 5 * 60_000, now + 2 * 60_000))
+        val container = launch()
+        openToday(1)
+        assertFalse(description("Review").endsWith("ended"))
+        // The timer set at the next end, with no polling.
+        compose.waitUntil(15_000) { description("Standup").endsWith(", ended") }
+        assertFalse(description("Review").endsWith("ended"))
+
+        // The clock jumps past the review's end, as ACTION_TIME_CHANGED reports.
+        clockOffset = 3 * 60_000
+        (container.state.value as DataState.Ready).graph.events.timeChanged()
+        eventually { description("Review").endsWith(", ended") }
+
+        compose.runOnIdle { settings.setHidesEndedEvents(true) }
+        eventually { !eventShown("Standup") && !eventShown("Review") }
+        assertFalse("the strip hides with nothing to show", isShown("Schedule"))
+        shown("1 open")
+        compose.runOnIdle { settings.setHidesEndedEvents(false) }
+        eventually { eventShown("Standup") && eventShown("Review") }
+    }
+
+    @Test fun settingsChooseCalendarsDeclinedInvitationsAndTheSwitch() {
+        show(
+            timed("Standup", at(today, 10), at(today, 10, 30)),
+            timed("Budget sync", at(today, 15), at(today, 16), declined = true),
+            allDay("Sam’s birthday", today),
+        )
+        launch()
+        openToday(0)
+        event("Standup")
+        event("Budget sync")
+        event("Sam’s birthday")
+        back()
+
+        compose.onNodeWithContentDescription("Settings").performClick()
+        shown("Calendar events")
+        shown("me@mail.example").performScrollTo()
+        shown("Birthdays").performScrollTo().performClick()
+        eventually { settings.hiddenCalendarIds.value == setOf(birthdays.id) }
+        back()
+        openToday(0)
+        event("Budget sync")
+        eventually { !eventShown("Sam’s birthday") }
+        back()
+
+        compose.onNodeWithContentDescription("Settings").performClick()
+        shown("Hide declined invitations").performScrollTo().performClick()
+        back()
+        openToday(0)
+        event("Standup")
+        eventually { !eventShown("Budget sync") }
+        back()
+
+        compose.onNodeWithContentDescription("Settings").performClick()
+        shown("Show calendar events").performScrollTo().performClick()
+        eventually { !settings.showsEvents.value }
+        gone("Hide declined invitations")
+        back()
+        openToday(0)
+        eventually { !eventShown("Standup") }
+        assertFalse(isShown("Schedule"))
+        back()
+        openCalendar()
+        shown("Nothing due", substring = true)
+        assertFalse(eventShown("Standup"))
+    }
+
+    @Test fun refusedAccessShowsNothingAndSettingsSaysSo() {
+        show(timed("Standup", at(today, 10), at(today, 10, 30)))
+        events.granted.value = false
+        launch()
+        openToday(0)
+        assertFalse(isShown("Schedule"))
+        assertFalse(eventShown("Standup"))
+        back()
+        compose.onNodeWithContentDescription("Settings").performClick()
+        shown("Calendar access is off").performScrollTo()
+        shown("Open settings")
+        assertFalse(isShown("Birthdays"))
+        // Granted in the phone's settings, then back to the front.
+        events.granted.value = true
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        shown("Birthdays")
+        gone("Calendar access is off")
+    }
+
+    private fun shown(text: String, substring: Boolean): SemanticsNodeInteraction {
+        val matcher = androidx.compose.ui.test.hasText(text, substring = substring)
+        eventually { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        return compose.onNode(matcher)
+    }
+}
