@@ -165,7 +165,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.25 | Device events: shared model and day layout | 5.1 | done |
 | 5.26 | Device events on the Mac | 5.25, 5.11 | done |
 | 5.27 | Device events on Android | 5.25, 5.2, 5.7 | done |
-| 5.28 | Mac menu bar: rows that fit, and only Today, Planned and lists | 5.17, 5.19 | todo |
+| 5.28 | Mac menu bar: rows that fit, and only Today, Planned and lists | 5.17, 5.19 | done |
 | 5.29 | Device events: replies and events in progress | 5.25, 5.26, 5.27 | todo |
 | 5.30 | Android Today: events as grouped rows | 5.29 | todo |
 | 5.31 | Android calendar: events as grouped rows | 5.30 | todo |

@@ -17,10 +17,14 @@ struct MenuBarLabel: View {
     }
 }
 
-/// The menu bar's window: a quick-add field over one of the sidebar's views,
-/// with checkboxes. It opens on Today, and ‹ and › step through the rest (2.12).
+/// The menu bar's window: a quick-add field over Today, Planned or a list,
+/// with checkboxes. It opens on Today, and ‹ and › step through the rest
+/// (2.12, D52).
 struct MenuBarView: View {
     let app: AppModel
+
+    /// The window's width; its content is never wider (5.28).
+    static let width: CGFloat = 360
 
     var body: some View {
         if let models = app.ready {
@@ -29,7 +33,7 @@ struct MenuBarView: View {
             Text("Opening your tasks…")
                 .foregroundStyle(.secondary)
                 .padding(24)
-                .frame(width: MenuBarContent.width)
+                .frame(width: Self.width)
         }
     }
 }
@@ -49,7 +53,7 @@ private struct MenuBarContent: View {
     @State private var shrinking: Task<Void, Never>?
     @Environment(\.openSettings) private var openSettings
 
-    static let width: CGFloat = 360
+    static let width = MenuBarView.width
     private static let rowHeight: CGFloat = 36
     private static let subtaskHeight: CGFloat = 30
     private static let headerHeight: CGFloat = 26
@@ -126,11 +130,7 @@ private struct MenuBarContent: View {
 
     /// Says where a task goes when the view decides it; else a quick-add hint.
     private var prompt: String? {
-        switch models.menuBar.shown {
-        case .list: "Add a task to \(models.menuBar.title)"
-        case .context: "Add a task with @\(models.menuBar.title)"
-        case .today, .planned, .calendar: nil
-        }
+        if case .list = models.menuBar.shown { "Add a task to \(models.menuBar.title)" } else { nil }
     }
 
     private var empty: some View {
@@ -138,8 +138,8 @@ private struct MenuBarContent: View {
         let text = switch shown {
         case .today: "Nothing due today"
         case .planned: "Nothing planned"
-        case .calendar: "Nothing in the next \(MenuBarModel.upcomingDays) days"
-        case .list, .context: "No open tasks"
+        // Only a list is shown besides (`MenuBarModel.views`).
+        case .list, .calendar, .context: "No open tasks"
         }
         return Label(text, systemImage: models.icon(of: shown)?.symbol ?? "checklist")
             .foregroundStyle(.secondary)
@@ -160,7 +160,7 @@ private struct MenuBarContent: View {
                             .frame(height: Self.headerHeight, alignment: .bottomLeading)
                     }
                     ForEach(section.tasks, id: \.task.id) { summary in
-                        MenuBarTaskRow(summary: summary, isGhost: section.ghostIds.contains(summary.task.id), models: models) {
+                        MenuBarTaskRow(summary: summary, models: models) {
                             open(summary.task)
                         }
                         .frame(height: Self.rowHeight)
@@ -321,8 +321,6 @@ private struct MenuBarContent: View {
 /// A task: tick it, show its sub-tasks, or click it to open it in the main window.
 struct MenuBarTaskRow: View {
     let summary: TaskSummary
-    /// A future repeat in the calendar (D26): faint, and it can't be ticked.
-    var isGhost = false
     let models: ReadyModels
     let open: () -> Void
 
@@ -332,21 +330,11 @@ struct MenuBarTaskRow: View {
     var body: some View {
         let list = models.lists.list(item.listId)
         HStack(spacing: 2) {
-            if isGhost {
-                Color.clear.frame(width: MenuBarRowBackground.disclosureWidth, height: 1)
-                Image(systemName: "circle.dashed")
-                    .font(.system(size: 17))
-                    .foregroundStyle(list?.color.color ?? .secondary)
-                    .frame(width: 24, height: 28)
-                    .help("A future repeat")
-                    .accessibilityLabel("Future repeat")
-            } else {
-                disclosure
-                Checkbox(
-                    item: item, color: list?.color.color ?? .secondary, model: models.tasks, surface: .menuBar,
-                    category: summary.status.category, row: .init(screen: models.menuBar.shown)
-                )
-            }
+            disclosure
+            Checkbox(
+                item: item, color: list?.color.color ?? .secondary, model: models.tasks, surface: .menuBar,
+                category: summary.status.category, row: .init(screen: models.menuBar.shown)
+            )
             OpenButton(action: open) {
                 HStack(spacing: 8) {
                     Text(item.title)
@@ -354,30 +342,51 @@ struct MenuBarTaskRow: View {
                         // Closed from here a moment ago: it waits, drawn done (D42).
                         .struckThrough(closing != nil)
                         .frame(minWidth: Self.titleMinWidth, maxWidth: .infinity, alignment: .leading)
-                    if showsList, let list {
-                        Text(list.name)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    // As in the main window, the chips give way in steps, and the due date stays (5.19).
+                    // As in the main window, the chips give way in steps once
+                    // the title is down to its minimum, and the due date stays
+                    // (5.19). The list's name is one of the steps (5.28), shown
+                    // whole or not at all: as a plain `Text` beside the title it
+                    // took its full width ahead of the title, the title's
+                    // minimum then pushed the row past the window, and the
+                    // window's content grew with it, cutting off every row's
+                    // ends.
                     ViewThatFits(in: .horizontal) {
-                        chips(.all)
-                        chips(.noHints)
-                        chips(.essentials)
-                        chips(.statusAndDue)
-                        chips(.dueOnly)
+                        if let list = shownList {
+                            trailing(.all, list: list)
+                            trailing(.noHints, list: list)
+                            trailing(.essentials, list: list)
+                        } else {
+                            trailing(.all)
+                            trailing(.noHints)
+                        }
+                        trailing(.essentials)
+                        trailing(.statusAndDue)
+                        trailing(.dueOnly)
                     }
                     .layoutPriority(1)
                 }
             }
         }
-        .opacity(isGhost ? 0.5 : models.tasks.closing.isHidden(item.id) ? 0 : 1)
+        .opacity(models.tasks.closing.isHidden(item.id) ? 0 : 1)
         .modifier(MenuBarRowBackground())
     }
 
     /// What a title keeps before the chips start to give way.
     static let titleMinWidth: CGFloat = 90
+
+    /// The list's name, if this view shows it, then the chips `fit` allows.
+    private func trailing(_ fit: RowChips.Fit, list: TaskList? = nil) -> some View {
+        HStack(spacing: 8) {
+            if let list {
+                Text(list.name)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            chips(fit)
+        }
+        .fixedSize()
+    }
 
     /// The status, the notes mark and fields (D47), repeat, due and
     /// priority, as `fit` allows.
@@ -392,14 +401,7 @@ struct MenuBarTaskRow: View {
                 FieldsChip(fields: summary.fields)
             }
             if fit.repeats { RepeatMark(item: item) }
-            if models.menuBar.shown == .calendar {
-                // The heading says the day.
-                if let time = item.dueTime {
-                    Text(DueLabel.text(time)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                }
-            } else if showsDue {
-                DueChip(item: item, today: models.dateViews.currentDate)
-            }
+            if showsDue { DueChip(item: item, today: models.dateViews.currentDate) }
             if fit.priority { PriorityMark(priority: item.priority) }
         }
         .fixedSize()
@@ -427,9 +429,9 @@ struct MenuBarTaskRow: View {
         }
     }
 
-    /// A list's own rows needn't say it.
-    private var showsList: Bool {
-        if case .list = models.menuBar.shown { false } else { true }
+    /// The task's list, which a list's own rows needn't say.
+    private var shownList: TaskList? {
+        if case .list = models.menuBar.shown { nil } else { models.lists.list(item.listId) }
     }
 
     /// In Today every row is due today or earlier, so "Today" alone says

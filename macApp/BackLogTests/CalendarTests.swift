@@ -229,36 +229,6 @@ struct CalendarTests {
         #expect(!models.canPerform(.calendarMode(.week)))
     }
 
-    // MARK: - The menu bar's calendar
-
-    @Test func theMenuBarsCalendarShowsTheNextDaysWithGhosts() async throws {
-        try await add("Bins", on: today + 1, rrule: "FREQ=WEEKLY")
-        try await add("Lunch", on: today, at: (12, 30))
-        try await add("Far off", on: today + 10)
-        let menuBar = models.menuBar
-        #expect(menuBar.views.prefix(3) == [.today, .planned, .calendar])
-        menuBar.step(forward: true)
-        menuBar.step(forward: true)
-        #expect(menuBar.shown == .calendar && menuBar.title == "Calendar")
-        try await eventually { menuBar.sections?.count == 2 }
-        let sections = try #require(menuBar.sections)
-        #expect(sections.map(\.title) == ["Today", "Tomorrow"])
-        #expect(sections.map { $0.tasks.map(\.task.title) } == [["Lunch"], ["Bins"]])
-        // The weekly ghost is 8 days on, past the window.
-        #expect(sections.allSatisfy { $0.ghostIds.isEmpty })
-    }
-
-    @Test func theMenuBarsCalendarMarksGhosts() async throws {
-        let id = try await add("Pills", on: today, rrule: "FREQ=DAILY")
-        let menuBar = models.menuBar
-        menuBar.step(forward: true)
-        menuBar.step(forward: true)
-        try await eventually { menuBar.sections?.count == MenuBarModel.upcomingDays }
-        let sections = try #require(menuBar.sections)
-        #expect(sections[0].ghostIds.isEmpty)
-        #expect(sections[1...].allSatisfy { $0.ghostIds == [id] })
-    }
-
     // MARK: - Layout
 
     @Test func dayArithmeticFollowsTheFirstWeekdayButNoZone() throws {

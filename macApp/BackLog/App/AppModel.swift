@@ -219,10 +219,7 @@ final class ReadyModels {
         palette = PaletteModel(repository: data.tasks)
         quickAdd = QuickAddModel(tasks: tasks, lists: lists, contexts: contexts, settings: settings)
         menuBarQuickAdd = QuickAddModel(tasks: tasks, lists: lists, contexts: contexts, settings: settings)
-        menuBar = MenuBarModel(
-            tasks: data.tasks, contextTasks: data.contexts, dates: data.dates, lists: lists, contexts: contexts,
-            dateViews: dateViews, quickAdd: menuBarQuickAdd
-        )
+        menuBar = MenuBarModel(tasks: data.tasks, lists: lists, dateViews: dateViews, quickAdd: menuBarQuickAdd)
         let addField = QuickAddModel(tasks: tasks, lists: lists, contexts: contexts, settings: settings)
         self.addField = addField
         tasks.addingChanged = { [weak addField] in addField?.reset() }
