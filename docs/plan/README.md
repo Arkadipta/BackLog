@@ -167,7 +167,7 @@ Gate (spec): an edit on either device shows on the other within one sync cycle, 
 | 5.27 | Device events on Android | 5.25, 5.2, 5.7 | done |
 | 5.28 | Mac menu bar: rows that fit, and only Today, Planned and lists | 5.17, 5.19 | done |
 | 5.29 | Device events: replies and events in progress | 5.25, 5.26, 5.27 | done |
-| 5.30 | Android Today: events as grouped rows | 5.29 | doing |
+| 5.30 | Android Today: events as grouped rows | 5.29 | done |
 | 5.31 | Android calendar: events as grouped rows | 5.30 | todo |
 
 ### Phase 6: hardening and Syncthing ([phase-6-hardening-syncthing.md](phase-6-hardening-syncthing.md))
