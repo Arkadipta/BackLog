@@ -2,7 +2,7 @@
 
 This plan splits the [v1 spec](../../Personal_Todo_App_Spec_v1.md) into 39 tasks. Each task fits one Claude Code session and ends with a check you can run. [decisions.md](decisions.md) records your answers to the spec's open questions and how the plan fills the gaps found while splitting it. Where decisions.md disagrees with the spec, decisions.md wins.
 
-The phases follow the spec's roadmap (phases 1–7), plus a phase 0 for tooling and a risk spike. Two things are left out: phase 8 (the v2 features) and a Microsoft To Do importer.
+The phases follow the spec's roadmap (phases 1–7), plus a phase 0 for tooling and a risk spike. Two things are left out: the spec's phase 8 (the v2 features) and a Microsoft To Do importer. The plan's own phase 8 is something else: fixes and small requests from daily use.
 
 The Mac trial added tasks on 11 Dec 2026: 1.10–1.12 and 2.8–2.12, with 2.7 widened ([dogfood.md](dogfood.md) items 6–15, decisions D30–D35). They bring contexts, fields and task statuses from v2 into v1. Suggested order: 2.7, 1.10, 1.11, 2.8, 2.9, 1.12, 2.10, 2.11, 2.12.
 
@@ -17,6 +17,8 @@ Read-only device calendar events added tasks 5.25–5.27 on 17 Dec 2026 (D51). T
 The Mac menu bar added task 5.28 on 17 Dec 2026 ([dogfood.md](dogfood.md) items 27–28, D52): rows cut off in Today and Planned, and stepping through Today, Planned and the lists only. Its dependencies are done, so it can run any time.
 
 Your Today handoff added tasks 5.29–5.31 on 17 Dec 2026 ([handoff](../design/android-redesign/HANDOFF-today.md), D53). They redraw Android's events as rows like the tasks', in Today and in the calendar. The Mac keeps its look for now. Order: 5.29, 5.30, 5.31.
+
+Phase 7 (CalDAV) was deferred on 18 Dec 2026: the Worker and Syncthing cover sync, so it's low priority. We'll come back to it. Until then, daily use of both apps comes first. Findings go into [dogfood.md](dogfood.md) from item 29 on, and the ones to work on become phase 8 tasks.
 
 ## Running a session
 
@@ -34,7 +36,7 @@ Your Today handoff added tasks 5.29–5.31 on 17 Dec 2026 ([handoff](../design/a
 Tasks whose dependencies are all done can run at the same time in separate worktrees. The natural side lanes are:
 - 1.7 alongside 1.3–1.6.
 - 3.1 any time after 1.1, for example during the week you trial the Mac app.
-- 7.1 any time after 1.6, 1.10 and 1.12.
+- 7.1 any time after 1.6, 1.10 and 1.12, once phase 7 is picked up again.
 - 5.26 alongside 5.27, once 5.25 is done.
 - 5.28 (Mac menu bar) alongside 5.29–5.31 (Android events).
 
@@ -55,7 +57,7 @@ To run tasks one at a time instead, go down the tables in order; that order resp
 
 ## Tasks
 
-Status values: `todo`, `doing`, `done`.
+Status values: `todo`, `doing`, `done`, `deferred` (paused on purpose; don't pick it up until it's set back to `todo`).
 
 ### Phase 0: toolchain and skeleton ([phase-0-setup.md](phase-0-setup.md))
 
@@ -186,6 +188,15 @@ End-to-end encryption has moved from this phase to 3.3.
 
 | ID | Task | Depends on | Status |
 | --- | --- | --- | --- |
-| 7.1 | VTODO mapping | 1.6, 1.10, 1.12 | todo |
-| 7.2 | CalDAV transport | 7.1, 3.2 | todo |
-| 7.3 | CalDAV setup on both platforms | 7.2, 6.3 | todo |
+| 7.1 | VTODO mapping | 1.6, 1.10, 1.12 | deferred |
+| 7.2 | CalDAV transport | 7.1, 3.2 | deferred |
+| 7.3 | CalDAV setup on both platforms | 7.2, 6.3 | deferred |
+
+Deferred on 18 Dec 2026 as low priority, since the Worker and Syncthing cover sync. When it's picked up again, check decisions.md for anything added to tasks since then: each new property needs a VTODO mapping in 7.1.
+
+### Phase 8: daily use ([phase-8-daily-use.md](phase-8-daily-use.md))
+
+Fixes and small requests found by using both apps day to day, reported in [dogfood.md](dogfood.md) from item 29 on. This isn't the spec's roadmap phase 8 (the v2 features). Tasks are added here as findings are triaged.
+
+| ID | Task | Depends on | Status |
+| --- | --- | --- | --- |

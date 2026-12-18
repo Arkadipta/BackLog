@@ -2,6 +2,8 @@
 
 This is the spec roadmap's phase 7. CalDAV acts as a bridge rather than a pure transport, because the server owns whole objects. Values aren't end-to-end encrypted on this path (D29).
 
+**Deferred (18 Dec 2026).** Low priority while the Worker and Syncthing cover sync; we'll come back to it. Before starting, check decisions.md for anything added to tasks since then, because each new property needs a VTODO mapping in 7.1.
+
 ---
 
 ### 7.1 VTODO mapping
