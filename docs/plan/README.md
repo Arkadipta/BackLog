@@ -20,6 +20,8 @@ Your Today handoff added tasks 5.29–5.31 on 17 Dec 2026 ([handoff](../design/a
 
 Phase 7 (CalDAV) was deferred on 18 Dec 2026: the Worker and Syncthing cover sync, so it's low priority. We'll come back to it. Until then, daily use of both apps comes first. Findings go into [dogfood.md](dogfood.md) from item 29 on, and the ones to work on become phase 8 tasks.
 
+Daily use added tasks 8.1–8.8 on 18 Dec 2026 ([dogfood.md](dogfood.md) items 29–35, D54–D56). Order: the fixes 8.1 and 8.2; the icon, 8.3; then the release work, 8.4, 8.5 and 8.6; last, the low-priority reminder features 8.7 and 8.8.
+
 ## Running a session
 
 1. Start a fresh session with: `Read CLAUDE.md and docs/plan/README.md, then do task 1.3.`
@@ -39,6 +41,7 @@ Tasks whose dependencies are all done can run at the same time in separate workt
 - 7.1 any time after 1.6, 1.10 and 1.12, once phase 7 is picked up again.
 - 5.26 alongside 5.27, once 5.25 is done.
 - 5.28 (Mac menu bar) alongside 5.29–5.31 (Android events).
+- 8.1 (Mac) alongside 8.2 (Android), and 8.3 (the icon) alongside either.
 
 To run tasks one at a time instead, go down the tables in order; that order respects every dependency, except in phase 5, where 5.5–5.9 come before 5.4 and 5.10–5.14 before 5.3, and 1.13 and 1.14 (added later) come after 5.13 and 5.21.
 
@@ -200,3 +203,11 @@ Fixes and small requests found by using both apps day to day, reported in [dogfo
 
 | ID | Task | Depends on | Status |
 | --- | --- | --- | --- |
+| 8.1 | Mac: the crash while toggling Completed | 5.3 | todo |
+| 8.2 | Android: the quick-add sheet rises with the keyboard | 4.3, 5.4 | todo |
+| 8.3 | The app icon | none | todo |
+| 8.4 | Release builds | none | todo |
+| 8.5 | Android: baseline and startup profiles | 8.2, 8.4 | todo |
+| 8.6 | README, licences and the first release | 8.3, 8.4, 8.5 | todo |
+| 8.7 | Android: sub-tasks in a reminder's notification | 4.4 | todo |
+| 8.8 | Android: full-screen reminders | 8.7 | todo |

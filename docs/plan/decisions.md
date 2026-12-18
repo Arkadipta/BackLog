@@ -737,6 +737,51 @@ Items 27–28 in [dogfood.md](dogfood.md).
   - A day with events and no tasks shows the "Tasks" label row above the empty text, which is about tasks. A day without events has neither label row, as before.
   - The Mac keeps its own `ScheduleStrip` (5.26): only Android's is removed.
 
+## Daily use (18 Dec 2026)
+
+**D54. The app icon (task 8.3).** Both apps get one icon, drawn from the checklist glyph that the menu bar and notifications show ([dogfood.md](dogfood.md) item 29).
+- **The mark** starts from Material Symbols' `checklist` (Apache 2.0), not the SF Symbol: Apple's SF Symbols licence doesn't allow a symbol in an app icon. It may be redrawn heavier or simplified so it reads at 16 px, but it stays recognisably the same glyph.
+- **Android (Material 3):**
+  - an adaptive icon: a foreground layer with the mark inside the 66 dp safe zone of 108 dp, and a background layer;
+  - a monochrome layer, for themed icons;
+  - the splash screen shows it.
+  - A round `roundIcon` isn't needed: adaptive icons are masked by the launcher.
+- **Mac (Apple's guidelines):** a layered Icon Composer `.icon` that looks right in the default, dark, clear and tinted appearances, with the mark as a foreground layer over a background. The deployment target is macOS 26 (D43), so no older `AppIcon.appiconset` is needed.
+- **Small glyphs:**
+  - The notification's small icon must be a single-colour silhouette. It stays `ic_checklist`, unless the chosen mark differs from the glyph enough to need its own.
+  - The menu bar keeps the SF Symbol `checklist`: an SF Symbol may be used in the interface, just not in an icon. It's replaced with a template image of the mark only if the chosen mark differs from it noticeably.
+- **Your call:** 8.3 shows you two or three options, each rendered in every launcher shape, as a themed icon, and in the Mac's four appearances, light and dark. You pick one before it's built.
+
+**D55. Releases (tasks 8.4 and 8.6).** What a release is ([dogfood.md](dogfood.md) item 30):
+- **The artifacts** are an Android APK and a zipped Mac app, both built by one script, with their SHA-256 sums. They're attached to a GitHub release, tagged `v<version>`. Publishing the release needs your go-ahead.
+- **Android:**
+  - The release build has R8 and resource shrinking on, and is signed with a release key.
+  - The keystore and its passwords live outside the repository (`~/.gradle/gradle.properties` or environment variables), never in git.
+  - The application id stays `com.backlog.app`. The phone's debug-signed install can't be updated by a release-signed APK. Moving to it means uninstalling, which deletes the data, then installing it and pairing again, so the tasks come back through sync. 8.4 writes those steps, with a JSON export first as a backup, and you do it once.
+- **The Mac:**
+  - The Release build is zipped with `ditto`. It's signed by the Personal Team, not with a Developer ID, and isn't notarised, which needs the paid Apple Developer Program. The README says how to allow it in System Settings › Privacy & Security.
+  - Developer ID signing and notarisation can come later, if you join the programme.
+- **One version** for both apps, kept in one place. It sets `versionName`/`versionCode` and `MARKETING_VERSION`/`CURRENT_PROJECT_VERSION`. The first release is 0.1.0.
+- **Sync for other people:** nobody uses the deployed Worker but you. The README explains how to deploy your own Worker (`worker/`) or use Syncthing.
+- **Licences:**
+  - The project's licence is your call, asked at the start of 8.6. MIT and Apache 2.0 let anyone reuse the code; GPL-3.0 requires changes to be shared alike.
+  - Both apps list their third-party code and its licences in Settings ("Open-source licences"), and the repository has a `THIRD_PARTY_NOTICES.md`.
+  - Apache 2.0 code keeps its notices.
+
+**D56. Android reminder notifications: sub-tasks and full screen (tasks 8.7 and 8.8).** ([dogfood.md](dogfood.md) items 33 and 35.)
+- **Sub-tasks (8.7).**
+  - A reminder for a task with sub-tasks shows the progress in its collapsed text: the due text, then "2/5".
+  - Expanded, it lists the sub-tasks in their order, open ones first, with ☐ or ☑. It shows at most 6, then "+N more".
+  - The list is read-only. A tap opens the task as now, and the three actions don't change.
+  - While the reminder is showing, a change to its sub-tasks (from the app, a widget or a sync) updates it silently, with no new sound or heads-up.
+  - Ticking sub-tasks in the notification itself isn't built: it needs a custom layout, which has little room and loses the system's look.
+- **Full screen (8.8).**
+  - Settings › Reminders gets "Full-screen reminders", off by default.
+  - When it's on and a reminder fires while the phone is locked or its screen is off, the reminder opens full screen over the lock screen and turns the screen on. It shows the title, the due text and the sub-tasks (as in 8.7), with Complete, Snooze 10 min, Snooze 1 h and Dismiss.
+  - While the phone is in use, Android shows it as the usual heads-up notification. That's the system's rule, and it matches Samsung Reminder.
+  - It's a notification, not an alarm: its sound is the channel's, played once, and Do Not Disturb applies.
+  - On Android 14 and later, turning the setting on checks `canUseFullScreenIntent()`. If the permission is off, the setting links to its page in Settings, and reminders stay ordinary notifications.
+
 ## Later phases
 
 **D27. Purging tombstones (task 6.1).** The data model says a tombstone is purged once it's more than 90 days old and every device has synced past it, but the roadmap never schedules this. Task 6.1 owns it:

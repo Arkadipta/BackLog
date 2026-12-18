@@ -32,8 +32,15 @@ Findings from using the apps day to day: items 1–15 from the week-long Mac tri
 | 26 | 15 Dec 2026 | A list setting that deletes completed tasks after a day, week, month or year | Feature (low) | 1.14, 5.22 |
 | 27 | 17 Dec 2026 | Mac menu bar: Today's and Planned's rows are cut off at both sides | Fix | 5.28 |
 | 28 | 17 Dec 2026 | Mac menu bar: step through Today, Planned and the lists only, with no calendar or contexts | Fix | 5.28 |
+| 29 | 18 Dec 2026 | An app icon for both apps, from the menu bar's and the notification's checklist | Feature (medium) | 8.3 |
+| 30 | 18 Dec 2026 | Ready the repository for release: README, licences, release builds | Feature (medium) | 8.4, 8.6 |
+| 31 | 18 Dec 2026 | Android: baseline and startup profiles, so adding a task and opening Today and Planned are snappy | Feature (medium) | 8.5 |
+| 32 | 18 Dec 2026 | Android: in the app's quick add, the keyboard comes up first and then the sheet slides up | Fix | 8.2 |
+| 33 | 18 Dec 2026 | Android: a reminder's notification expands to show the task's sub-tasks | Feature (low) | 8.7 |
+| 34 | 18 Dec 2026 | Mac: crashed once while expanding and collapsing Completed again and again | Fix | 8.1 |
+| 35 | 18 Dec 2026 | Android: full-screen reminders, like Samsung Reminder's (not alarms) | Feature (low) | 8.8 |
 
-None of these blocks daily use. Items 6–15 came in on 11 Dec 2026, 16–26 on 15 Dec 2026 (decisions D44–D49), and 27–28 on 17 Dec 2026 (D52). Their source notes are in the wiki (`Projects/BackLog`), and decisions D30–D35 settle the design questions they raised.
+None of these blocks daily use. Items 6–15 came in on 11 Dec 2026, 16–26 on 15 Dec 2026 (decisions D44–D49), 27–28 on 17 Dec 2026 (D52), and 29–35 on 18 Dec 2026 (D54–D56). Their source notes are in the wiki (`Projects/BackLog`), and decisions D30–D35 settle the design questions they raised.
 
 ## 1. Creating a list from quick-add
 
@@ -229,3 +236,80 @@ None of these blocks daily use. Items 6–15 came in on 11 Dec 2026, 16–26 on 
 **Finding.** 2.12 made ‹ and › step through the sidebar's order (`MenuBarModel.views`): Today, Planned, the Calendar (added in 5.1), every list, then every context. With several contexts, wrapping round from Today to a list means stepping past all of them. The calendar's seven days overlap Planned. It also needs its own rows: ghosts, and a time instead of a due chip.
 
 **Decision (17 Dec 2026).** Fix, as D52: Today, Planned, then the lists, with no calendar and no contexts (your call). Task 5.28, with item 27, since both change the same two files.
+
+## 29. An app icon
+
+**Report.** BackLog needs an icon. It could use the glyph in the Mac's menu bar and in Android's notifications. It must follow Material 3 and Apple's design guidance.
+
+**Finding.** Neither app has an icon: the manifest sets no `android:icon`, so Android shows its default, and the Mac app has no asset catalog, so it shows a blank app. The menu bar draws the SF Symbol `checklist` (`MenuBarLabel`), and notifications draw Material Symbols' `checklist` (`ic_checklist`, `AndroidReminderSystem`). The two glyphs look alike. Apple's SF Symbols licence doesn't allow a symbol in an app icon, but Material Symbols are Apache 2.0, so the icon can start from Android's glyph. Each platform has its own format:
+- Android: an adaptive icon (a foreground and a background layer, with the mark inside the 66 dp safe zone) and a monochrome layer for themed icons. The splash screen draws it too.
+- The Mac, on macOS 26 and later: a layered Icon Composer `.icon`. It's drawn in the default, dark, clear and tinted appearances.
+
+**Decision (18 Dec 2026).** Feature (medium), task 8.3, as D54. You choose between a few options before it's built.
+
+## 30. Ready the repository for release
+
+**Report.** A proper README, licences and release build artifacts.
+
+**Finding.** The GitHub repository is already public, with no README and no `LICENSE`. Without a licence, nobody else may legally use the code. Nothing is built for release yet:
+- Android's `release` build has R8 off and no signing. A `staging` build type with R8 on (and `proguard-rules.pro`) is in the working tree on `main` but isn't committed.
+- The Mac's Release build is signed by the Personal Team. That can't make a Developer ID signature or a notarisation, so on another Mac, Gatekeeper blocks the app until it's allowed in System Settings.
+- The version is 0.1.0 (1) in two places: `androidApp/build.gradle.kts` and `project.yml`.
+- Third-party code ships in both apps: the Kotlin and AndroidX libraries, SQLDelight, Ktor, MarkdownUI, KeyboardShortcuts and Material Symbols. Apache 2.0 code needs its notices kept, and neither app lists them yet.
+
+**Decision (18 Dec 2026).** Feature (medium), as D55, split in two. 8.4 makes the release builds (R8, signing, one version, a script that builds both apps). 8.6 writes the README, the licence and the notices, and makes the first GitHub release. The licence is your call, at the start of 8.6.
+
+## 31. Baseline and startup profiles on Android
+
+**Report.** Baseline and startup profiles, so that adding a task and opening Today and Planned are particularly snappy. (The report said LifeLog; it means BackLog.)
+
+**Finding.** The app ships no profile of its own; Compose's and AndroidX's come with their libraries. There's no benchmark module. A profile helps most in an R8 build, which 8.4 makes.
+- Generating a profile needs Android 13 or later. The API 36 emulator qualifies without root.
+- Installing the benchmark build and clearing its data must never reach your phone (as for `connectedDebugAndroidTest`).
+- A release build has no seed hook, so the journeys make their own lists and tasks through the UI.
+
+**Decision (18 Dec 2026).** Feature (medium), task 8.5, after 8.2 (so the profile covers the sheet as rebuilt) and 8.4.
+
+## 32. The keyboard before the quick-add sheet
+
+**Report.** When adding a task on Android, the keyboard opens first and then the quick-add sheet slides up. It's not a dealbreaker, but it looks slightly janky, mostly from inside the app. Quick add from the widgets looks better, or a little faster.
+
+**Finding.** Confirmed in the code. The sheet (`QuickAddSheet`, `ui/quickadd/QuickAddSheet.kt`) requests focus in a `LaunchedEffect(Unit)` on its first composition, while the `ModalBottomSheet` is still hidden and about to start its own slide. Focus raises the keyboard at once. The keyboard's animation and the sheet's spring then run separately, and the sheet arrives after. The widgets open `QuickAddActivity` instead, a window with `stateAlwaysVisible|adjustResize`: the system brings the keyboard up with the window, and the card is laid out above it from the first frame, so it reads as one motion.
+
+**Decision (18 Dec 2026).** Fix, task 8.2: the sheet and the keyboard rise together, as the widget's window does.
+
+## 33. Sub-tasks in a reminder's notification
+
+**Report.** Low priority: expand a reminder's notification on Android to show its sub-tasks.
+
+**Finding.** A reminder's notification (`AndroidReminderSystem.show`) has the title, the due text and three actions: Complete, Snooze 10 min and Snooze 1 h. It doesn't mention sub-tasks. A notification can show them as lines in its expanded view. Ticking them off one by one would need a custom layout, which loses the system's look and has little room, and Android allows only three actions.
+
+**Decision (18 Dec 2026).** Feature (low), task 8.7, as D56: the expanded notification lists the sub-tasks, read-only.
+
+## 34. A crash while expanding and collapsing Completed
+
+**Report.** The Mac app crashed once while Completed in a list was being expanded and collapsed again and again. It didn't happen again. Maybe nothing.
+
+**Finding.** It's real: `~/Library/Logs/DiagnosticReports/BackLog-2026-12-18-135613.ips`, from `/Applications/BackLog.app` (Release 0.1.0) on macOS 27.2.1, about 2 h 40 min after launch.
+- The main thread was in AppKit's display-link animation (`NSAnimationManager performAnimations`). It was applying a `CABasicAnimation`'s size to an `NSView` through key-value coding (`-[NSView setValue:forKeyPath:]` → `_NSSetSizeValueAndNotify`), and macOS aborted with "BUG IN CLIENT OF LIBPLATFORM: os_unfair_lock is corrupt".
+- No other thread was in AppKit; the Kotlin threads were idle.
+- A corrupt lock means freed or overwritten memory, typically an animation that outlived its view.
+- The Completed header toggles `showsCompleted` inside `withAnimation(Motion.rowChange)` (`TaskListView.swift`, `CompletedHeader`). The list is SwiftUI's `List`, an `NSTableView` that animates rows in and out. Toggling again before the last change finishes asks the table to remove rows whose views are still animating.
+
+That's the likely cause, but it isn't confirmed. Two older crash reports, from Debug builds in DerivedData, aren't this one:
+- 15 Dec: an index out of range in `MotionDriver`, a temporary test driver from 5.3 that's no longer in the repository.
+- 16 Dec: Auto Layout recursing until the stack overflowed, inside SwiftUI's rendering. Its cause isn't known; it's noted in case it comes back.
+
+**Decision (18 Dec 2026).** Fix, task 8.1.
+
+## 35. Full-screen reminders on Android
+
+**Report.** Low priority, not sure it's possible: full-screen alerts for reminders on Android, like Samsung Reminder's. Not alarms, just notifications.
+
+**Finding.** It's possible, with a notification's full-screen intent. Android shows it full screen only when the phone is locked or its screen is off. While the phone is in use, it shows as a heads-up notification instead. That matches Samsung Reminder.
+- It needs the `USE_FULL_SCREEN_INTENT` permission and an activity that shows over the lock screen and turns the screen on.
+- From Android 14, the user can turn the permission off. The app checks it with `NotificationManager.canUseFullScreenIntent()`, and links to its page in Settings.
+- Google Play revokes it from apps that aren't calling or alarm apps. BackLog is sideloaded, so it should keep it; that still needs checking on One UI.
+- The reminders channel is already `IMPORTANCE_HIGH`, which a full-screen intent needs. The sound stays the notification's: no alarm loop.
+
+**Decision (18 Dec 2026).** Feature (low), task 8.8, as D56: a setting, off by default.
