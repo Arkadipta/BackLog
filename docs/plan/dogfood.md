@@ -1,6 +1,6 @@
 # Trial log
 
-Findings from using the apps day to day: items 1–15 from the week-long Mac trial (phase 2's gate), items 16–26 from both apps after the redesigns (15 Dec 2026), and items 27–28 from the Mac's menu bar (17 Dec 2026). Each item gets a triage: **blocks** (fix before 3.5 as a 2.x task), **fix** (worth doing, doesn't block daily use), **later** (an idea, for phase 5's polish or after v1), **works as built** (already there, and the answer is below), or **feature** (a new request, scheduled as a task, with the priority you gave it).
+Findings from using the apps day to day: items 1–15 from the week-long Mac trial (phase 2's gate), items 16–26 from both apps after the redesigns (15 Dec 2026), items 27–28 from the Mac's menu bar (17 Dec 2026), and from item 29 on, daily use of both apps while CalDAV is deferred (from 18 Dec 2026), scheduled as phase 8 tasks. Each item gets a triage: **blocks** (fix before 3.5 as a 2.x task), **fix** (worth doing, doesn't block daily use), **later** (an idea, for phase 5's polish or after v1), **works as built** (already there, and the answer is below), or **feature** (a new request, scheduled as a task, with the priority you gave it).
 
 | # | Reported | Finding | Triage | Goes to |
 | --- | --- | --- | --- | --- |
