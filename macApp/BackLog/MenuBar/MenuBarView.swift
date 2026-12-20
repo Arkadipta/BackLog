@@ -10,7 +10,8 @@ struct MenuBarLabel: View {
     var body: some View {
         let count = app.ready?.dateViews.todayCount ?? 0
         HStack(spacing: 3) {
-            Image(systemName: "checklist")
+            // The app icon's mark, as a template image so it follows the menu bar's colours (8.3, D54).
+            Image("MenuBarGlyph")
             if count > 0 { Text("\(count)").monospacedDigit() }
         }
         .accessibilityLabel(count == 1 ? "BackLog, 1 task today" : "BackLog, \(count) tasks today")
