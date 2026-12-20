@@ -1,13 +1,18 @@
 package com.backlog.app.ui.quickadd
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFloatingActionButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
@@ -19,8 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import com.backlog.app.R
@@ -80,29 +88,68 @@ internal fun NewTaskButton(medium: Boolean, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The sheet rises with the keyboard (8.2). It starts expanded, so it has no
+ * slide of its own: its height takes in the keyboard's inset, and each frame of
+ * the keyboard's animation lifts it by as much. Starting hidden, its slide ran
+ * beside the keyboard's, which covered it. Without the slide, the card and the
+ * scrim fade in.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QuickAddSheet(model: QuickAddModel, onClose: () -> Unit) {
-    val sheet = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
+    val sheet = rememberBottomSheetState(SheetValue.Expanded, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
+    var takesBack by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { focus.requestFocus() }
     fun close() {
         scope.launch { sheet.hide() }.invokeOnCompletion { onClose() }
     }
+    // Scale 0.96 to 1 and a fade, 120 ms (spec, Animated moments).
+    val shown by animatePanelEntrance()
+    val reduced = LocalReducedMotion.current
+    val scrim = BottomSheetDefaults.ScrimColor
     ModalBottomSheet(
         onDismissRequest = {
             model.dismiss()
             onClose()
         },
+        modifier = Modifier.graphicsLayer {
+            alpha = shown
+            // The sheet draws below this layer's bounds, at its offset. The default strategy clips to them while alpha is under 1.
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        },
         sheetState = sheet,
+        scrimColor = scrim.copy(alpha = scrim.alpha * shown),
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = takesBack),
     ) {
-        // Scale 0.96 to 1 and a fade, 120 ms, as the sheet rises (spec, Animated moments).
-        val shown by animatePanelEntrance()
-        val reduced = LocalReducedMotion.current
+        BackAboveKeyboard { takesBack = it }
         QuickAddEditor(model, focus, Modifier.panelEntrance({ shown }, reduced).padding(start = 24.dp, end = 24.dp, bottom = 16.dp)) {
             // Enter in an empty field just closes, as on the Mac.
             if (model.value.text.isBlank()) close() else scope.launch { if (model.save()) close() }
+        }
+    }
+}
+
+/**
+ * Keeps one Back closing the sheet and the keyboard together. From Android 13
+ * the newest back handler gets Back, and the keyboard adds its own as it
+ * opens, after the sheet's. So once the keyboard is up, the sheet's goes off
+ * for a frame and on again, which puts it on top. Android 12 always gives the
+ * keyboard the first Back.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BackAboveKeyboard(setTakesBack: (Boolean) -> Unit) {
+    val keyboardUp = WindowInsets.isImeVisible
+    LaunchedEffect(keyboardUp) {
+        if (!keyboardUp) return@LaunchedEffect
+        try {
+            setTakesBack(false)
+            withFrameNanos {}
+        } finally {
+            setTakesBack(true)
         }
     }
 }

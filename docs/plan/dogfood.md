@@ -278,6 +278,8 @@ None of these blocks daily use. Items 6–15 came in on 11 Dec 2026, 16–26 on 
 
 **Decision (18 Dec 2026).** Fix, task 8.2: the sheet and the keyboard rise together, as the widget's window does.
 
+**Fixed (21 Dec 2026, 8.2).** The sheet starts expanded, with no slide of its own, and the keyboard lifts it. 8.2's Notes have the frames and timings.
+
 ## 33. Sub-tasks in a reminder's notification
 
 **Report.** Low priority: expand a reminder's notification on Android to show its sub-tasks.

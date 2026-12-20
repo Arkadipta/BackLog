@@ -82,6 +82,31 @@ Tasks 8.1â€“8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29â
 - Checked by you on the phone: in-app quick add feels the same as the widget's.
 
 **Notes:**
+- **The fix keeps `ModalBottomSheet`**, the plan's first option, so there's no overlay of our own. The sheet's state starts at `Expanded` instead of `Hidden`. With no slide to run, the sheet sits at its place from the first frame, and its height takes in the keyboard's inset, so each frame of the keyboard's animation lifts it by as much. `QuickAddEditor` and `QuickAddModel` are unchanged.
+- **Why it was covered:** the sheet's slide and the keyboard's animation ran side by side. The sheet stayed behind the keyboard until the keyboard had settled, then slid out from behind it.
+- **The entrance** now fades the whole card and the scrim, since without the slide they'd pop in within one frame. The editor still scales from 0.96. The fade needs `CompositingStrategy.ModulateAlpha`: the sheet draws at an offset outside its layer's bounds, and the default strategy clips to them while alpha is under 1, which hid the card for five frames.
+- **Back** still closes the sheet and the keyboard together. From Android 13 the newest back handler gets Back. The old sheet's came after the keyboard's only because its slide ended later. `BackAboveKeyboard` now turns the sheet's handler off and on for a frame once the keyboard is up. The widget's window is unchanged: there the first Back hides the keyboard and the second closes it. On Android 12 the keyboard always gets the first Back.
+- **Frames, before and after,** from the FAB on Home (API 36 emulator, 0 ms is the first frame the tap changes):
+
+  ![The sheet opening, before and after](images/8.2-quick-add-sheet.png)
+
+- **Measured** from 60 fps `screenrecord` frames, 3 runs each, in ms from the first frame the tap changes. "Alone" counts frames with the keyboard up and no card above it.
+
+  | Opened from | Both still, before | Alone, before | Both still, after | Alone, after |
+  | --- | --- | --- | --- | --- |
+  | Home | 815, 816, 850 | 22, 22, 22 | 400, 431, 485 | 0 |
+  | Today | 763, 763, 780 | 22, 22, 22 | 427, 428, 436 | 0 |
+  | Planned | 782, 812, 816 | 22, 22, 22 | 366, 396, 399 | 0 |
+  | A list | 749, 783, 802 | 22, 22, 21 | 349, 363, 399 | 0 |
+  | `QuickAddActivity`, opened with `am start` (the widget's window, unchanged) | 335, 369, 378 | 0 | | |
+
+  After the fix, the card and the keyboard stop in the same frame in all 12 runs.
+- **To measure again:** record with `adb shell screenrecord`, tap with `adb shell input tap`, and read the frames with their times through `AVAssetReader` (there's no ffmpeg here). At one column near the left edge, find the top of the card and the top of the keyboard in each frame.
+- **Also checked on the API 36 emulator:** Back, a tap on the scrim, a swipe down, and Enter saving; no input method at all (the card sits at the bottom) and Google's voice keyboard; rotation with the sheet open; and, in dark, Remove animations (the card crossfades in). On API 31 the keyboard has no animation, and the card lands in the same frame as the keyboard.
+- **Not changed, the same in the old build:** on closing, the card goes first and the keyboard stays about 270 ms (14 frames) alone. After a rotation the sheet stays open but the keyboard doesn't come back by itself.
+- **Tests:** `QuickAddTest` has 2 more. `theSheetSavesThenClosesWithBackAndWithATapOnTheScrim` is the flow above. `theSheetIsInPlaceFromTheFirstFrame` steps the test clock and fails with the old sheet (the field is 475 px low at frame 0); the other 14 tests pass on both. The harness blocks the on-screen keyboard, so the order of the back handlers was only checked by hand.
+- **Evidence, 21 Dec 2026:** `:androidApp:connectedDebugAndroidTest` on API 36: 187 tests, 0 failures, 1 skipped. On API 31, `QuickAddTest`, `QuickAddWindowTest`, `MotionTest` and `CalendarTest`: 37 pass. `testDebugUnitTest` and `lintDebug` pass, with the known `MissingApplicationIcon` warning.
+- **Still open:** your check on the phone that the app's quick add feels the same as the widget's. The status stays `doing` until then.
 
 ---
 
