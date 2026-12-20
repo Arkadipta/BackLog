@@ -137,6 +137,22 @@ Tasks 8.1–8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29�
 - Checked by you on the phone and on the Mac: the launcher, the Dock, and a notification. `/Applications/BackLog.app` is updated.
 
 **Notes:**
+- **The pick: "One to go"** (21 Dec 2026, no reason given), from three options shown on a page. The others were Classic (the glyph, heavier, in the theme's blue) and Paper (the glyph in two blues on a light ground). In One to go the second check is an open circle: one task done, one left. The background is a sky gradient, `#39A0F0` to `#00508A`.
+- **Android:** `mipmap-anydpi/ic_launcher.xml` over `ic_launcher_background`, `_foreground` and `_monochrome`. The mark's furthest point is 26.4 dp from the centre, inside the safe zone's 33. The monochrome layer keeps the second row at 62% alpha, which the launcher respects. The splash screen needed nothing more than `android:icon`.
+- **The notification's glyph is new:** `ic_backlog`, Material's `checklist` at its own weight with the open circle. `ic_checklist` stays for sub-tasks, where it means a checklist rather than the app.
+- **The menu bar keeps the SF Symbol.** `checklist` there already draws a ticked row over an open circle, so it matches the mark (D54's test), and it's lighter than a template image of ours.
+- **The Mac:** `macApp/BackLog/AppIcon.icon` (`icon.json` and two SVG layers, `done` and `open`). XcodeGen 2.49.1 carries it as it is; `project.yml` only names it in `ASSETCATALOG_COMPILER_APPICON_NAME`. There's no asset catalog. Each layer has a `tinted` fill as well as a dark one, which the clear and tinted looks use: without one, a dark layer fades into the background there.
+- **To change it,** edit the SVGs and `icon.json`, and the Android vectors with them: both use the same 1024 canvas. To see the result without building: `"$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool" AppIcon.icon --export-image --output-file out.png --platform macOS --rendition Default --width 256 --height 256 --scale 1`. The renditions are `Default`, `Dark`, `ClearLight`, `ClearDark`, `TintedLight` and `TintedDark`.
+- **Android 16 emulator:** the launcher, themed icons (light and dark), the splash screen (light and dark) and a reminder. The widget picker was checked too. On Android 12, the launcher and the splash screen.
+
+  ![Android](images/8.3-android.png)
+
+- **The Mac's appearances,** from `ictool`: default, dark, clear (light, dark) and tinted (light, dark).
+
+  ![The Mac](images/8.3-mac.png)
+
+- **Evidence, 21 Dec 2026:** `assembleDebug`, `testDebugUnitTest` and `lintDebug` pass, and lint's `MissingApplicationIcon` warning is gone. The reminder, widget and quick-add window UI tests pass on API 36 (54). The Mac suite passed (288 tests) with a menu bar glyph that was then taken out; after that, `AppIconTests` and the menu bar's tests were run again (11 pass). The Release build passes, and `codesign --verify --deep` accepts it.
+- **Still open:** `/Applications/BackLog.app` isn't updated yet, so there are no screenshots of the Dock, Finder, Settings › Notifications or the About window. Then your check on the phone and on the Mac. The status stays `doing` until then.
 
 ---
 

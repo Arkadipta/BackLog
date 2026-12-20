@@ -750,7 +750,7 @@ Items 27–28 in [dogfood.md](dogfood.md).
 - **Small glyphs:**
   - The notification's small icon must be a single-colour silhouette. It stays `ic_checklist`, unless the chosen mark differs from the glyph enough to need its own.
   - The menu bar keeps the SF Symbol `checklist`: an SF Symbol may be used in the interface, just not in an icon. It's replaced with a template image of the mark only if the chosen mark differs from it noticeably.
-- **Your call:** 8.3 shows you two or three options, each rendered in every launcher shape, as a themed icon, and in the Mac's four appearances, light and dark. You pick one before it's built.
+- **Your call:** 8.3 shows you two or three options, each rendered in every launcher shape, as a themed icon, and in the Mac's four appearances, light and dark. You pick one before it's built. **Picked 21 Dec 2026: "One to go"**, whose second check is an open circle. The notification gets its own glyph (`ic_backlog`); the menu bar keeps the SF Symbol, which already shows an open circle in its second row.
 
 **D55. Releases (tasks 8.4 and 8.6).** What a release is ([dogfood.md](dogfood.md) item 30):
 - **The artifacts** are an Android APK and a zipped Mac app, both built by one script, with their SHA-256 sums. They're attached to a GitHub release, tagged `v<version>`. Publishing the release needs your go-ahead.

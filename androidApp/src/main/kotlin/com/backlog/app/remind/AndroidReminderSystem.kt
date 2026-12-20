@@ -78,7 +78,7 @@ class AndroidReminderSystem(context: Context) : ReminderSystem {
         val locale = context.resources.configuration.locales[0]
         val formats = DateFormats.of(locale, DateFormat.is24HourFormat(context)) { DateFormat.getBestDateTimePattern(locale, it) }
         val notification = NotificationCompat.Builder(context, Channels.REMINDERS)
-            .setSmallIcon(R.drawable.ic_checklist)
+            .setSmallIcon(R.drawable.ic_backlog)
             .setContentTitle(reminder.title)
             .setContentText(dueText(reminder, java.time.LocalDate.now().toKotlinLocalDate(), formats))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -121,7 +121,7 @@ class AndroidReminderSystem(context: Context) : ReminderSystem {
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val summary = NotificationCompat.Builder(context, Channels.REMINDERS)
-            .setSmallIcon(R.drawable.ic_checklist)
+            .setSmallIcon(R.drawable.ic_backlog)
             .setContentTitle(if (shown.size == 1) "1 reminder" else "${shown.size} reminders")
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setGroup(GROUP)
