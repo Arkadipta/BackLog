@@ -470,7 +470,7 @@ The Mac trial brought feature requests that move part of the spec's v2 (tags and
   - Tokens are coloured text with no fill, in every quick-add field. Dates take the accent and priority orange, as their chips do.
   - The "Status:" chip shows in the panel and the menu bar, not the add rows, and names the list's TODO, which every new task starts as.
   - The footer has all nine hints; they take two lines at 680 pt, the keys right-aligned under the syntax.
-- *Refined in 5.3:* the strike-through is drawn (to sweep), at the system's place and weight. A dragged row lifts as a card with the handoff's soft shadow, by a subclass of the `List`'s table, since SwiftUI has no hook for the drag image.
+- *Refined in 5.3:* the strike-through is drawn (to sweep), at the system's place and weight. A dragged row lifts as a card with the handoff's soft shadow, by a method added to the `List`'s table class (8.1; until then a subclass of each table, which crashed), since SwiftUI has no hook for the drag image.
 
 ## Second trial (15 Dec 2026)
 

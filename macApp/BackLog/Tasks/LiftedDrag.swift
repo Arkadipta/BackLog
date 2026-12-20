@@ -12,38 +12,44 @@ enum LiftedDrag {
     @MainActor static func install(on table: NSTableView, reduced: Bool) {
         let style: NSTableView.DraggingDestinationFeedbackStyle = reduced ? .regular : .gap
         if table.draggingDestinationFeedbackStyle != style { table.draggingDestinationFeedbackStyle = style }
-        liftDragImages(of: table)
+        // The table's own class: KVO's subclass, if it has one now, says it's the class it observes.
+        hook(table.classForCoder)
+        objc_setAssociatedObject(table, &isLiftedKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
-    /// Gives this table a subclass of its own class whose drags begin with
-    /// the lifted image. Only this instance changes class, as KVO does.
-    @MainActor private static func liftDragImages(of table: NSTableView) {
-        guard let original = object_getClass(table) else { return }
-        let originalName = NSStringFromClass(original)
-        // Already lifted, or observed by KVO, which has its own subclass.
-        guard !originalName.hasPrefix(prefix), !originalName.hasPrefix("NSKVONotifying_") else { return }
-        guard let lifted = subclass(of: original, named: prefix + originalName) else { return }
-        object_setClass(table, lifted)
+    /// Whether `table`'s drags lift. Other tables of its class, such as the
+    /// sidebar's, drag as the system has them.
+    @MainActor static func isInstalled(on table: NSTableView) -> Bool {
+        objc_getAssociatedObject(table, &isLiftedKey) != nil
     }
 
-    private static let prefix = "BackLogLifted_"
+    @MainActor private static var isLiftedKey: UInt8 = 0
+    @MainActor private static var hooked: Set<ObjectIdentifier> = []
 
-    @MainActor private static func subclass(of original: AnyClass, named name: String) -> AnyClass? {
-        if let existing = NSClassFromString(name) { return existing }
-        guard let made = objc_allocateClassPair(original, name, 0) else { return nil }
+    /// Makes drags from tables of this class begin with the lifted image, if
+    /// the table was installed. Once per class.
+    ///
+    /// The method goes on the class. Never give a table a class of its own
+    /// instead (`object_setClass`): AppKit observes the table with KVO while
+    /// it animates its height, as Completed closes, and KVO changes the
+    /// table's class too. A subclass made over KVO's has none of the storage
+    /// KVO keeps with its class, so the next frame crashes (8.1).
+    @MainActor private static func hook(_ tableClass: AnyClass) {
+        guard hooked.insert(ObjectIdentifier(tableClass)).inserted else { return }
         let selector = #selector(NSDraggingSource.draggingSession(_:willBeginAt:))
         typealias WillBegin = @convention(c) (AnyObject, Selector, NSDraggingSession, NSPoint) -> Void
-        let inherited = class_getMethodImplementation(original, selector)
+        // Its own or the one it inherits; nil if it has neither.
+        let original = class_getInstanceMethod(tableClass, selector).map(method_getImplementation)
         let block: @convention(block) (AnyObject, NSDraggingSession, NSPoint) -> Void = { table, session, point in
-            if let inherited {
-                unsafeBitCast(inherited, to: WillBegin.self)(table, selector, session, point)
+            if let original {
+                unsafeBitCast(original, to: WillBegin.self)(table, selector, session, point)
             }
-            MainActor.assumeIsolated { lift(session, in: table as? NSView) }
+            MainActor.assumeIsolated {
+                guard let table = table as? NSTableView, isInstalled(on: table) else { return }
+                lift(session, in: table)
+            }
         }
-        let types = "v@:@{CGPoint=dd}"
-        class_addMethod(made, selector, imp_implementationWithBlock(block), types)
-        objc_registerClassPair(made)
-        return made
+        class_replaceMethod(tableClass, selector, imp_implementationWithBlock(block), "v@:@{CGPoint=dd}")
     }
 
     /// Redraws each dragged row as a card: the row's own image on the

@@ -302,6 +302,8 @@ That's the likely cause, but it isn't confirmed. Two older crash reports, from D
 
 **Decision (18 Dec 2026).** Fix, task 8.1.
 
+**Cause (20 Dec 2026, 8.1).** Not the row animations: the drag card's code (5.3) changed the table's class while AppKit was observing it. 8.1's Notes explain.
+
 ## 35. Full-screen reminders on Android
 
 **Report.** Low priority, not sure it's possible: full-screen alerts for reminders on Android, like Samsung Reminder's. Not alarms, just notifications.
