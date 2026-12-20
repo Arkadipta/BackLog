@@ -152,7 +152,12 @@ Tasks 8.1–8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29�
   ![The Mac](images/8.3-mac.png)
 
 - **Evidence, 21 Dec 2026:** `assembleDebug`, `testDebugUnitTest` and `lintDebug` pass, and lint's `MissingApplicationIcon` warning is gone. The reminder, widget and quick-add window UI tests pass on API 36 (54). The Mac suite passed (288 tests) with a menu bar glyph that was then taken out; after that, `AppIconTests` and the menu bar's tests were run again (11 pass). The Release build passes, and `codesign --verify --deep` accepts it.
-- **Still open:** `/Applications/BackLog.app` isn't updated yet, so there are no screenshots of the Dock, Finder, Settings › Notifications or the About window. Then your check on the phone and on the Mac. The status stays `doing` until then.
+- **`/Applications/BackLog.app`** was updated to this Release build on 21 Dec 2026. The Dock, Finder and Settings › Notifications show the icon (Mac in dark mode, with the default icon style):
+
+  ![The Dock, Finder and Notifications](images/8.3-mac-installed.png)
+
+- **The Dock kept the blank icon** after the first reopen, though Finder had the new one. Quitting, `touch`ing the app, `lsregister -f /Applications/BackLog.app` and reopening fixed it.
+- **Still open:** the About window, which a script can't open without Accessibility; the Mac's surfaces in light mode; and your check on the phone (the launcher and a notification) and on the Mac. The status stays `doing` until then.
 
 ---
 
