@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.backlog.model.Priority
@@ -365,6 +366,48 @@ class QuickAddTest : AppHarness() {
         assertEquals(0, tasks().size)
         field.performTextInput(" Pack")
         gone("Type a title too. Everything here reads as dates, lists or other details.")
+    }
+
+    @Test fun theSheetSavesThenClosesWithBackAndWithATapOnTheScrim() {
+        launch()
+        add("Buy milk")
+        task("Buy milk")
+
+        openSheet()
+        pressBack()
+        sheetCloses()
+
+        openSheet()
+        compose.onNodeWithContentDescription("Close sheet").performClick()
+        sheetCloses()
+        assertEquals("closing saved nothing", 1, tasks().size)
+    }
+
+    /**
+     * 8.2: the sheet has no slide of its own, which ran beside the keyboard's
+     * and left the card behind it. From the first frame it's where it stays,
+     * until the keyboard's inset lifts it.
+     */
+    @Test fun theSheetIsInPlaceFromTheFirstFrame() {
+        launch()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("New task").performClick()
+        val sheetField = hasSetTextAction() and hasContentDescription("New task")
+        var frames = 0
+        while (compose.onAllNodes(sheetField).fetchSemanticsNodes().isEmpty()) {
+            assertTrue("the sheet opens", frames++ < 60)
+            compose.mainClock.advanceTimeByFrame()
+        }
+        val tops = List(30) {
+            compose.mainClock.advanceTimeByFrame()
+            field.fetchSemanticsNode().positionInRoot.y
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        val settled = field.fetchSemanticsNode().positionInRoot.y
+        // The editor's own entrance scales it by 4 %, so it moves a few pixels.
+        val slack = with(compose.density) { 8.dp.toPx() }
+        for ((frame, top) in tops.withIndex()) assertEquals("frame $frame", settled, top, slack)
     }
 
     @Test fun textSurvivesAnAccidentalCloseForAMinute() {
