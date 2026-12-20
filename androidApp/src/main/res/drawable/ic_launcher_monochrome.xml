@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The app icon's single-colour layer, for themed icons (8.3): the launcher
+  keeps its alpha and replaces its colour.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1536"
+    android:viewportHeight="1536">
+  <group
+      android:translateX="256"
+      android:translateY="256">
+    <path
+        android:pathData="M236,358l78,78l156,-156M600,354L788,354"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="92"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M222,672a92,92 0,1 1,184 0a92,92 0,1 1,-184 0z"
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.62"
+        android:strokeWidth="58" />
+    <path
+        android:pathData="M600,672L788,672"
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.62"
+        android:strokeWidth="92"
+        android:strokeLineCap="round" />
+  </group>
+</vector>
