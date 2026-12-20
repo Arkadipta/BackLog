@@ -37,6 +37,21 @@ Tasks 8.1â€“8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29â
 - `/Applications/BackLog.app` is updated to the Release build. After about a week of use, you report no new `BackLog-*.ips` in `~/Library/Logs/DiagnosticReports`.
 
 **Notes:**
+- **It reproduced, and the likely cause in item 34 was wrong.** No animation outlived its view. The crash was 5.3's `LiftedDrag`, which gave the list's table a subclass of its own at runtime (`object_setClass`) to draw a dragged row's card.
+  - AppKit observes the table with KVO while it animates the table's height, which it does when Completed closes. KVO gives the table a subclass too, and keeps a lock in storage that belongs to that subclass.
+  - `LiftedDrag` meant to leave an observed table alone, by looking for `NSKVONotifying_` at the start of its class's name. For a Swift class such as SwiftUI's table, the name starts with two dots: `..NSKVONotifying_SwiftUI.SwiftUIOutlineListView`.
+  - So when the title's row came back on screen during the animation, `NoTableHighlight` set the table up again and put a second subclass over KVO's, without KVO's storage. The next frame set the table's size, read the lock from memory that wasn't one, and aborted.
+- **The recipe:** a list that fits the window with Completed closed and doesn't with it open (30 completed tasks, 700 pt), scrolled to its end, then close Completed. One close at the wrong moment is enough; toggling fast only makes it likelier. With the old code it crashed in 3 runs of 3, by the fourth toggle, with the report's stack frame for frame and the same "os_unfair_lock is corrupt". A list whose open rows alone overflow the window survived 300 toggles, because its title never comes back.
+- **A second crash had the same cause.** A window made without the app's toolbar bridging observes the table before it's first set up, so it crashed on opening. The app's own window doesn't do that.
+- **Fix** (`Tasks/LiftedDrag.swift`): a table's class is never changed. The drag method goes on the table's class, once, and `install` marks the tables whose drags lift, so the sidebar's, of the same class, doesn't.
+- **No guard on row changes.** The plan's fallback (no new change while the last is moving) was for a crash that didn't reproduce. It wouldn't have stopped this one, which needs only a single change, so `Motion.rowChange` and its callers are as they were, and toggling looks the same.
+- **Tests** (`RowChangeTests`, 3): the recipe, in a real window, at waits of 30 to 400 ms, with a sub-task's chevron and rows closing into and reopening from Completed, animated and with Reduce Motion; an observed table keeps its class; only a table that was set up lifts its drags. With the old code the first crashes the test host and the other two fail.
+- **Address Sanitizer soak (20 Dec 2026):** the toggling test at 3,000 toggles with animation and 3,000 with Reduce Motion, 29.6 minutes, with no crash and no sanitizer report. To run it again: `TEST_RUNNER_BACKLOG_TOGGLES=3000 xcodebuild -scheme BackLog -destination 'platform=macOS,arch=arm64' -derivedDataPath <scratch folder> -enableAddressSanitizer YES test -only-testing:BackLogTests/RowChangeTests`. The old code was reproduced without the sanitizer: the crash is KVO's own check, so it needed none.
+- **The drag's card** was checked on the real table with a temporary test that gave it a mouse-down and posted drags: SwiftUI's session started, and the row's card was drawn with its corners, hairline and shadow. In a test window that isn't key, send the mouse-down to the table (`table.mouseDown(with:)`), because the window ignores it.
+- **The 16 Dec Auto Layout recursion** didn't show up.
+- **The full Mac suite passes:** 286 tests.
+- **Crash reports from this task:** the `BackLog-2026-12-20-21*.ips` and `-220020.ips` files are these reproductions, from Debug builds. For the week's check, count only later ones from `/Applications/BackLog.app`.
+- **`/Applications/BackLog.app`** was updated to this Release build on 20 Dec 2026. **Still open:** your week of use without a new crash report, to about 27 Dec 2026. The status stays `doing` until then.
 
 ---
 
