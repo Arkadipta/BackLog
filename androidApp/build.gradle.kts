@@ -1,9 +1,32 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     // Navigation's type-safe routes (ui/Routes.kt).
     alias(libs.plugins.kotlin.serialization)
 }
+
+// The one version of both apps (D55), shared with the Mac target.
+val appVersion = Properties().apply {
+    rootProject.file("version.xcconfig").reader().use { load(it) }
+}
+
+// The release key (D55). It and its passwords never go in the repository:
+// each comes from a Gradle property (~/.gradle/gradle.properties) or else an
+// environment variable. 8.4's Notes say how to make the keystore.
+val releaseSigning = mapOf(
+    "storeFile" to "BACKLOG_RELEASE_STORE_FILE",
+    "storePassword" to "BACKLOG_RELEASE_STORE_PASSWORD",
+    "keyAlias" to "BACKLOG_RELEASE_KEY_ALIAS",
+    "keyPassword" to "BACKLOG_RELEASE_KEY_PASSWORD",
+).mapValues { (name, env) ->
+    providers.gradleProperty("backlog.release.$name")
+        .orElse(providers.environmentVariable(env))
+        .orNull
+}
+val missingReleaseSigning = releaseSigning.filterValues { it.isNullOrBlank() }.keys
+    .map { "backlog.release.$it" }
 
 android {
     namespace = "com.backlog.app"
@@ -17,8 +40,8 @@ android {
         applicationId = "com.backlog.app"
         minSdk = libs.versions.androidMinSdk.get().toInt()
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersion.getProperty("CURRENT_PROJECT_VERSION").toInt()
+        versionName = appVersion.getProperty("MARKETING_VERSION")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -26,12 +49,56 @@ android {
         compose = true
     }
 
+    signingConfigs {
+        if (missingReleaseSigning.isEmpty()) {
+            create("release") {
+                storeFile = file(releaseSigning.getValue("storeFile")!!)
+                storePassword = releaseSigning.getValue("storePassword")
+                keyAlias = releaseSigning.getValue("keyAlias")
+                keyPassword = releaseSigning.getValue("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Null without the properties: checkReleaseSigning then stops
+            // the build, so it never makes an unsigned APK.
+            signingConfig = signingConfigs.findByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+        }
+        // The release build (R8 and all), but signed with the debug key, so it
+        // installs over a debug build and keeps its data. For checking R8 on
+        // the phone, and for 8.5's profiles.
+        create("staging") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
         }
     }
 }
+
+// A release build stops here without the signing properties, rather than
+// making an unsigned APK or signing with the debug key.
+val checkReleaseSigning by tasks.registering {
+    val missing = missingReleaseSigning
+    doLast {
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "The release build needs its signing key. Set " + missing.joinToString() +
+                    " in ~/.gradle/gradle.properties (or the BACKLOG_RELEASE_* environment " +
+                    "variables). Task 8.4's Notes in docs/plan/phase-8-daily-use.md say how " +
+                    "to make the keystore.",
+            )
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseSigning) }
 
 dependencies {
     implementation(project(":shared"))
