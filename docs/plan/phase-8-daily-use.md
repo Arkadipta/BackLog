@@ -195,6 +195,53 @@ Tasks 8.1–8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29�
 - Every existing test passes: shared, Android unit and lint, Mac and Worker.
 
 **Notes:**
+- **What was taken in (22 Dec 2026).** The `staging` build type and `proguard-rules.pro` were yours, the build you use every day. `gradle/gradle-daemon-jvm.properties` was written by Android Studio when it first opened the project (16 Dec, a minute before `.idea/`). It asks for a JDK 21 daemon, which JBR 21 already is, so it's committed and changes nothing on the command line.
+- **Android release build** (`androidApp/build.gradle.kts`):
+  - `release` has R8 and resource shrinking on, with `proguard-rules.pro`. `staging` is `initWith(release)` plus the debug key, so the two shrink the same way.
+  - The key comes from `backlog.release.storeFile`, `…storePassword`, `…keyAlias` and `…keyPassword` (Gradle properties), or else `BACKLOG_RELEASE_STORE_FILE`, `…_STORE_PASSWORD`, `…_KEY_ALIAS` and `…_KEY_PASSWORD`. Without all four, `checkReleaseSigning` (before `preReleaseBuild`) stops the build and names what's missing. `assembleDebug`, `assembleStaging`, tests and `lintDebug` don't need them; `./gradlew build` does, as it builds release.
+- **Keep rules checked** in `build/outputs/mapping/release/configuration.txt`. The libraries bring rules for kotlinx.serialization (navigation routes, sync), coroutines, Ktor, OkHttp, kotlinx-datetime, Glance, WorkManager (it keeps `SyncWorker`'s constructor) and ML Kit's common part. Ktor's engine is named (`HttpClient(OkHttp)`), so no service lookup. SQLDelight and the shared module use no reflection. Manifest components are kept by AAPT's rules. Two needed rules of ours:
+  - ML Kit's component registrars (yours, from staging).
+  - **Glance's `ActionCallback`.** Glance's own rule keeps the class only, and R8's full mode then removed `TickAction`'s constructor (checked with `dexdump`), so ticking a task on the list widget did nothing. This was also true of staging, so it's fixed on the phone with the next staging build.
+- **The release key.** Make it once, with the JDK's `keytool`:
+  ```sh
+  mkdir -p ~/.android-keys && chmod 700 ~/.android-keys
+  "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/keytool" -genkeypair -v \
+    -keystore ~/.android-keys/backlog-release.jks -storetype PKCS12 \
+    -alias backlog -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=BackLog"
+  ```
+  PKCS12 has one password for the store and the key: use it for both properties. Then add the four lines to `~/.gradle/gradle.properties` (and `chmod 600` it):
+  ```properties
+  backlog.release.storeFile=/Users/<you>/.android-keys/backlog-release.jks
+  backlog.release.storePassword=<password>
+  backlog.release.keyAlias=backlog
+  backlog.release.keyPassword=<password>
+  ```
+  Back up the `.jks` and its password together, somewhere off this Mac: a password manager that takes attachments, or an encrypted disk image on another drive. Without both, no APK you build later can update one that people installed; they'd have to uninstall, as the phone does below.
+- **One version** is `version.xcconfig` at the root. The Mac target uses it as its xcconfig (`configFiles` in `project.yml`), and Gradle reads its two lines as properties. To bump it, edit both lines: `MARKETING_VERSION` (0.1.0 → 0.2.0) and `CURRENT_PROJECT_VERSION`, which goes up by 1 with every release, because it's Android's `versionCode` and an update must raise it. Commit the change before running `scripts/release.sh`.
+- **`scripts/release.sh`** stops on a dirty tree or an existing `v<version>` tag. It builds the release APK, checks it's signed and not with the debug key, builds the Mac Release into `build/release-mac/` (its own DerivedData), checks `codesign --verify --deep --strict` and the app's version, zips it with `ditto`, and writes `dist/SHA256SUMS`. It takes about a minute once Gradle is warm. It tags nothing; 8.6 does that.
+- **Xcode 27.3** was installed between 20 and 22 Dec, so this task found two things on it:
+  - SKIE's Swift module from Xcode 27.2's compiler was reused (Gradle didn't know the compiler changed), and the Mac build failed with "Unable to resolve Swift module dependency to a compatible module: 'BackLogCore'". The swiftc version is now an input of the shared module's link tasks, so a new Xcode relinks.
+  - The first Debug build on a new SDK fails with "Build input file cannot be found: …/Debug/macosx27.3/BackLogCore.framework/BackLogCore": the `-force_load` path is checked before the Gradle phase makes it. Building again works. Release has no `-force_load`, so `release.sh` isn't affected.
+  - Swift 6.4.4 adds six warnings: main-actor isolation of `hourHeight` in `CalendarView.swift`, and a deprecated `init(_:)`. Left as they are.
+  - xcodebuild logs that CoreSimulator and CoreDevice are out of date. Opening Xcode once, or `xcodebuild -runFirstLaunch`, installs its system parts. Nothing here needed them.
+- **Checks on 22 Dec 2026:**
+  - `scripts/release.sh` with a throwaway key in the environment: exit 0, `BackLog-0.1.0.apk` (7.5 MB, v2 signature from the given key, 0.1.0 (1)), `BackLog-0.1.0-mac.zip` (8.2 MB) and `SHA256SUMS`, which `shasum -c` accepts. Without the properties, the build stops at `checkReleaseSigning` with the message above.
+  - The Mac zip, unzipped to a temporary folder: `codesign --verify --deep --strict` passes, Team 8WUD8HUYH5, hardened runtime, 0.1.0 (1). `spctl` rejects it, as D55 expects without notarisation. **Not yet launched:** your BackLog was running, and this copy would open the same database.
+  - The release APK on `BackLog_API_36`, built with debug's localhost-only network config copied into a temporary `src/release/` (deleted afterwards, never committed), because release builds refuse plain HTTP and `wrangler dev` serves it. Code and R8 are the same. It started, added a task with `^12:23am`, scanned the pairing QR through the virtual camera (ML Kit), paired with a local `wrangler dev` and synced both ways with `synctest device`. The reminder rang on time with its three actions. It drew all four widgets (quick add, quick-add bar, Today and Planned, and the list widget after its configure screen), ticking a task on the list widget completed it, and the quick-add window opened from its widget. Logcat's crash buffer stayed empty.
+  - Logcat shows `no such table: local_meta` once on a fresh install. A fresh debug build logs the same, so it isn't R8's doing.
+  - Tests: shared jvm (554), Android host (540) and macosArm64, the app's unit tests (100) and `lintDebug`, Worker (96) and its type check, Mac (288 in 38 suites).
+- **Moving your phone to the release build (D55).** The phone runs staging, signed with the debug key, which a release-signed APK can't update. Do it when you choose, after the key exists:
+  1. **Export JSON:** Settings › Data › Export all tasks. Save it somewhere off the phone, such as Drive or the Mac.
+  2. **Sync:** Settings › Sync › Sync now, and wait for "Up to date". Check the Mac has your latest edits.
+  3. **Note the pairing:** the Worker's address and whether you sync through the Worker or Syncthing. The secret is on the Mac (Settings › Sync › Show Code), so nothing needs copying from the phone.
+  4. **Uninstall** BackLog from the phone. This deletes its database, widgets and tile.
+  5. **Install** `dist/BackLog-<version>.apk` (`adb install`, or open it from Files).
+  6. **Pair again:** Settings › Sync › Scan the Mac's code, then let it sync. For Syncthing, choose the shared folder again.
+  7. **Check the task count** against the Mac: Today, Planned and each list's open count.
+  8. **Add the widgets and the tile again**, set a list widget's list, and turn notifications back on (Settings › Reminders and background).
+
+  If anything is missing after step 7, Settings › Data › Import an export merges in the file from step 1.
+- **Still open:** launching the Mac zip from a temporary folder while your BackLog is quit. The status stays `doing` until then.
 
 ---
 
