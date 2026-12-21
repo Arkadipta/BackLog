@@ -106,3 +106,15 @@ skie {
         }
     }
 }
+
+// SKIE compiles the framework's Swift module inside the link task, and a Swift
+// module without an interface loads only in the compiler that built it. With
+// the compiler as an input, an Xcode update relinks the framework instead of
+// reusing, or taking from the build cache, a module the new Xcode can't load
+// ("Unable to resolve Swift module dependency", 8.4). Lazy: only builds that
+// link a framework run xcrun.
+val swiftCompilerVersion = providers.exec { commandLine("xcrun", "swiftc", "--version") }
+    .standardOutput.asText.map { it.lineSequence().first { line -> "Swift version" in line }.trim() }
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinNativeLink>().configureEach {
+    inputs.property("swiftCompilerVersion", swiftCompilerVersion)
+}

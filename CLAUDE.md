@@ -26,14 +26,16 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"
 
 - Run Gradle only through `./gradlew`; there is no global Gradle.
 - Run wrangler only through `npx`, inside `worker/`.
-- Xcode 27.2 is installed and selected. XcodeGen is installed from Homebrew.
+- Xcode 27.3 is installed and selected (since about 21 Dec 2026). XcodeGen is installed from Homebrew. After an Xcode update the first Debug build fails on the `-force_load` path; build again (8.4's Notes).
 - `local.properties` (gitignored) holds `sdk.dir`. Recreate it with `printf 'sdk.dir=%s/Library/Android/sdk\n' "$HOME" > local.properties`.
 - compileSdk is 37.2, because Compose 1.13 requires 37.1 or later. Install it with `sdkmanager --install "platforms;android-37.2"` if it's missing.
 - Java on this machine can't connect to `release-assets.githubusercontent.com`, though curl can. When the wrapper needs a new Gradle distribution, download the zip with curl into `~/.gradle/wrapper/dists/gradle-<v>-bin/<hash>/`. Check it against the published `.sha256`; the wrapper also checks `distributionSha256Sum`. Pass `--no-validate-url` to `./gradlew wrapper`.
 
 ## Versions
 
-All versions live in `gradle/libs.versions.toml`. Kotlin is pinned to the newest release that SKIE supports (D2). Upgrade Kotlin, SKIE, SQLDelight, Ktor and the kotlinx libraries together. To see which Kotlin versions a SKIE release supports, look at its `gradle-plugin-<v>.jar` on Maven Central. The `co/touchlab/skie/plugin/shim/impl_X_Y_Z` packages list them. Swift Export stays off.
+The apps' own version is `version.xcconfig` (D55): the Mac target's xcconfig, which Gradle also reads. 8.4's Notes say how to bump it.
+
+All dependency versions live in `gradle/libs.versions.toml`. Kotlin is pinned to the newest release that SKIE supports (D2). Upgrade Kotlin, SKIE, SQLDelight, Ktor and the kotlinx libraries together. To see which Kotlin versions a SKIE release supports, look at its `gradle-plugin-<v>.jar` on Maven Central. The `co/touchlab/skie/plugin/shim/impl_X_Y_Z` packages list them. Swift Export stays off.
 
 The shared module uses AGP 9's Android-KMP library plugin (`com.android.kotlin.multiplatform.library`), set up in the `kotlin { android { … } }` block. It doesn't use `androidTarget()` with `com.android.library`, which AGP 9 no longer supports.
 
@@ -44,6 +46,8 @@ The shared module uses AGP 9's Android-KMP library plugin (`com.android.kotlin.m
 | All shared tests (jvm, macosArm64, Android host) | `./gradlew :shared:allTests :shared:testAndroidHostTest` |
 | Shared tests on one target | `./gradlew :shared:jvmTest`, `:shared:macosArm64Test` or `:shared:testAndroidHostTest` |
 | Android debug APK | `./gradlew :androidApp:assembleDebug` (APK in `androidApp/build/outputs/apk/debug/`) |
+| Android staging APK: R8 like release, debug key, installs over a debug build | `./gradlew :androidApp:assembleStaging` |
+| A release of both apps into `dist/` (APK, Mac zip, `SHA256SUMS`) | `scripts/release.sh`. Needs a clean tree, an untagged version and the release key (8.4's Notes) |
 | Android unit tests and lint | `./gradlew :androidApp:testDebugUnitTest :androidApp:lintDebug` |
 | Android UI tests, **emulator only** | `ANDROID_SERIAL=emulator-5554 ./gradlew :androidApp:connectedDebugAndroidTest`. Without the serial it runs on every attached device, and it uninstalls the app afterwards, with its data. Never let it reach the user's phone |
 | Install on a running emulator or device | `./gradlew :androidApp:installDebug` |
@@ -76,6 +80,7 @@ During macOS linking, Kotlin/Native prints many `warning: could not open …/std
   - Each scenario opens new devices, which bootstrap from everything earlier scenarios left on the Worker. A scenario passes when every device ends with the same `dump()` (values and stamps) and the D14 rules hold. A difference is printed field by field.
   - `synctest/build/install/synctest/bin/synctest device --db FILE (--url URL | --folder DIR) [--secret S] [--name N] [--clock-offset-days N] sync|add TITLE|delete ID|tasks|dump|calendar FROM TO|reschedule ID DATE [TIME]|purge|devices` acts as one device that keeps its database between runs (for 3.5). `calendar` prints the days as the calendars show them, so a client's calendar can be compared with it (5.2). A new database with `--clock-offset-days -91` stamps what it does before its first sync 91 days back, which makes a tombstone old enough to purge with no write to D1; pass the same N on every run with that database (6.1b). `--folder DIR` syncs through a shared folder instead, as a device on Syncthing (6.3). Build it with `./gradlew :synctest:installDist`.
 - `androidApp/`: Compose app, `applicationId` `com.backlog.app`, minSdk 31. 4.1's Notes explain its structure.
+  - Release and staging builds run R8 (8.4). A class that a library creates by reflection needs its constructor kept in `proguard-rules.pro`, as ML Kit's registrars and Glance's `ActionCallback` do. Check a new one with `dexdump` on the staging APK. The release key comes from `backlog.release.*` Gradle properties, never from the repository; without them a release build stops.
   - `data/` has the hand-made dependency injection (`AppContainer`, `AppGraph`), settings and `Writes`; `ui/` has a package per area. Every write goes through `graph.writes.launch`, which also shows the Undo snackbar (with `undo = false`, the message alone).
   - Icons are Material Symbols drawables in `res/drawable`; 4.1's Notes say where they come from. A list icon needs an entry in both `ListIcon` (ListStyle.kt) and `ListIcons.all` (ListStyle.swift), under the SF Symbol name.
   - The app icon (8.3, D54) is `mipmap-anydpi/ic_launcher.xml` and its three `ic_launcher_*` layers, the same drawing as the Mac's `AppIcon.icon`: change both together. Notifications use `ic_backlog`, its 24 dp version. `ic_checklist` is for sub-tasks.

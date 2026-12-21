@@ -27,3 +27,6 @@ node_modules/
 
 # macOS
 .DS_Store
+
+# Release artifacts (scripts/release.sh, 8.4)
+dist/
