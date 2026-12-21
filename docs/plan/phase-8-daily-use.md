@@ -226,7 +226,7 @@ Tasks 8.1–8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29�
   - xcodebuild logs that CoreSimulator and CoreDevice are out of date. Opening Xcode once, or `xcodebuild -runFirstLaunch`, installs its system parts. Nothing here needed them.
 - **Checks on 22 Dec 2026:**
   - `scripts/release.sh` with a throwaway key in the environment: exit 0, `BackLog-0.1.0.apk` (7.5 MB, v2 signature from the given key, 0.1.0 (1)), `BackLog-0.1.0-mac.zip` (8.2 MB) and `SHA256SUMS`, which `shasum -c` accepts. Without the properties, the build stops at `checkReleaseSigning` with the message above.
-  - The Mac zip, unzipped to a temporary folder: `codesign --verify --deep --strict` passes, Team 8WUD8HUYH5, hardened runtime, 0.1.0 (1). `spctl` rejects it, as D55 expects without notarisation. **Not yet launched:** your BackLog was running, and this copy would open the same database.
+  - The Mac zip, unzipped to a temporary folder: `codesign --verify --deep --strict` passes, Team 8WUD8HUYH5, hardened runtime, 0.1.0 (1). `spctl` rejects it, as D55 expects without notarisation. Launched later with your key's build (below).
   - The release APK on `BackLog_API_36`, built with debug's localhost-only network config copied into a temporary `src/release/` (deleted afterwards, never committed), because release builds refuse plain HTTP and `wrangler dev` serves it. Code and R8 are the same. It started, added a task with `^12:23am`, scanned the pairing QR through the virtual camera (ML Kit), paired with a local `wrangler dev` and synced both ways with `synctest device`. The reminder rang on time with its three actions. It drew all four widgets (quick add, quick-add bar, Today and Planned, and the list widget after its configure screen), ticking a task on the list widget completed it, and the quick-add window opened from its widget. Logcat's crash buffer stayed empty.
   - Logcat shows `no such table: local_meta` once on a fresh install. A fresh debug build logs the same, so it isn't R8's doing.
   - Tests: shared jvm (554), Android host (540) and macosArm64, the app's unit tests (100) and `lintDebug`, Worker (96) and its type check, Mac (288 in 38 suites).
@@ -241,7 +241,8 @@ Tasks 8.1–8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29�
   8. **Add the widgets and the tile again**, set a list widget's list, and turn notifications back on (Settings › Reminders and background).
 
   If anything is missing after step 7, Settings › Data › Import an export merges in the file from step 1.
-- **Still open:** launching the Mac zip from a temporary folder while your BackLog is quit. The status stays `doing` until then.
+- **With your key (22 Dec 2026).** You made the key as above. `scripts/release.sh` then ran clean in about a minute: the APK is signed by `CN=BackLog`, certificate SHA-256 `67b89aa63dd059b64e28673ccbb08ed7a1db521fee9f1ad21621ab06144a62cb`. `apksigner verify --print-certs` on any later APK should print the same digest. These artifacts weren't kept; 8.6 builds the release it publishes.
+- **The Mac zip, launched.** With your BackLog quit, the zip unzipped to a temporary folder passed `codesign --verify --deep --strict` and launched. It opened on Today with your lists, tasks and calendar events, and sync showed "Up to date". It was quit and your copy in `/Applications` reopened. No new crash report: the only BackLog report is 8.1's `-220020.ips` reproduction.
 
 ---
 
