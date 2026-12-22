@@ -106,7 +106,7 @@ Tasks 8.1â€“8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29â
 - **Not changed, the same in the old build:** on closing, the card goes first and the keyboard stays about 270 ms (14 frames) alone. After a rotation the sheet stays open but the keyboard doesn't come back by itself.
 - **Tests:** `QuickAddTest` has 2 more. `theSheetSavesThenClosesWithBackAndWithATapOnTheScrim` is the flow above. `theSheetIsInPlaceFromTheFirstFrame` steps the test clock and fails with the old sheet (the field is 475 px low at frame 0); the other 14 tests pass on both. The harness blocks the on-screen keyboard, so the order of the back handlers was only checked by hand.
 - **Evidence, 21 Dec 2026:** `:androidApp:connectedDebugAndroidTest` on API 36: 187 tests, 0 failures, 1 skipped. On API 31, `QuickAddTest`, `QuickAddWindowTest`, `MotionTest` and `CalendarTest`: 37 pass. `testDebugUnitTest` and `lintDebug` pass, with the known `MissingApplicationIcon` warning.
-- **Still open:** your check on the phone that the app's quick add feels the same as the widget's. The status stays `doing` until then.
+- **Checked by you (22 Dec 2026)** on the phone, in a staging build of `main` at 8.4: the app's quick add feels right.
 
 ---
 
