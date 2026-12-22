@@ -204,7 +204,7 @@ Fixes and small requests found by using both apps day to day, reported in [dogfo
 | ID | Task | Depends on | Status |
 | --- | --- | --- | --- |
 | 8.1 | Mac: the crash while toggling Completed | 5.3 | doing |
-| 8.2 | Android: the quick-add sheet rises with the keyboard | 4.3, 5.4 | doing |
+| 8.2 | Android: the quick-add sheet rises with the keyboard | 4.3, 5.4 | done |
 | 8.3 | The app icon | none | doing |
 | 8.4 | Release builds | none | done |
 | 8.5 | Android: baseline and startup profiles | 8.2, 8.4 | todo |
