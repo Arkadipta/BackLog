@@ -16,6 +16,9 @@ class MainActivity : ComponentActivity() {
         // Not when it's recreated, or brought back from Recents with the intent it once had.
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) open(intent)
         enableEdgeToEdge()
+        // The database opens while the first frame draws, not after it (8.5).
+        fullyDrawnReporter.addOnReportDrawnListener(appContainer::screenDrawn)
+        appContainer.open(forScreen = true)
         setContent { BackLogApp(appContainer) }
     }
 

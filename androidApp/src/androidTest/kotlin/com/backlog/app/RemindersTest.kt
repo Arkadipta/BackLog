@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.backlog.app.data.AppContainer
+import com.backlog.app.data.DataState
 import com.backlog.app.remind.AndroidReminderSystem
 import com.backlog.app.remind.ReminderEvent
 import com.backlog.app.remind.ReminderIntents
@@ -99,6 +100,29 @@ class RemindersTest : AppHarness() {
         eventually { alarm(id) != null }
         runBlocking { data.tasks.delete(id) }
         eventually { alarm(id) == null }
+    }
+
+    /** The plan reads the database that the first screen is waiting for (8.5). */
+    @Test fun openedForAScreenItPlansOnceTheScreenIsDrawn() {
+        val id = add("Call bank", now() + HOUR)
+        val app = startProcess()
+        openForScreen(app)
+        Thread.sleep(300)
+        assertNull(alarm(id))
+        app.screenDrawn()
+        // Well before the two seconds it would wait at most.
+        compose.waitUntil(1_000) { alarm(id) != null }
+    }
+
+    @Test fun openedForAScreenThatNeverDrawsItPlansAnyway() {
+        val id = add("Call bank", now() + HOUR)
+        openForScreen(startProcess())
+        eventually { alarm(id) != null }
+    }
+
+    private fun openForScreen(app: AppContainer) = runBlocking(Dispatchers.Main) {
+        app.open(forScreen = true)
+        app.state.first { it is DataState.Ready }
     }
 
     @Test fun aReminderShowsOnceAndStaysUntilItsTaskIsDone() {

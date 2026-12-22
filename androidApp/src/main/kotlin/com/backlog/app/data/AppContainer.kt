@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 
 /** Whether the database is open. */
 sealed interface DataState {
@@ -76,8 +78,26 @@ class AppContainer(
 
     private var opening: Job? = null
 
-    /** Opens the database if it isn't open or opening. After a failure, tries again. Main thread. */
-    fun open() {
+    /** Whether the screen that asked for the database shows its data. */
+    private val drawn = MutableStateFlow(false)
+
+    /**
+     * The activity's first screen shows its data, so what [open] held back for
+     * it can start. Activities pass this on from their `fullyDrawnReporter`.
+     */
+    fun screenDrawn() {
+        drawn.value = true
+    }
+
+    /**
+     * Opens the database if it isn't open or opening. After a failure, tries again. Main thread.
+     *
+     * @param forScreen a screen is waiting for its data, so the sweep, the
+     *   reminders' plan and the widgets wait for [screenDrawn], or
+     *   [DRAWN_TIMEOUT]: they read the same database and slowed it down (8.5).
+     *   Work with no UI doesn't wait, since its process may stop soon.
+     */
+    fun open(forScreen: Boolean = false) {
         if (opening?.isActive == true || _state.value is DataState.Ready) return
         _state.value = DataState.Opening
         opening = scope.launch {
@@ -97,10 +117,13 @@ class AppContainer(
                     data.dates.timeChanged()
                     events.timeChanged()
                 }
-                // Now, and at each midnight: the date emits when collected, then on each new day (5.22).
-                launch { graph.data.dates.currentDate.collect { graph.data.sweepCompleted() } }
-                scheduler?.let { launch { it.follow(graph.data.reminders) } }
-                widgets?.start()
+                launch {
+                    if (forScreen) withTimeoutOrNull(DRAWN_TIMEOUT) { drawn.first { it } }
+                    // Now, and at each midnight: the date emits when collected, then on each new day (5.22).
+                    launch { graph.data.dates.currentDate.collect { graph.data.sweepCompleted() } }
+                    scheduler?.let { launch { it.follow(graph.data.reminders) } }
+                    widgets?.start()
+                }
                 // Before anyone gets the graph, so it sees their first change.
                 sync?.start()
                 DataState.Ready(graph)
@@ -168,6 +191,11 @@ class AppContainer(
         graph.reminders?.replan(graph.data.reminders)
         graph.widgets?.refresh()
         return again
+    }
+
+    private companion object {
+        /** The longest [open] holds work back for a screen, in case it never says it's drawn. */
+        val DRAWN_TIMEOUT = 2.seconds
     }
 }
 

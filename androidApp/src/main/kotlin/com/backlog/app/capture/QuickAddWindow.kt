@@ -3,6 +3,7 @@ package com.backlog.app.capture
 import android.content.Context
 import android.util.Log
 import android.widget.Toast
+import androidx.activity.compose.ReportDrawn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -130,6 +131,8 @@ private fun Editor(
     val model = remember(graph, defaults) { WindowModels.model(graph, defaults, context) }
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
+    // The window has started once there's a field to type in (8.5 measures it).
+    ReportDrawn()
     LaunchedEffect(model) {
         onReady(model)
         focus.requestFocus()

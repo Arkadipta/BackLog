@@ -281,6 +281,43 @@ Tasks 8.1–8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29�
 - Checked by you on the phone with the release build (after 8.4's move): opening Today and Planned, and adding a task, feel snappy.
 
 **Notes:**
+**Handoff: paused on 23 Dec 2026, on the branch `task/8.5-baseline-profiles` (committed, not merged).** Start with `Read CLAUDE.md and docs/plan/README.md, then continue task 8.5 from its handoff, on its branch.` No profiles have been generated yet, and nothing has been measured with one.
+
+*Done*
+- **The `:baselineprofile` module:** `Journeys.kt` (what's done in the app, and the seeding), `ProfileGenerator.kt` (six journeys; `startup` also makes the startup profile) and `Benchmarks.kt` (cold and warm start, the quick-add window's cold start, and opening Today, Planned and the sheet, each with `none` and `profile`). Versions: Benchmark and its plugin 1.5.0, which takes AGP below 10; UiAutomator 2.4.1; ProfileInstaller 1.4.1.
+- **It can't reach the phone:** every `connected…` task in the module stops unless `ANDROID_SERIAL` starts with `emulator-` (checked). It uninstalls BackLog when it's done, as `connectedDebugAndroidTest` does.
+- **The app's build:** the profiles go to `src/main/generated/baselineProfiles` (`mergeIntoMain`), so release and staging should both carry them. `nonMinifiedRelease` and `benchmarkRelease` are declared by hand so that they're signed with the debug key; the plugin would have used the release key.
+- **`reportFullyDrawn`:** Home reports once its lists have loaded, and the quick-add window once its field is there.
+- **Startup work moved.** `MainActivity` opens the database in `onCreate`, not after the first frame. For a screen (`AppContainer.open(forScreen = true)`), the sweep, the reminders' plan and the widgets wait until it's drawn, or 2 s at most. Work with no UI doesn't wait.
+  - Cold start to fully drawn on the API 36 emulator, 60 starts each, interleaved, with only the libraries' profiles:
+
+    | Build | Fully drawn, median | P90 | First frame, median | P90 |
+    | --- | --- | --- | --- | --- |
+    | Before | 313 ms | 353 ms | 181 ms | 262 ms |
+    | The work waits | 294 ms | 337 ms | 171 ms | 233 ms |
+    | It waits, and the database opens early | 289 ms | 315 ms | 172 ms | 229 ms |
+
+  - These are from experiment builds in which the work waited a fixed 2 s. The code now waits for the screen instead, and that version hasn't been timed.
+  - Opening early without the wait didn't help: 341 ms (40 starts) against 317 ms (20 starts).
+  - Left alone: WorkManager's initializer (about 4 ms before the first frame), and `SyncController.start`, which must finish before anything can write. The benchmark isn't paired, so what pairing adds to a start isn't measured.
+- **Tests:** two new ones in `RemindersTest` for the wait. It and `QuickAddWindowTest` pass on API 36. The rest hasn't been run since these changes.
+
+*Left, in order* (times are for the API 36 emulator)
+1. Start the emulator, then generate the profiles, about 13 min: `ANDROID_SERIAL=emulator-5554 ./gradlew :androidApp:generateBaselineProfile`. The first full run failed after 18 min on the quick-add journey, which wanted Garden's seven tasks to scroll. That's fixed, and the journey passes alone (2 min 46 s, with its seeding); the second full run was stopped to pause. If it's too slow, lower `maxIterations` (5) in `ProfileGenerator.kt`: a round takes about 30 s, and the first ones record most of it. Go by Gradle's own `BUILD` line.
+2. Check that the release and staging APKs have `assets/dexopt/baseline.prof` and `.profm`, that `baseline.prof` is larger than the 11,901 bytes the libraries' profiles alone make, and that both profile files name `com/backlog` classes. Staging takes the profile through a release fallback that hasn't been tried.
+3. Benchmark, 25 to 50 min. The kept tools are in `build/bench-8.5/` (gitignored; `./gradlew clean` at the root may delete it):
+   - Copy the new `androidApp-benchmarkRelease.apk` to `build/bench-8.5/after/`. Build and install the `:baselineprofile` benchmarkRelease APK.
+   - `build/bench-8.5/bin/cmp <tag> 'com.backlog.baselineprofile.Benchmarks' after before` runs all the tests on each build, and `python3 build/bench-8.5/bin/stat.py <tag>` prints the median, P90 and janky frames. Interleave repeats (`after before before after`) where a gap is small. Add `#coldStart[profile]` to the class for one test.
+   - `before/` is the app before the startup changes, with only the libraries' profiles. So `before` with `profile` is what the APK does today, and `none` is the plan's "without".
+   - Keep the Mac quiet meanwhile, with no builds.
+   - If the kept files are gone, rebuild "before" from this branch with the startup changes to `MainActivity`, `QuickAddActivity` and `AppContainer` reverted, and no generated profiles.
+4. The tests: `connectedDebugAndroidTest` in full, `testDebugUnitTest` and `lintDebug`.
+5. Write these Notes properly (the tables, how to regenerate, and that it's done before each release), add the module and its commands to CLAUDE.md, and merge.
+6. Your check on the phone, with the release build: Today, Planned and adding a task.
+
+*Worth knowing*
+- UiAutomator sees a Compose button's description on a child node that isn't clickable. A tap on "Create list" misses while the sheet is still rising, so seeding waits there.
+- `./gradlew :androidApp:tasks` fails on a Compose Preview task (`generateDebugComposePreviewRunfiles`). Whether `main` does the same wasn't checked. Builds and tests aren't affected.
 
 ---
 
