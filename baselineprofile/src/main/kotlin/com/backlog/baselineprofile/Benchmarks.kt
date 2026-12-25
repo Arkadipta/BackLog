@@ -2,6 +2,7 @@ package com.backlog.baselineprofile
 
 import androidx.benchmark.macro.BaselineProfileMode
 import androidx.benchmark.macro.CompilationMode
+import androidx.benchmark.macro.ExperimentalMetricApi
 import androidx.benchmark.macro.FrameTimingMetric
 import androidx.benchmark.macro.StartupMode
 import androidx.benchmark.macro.StartupTimingMetric
@@ -69,9 +70,10 @@ class Benchmarks(@Suppress("unused") private val name: String, private val compi
     }
 
     /** The first time a new process does [journey]: later times run code the JIT has already compiled. */
+    @OptIn(ExperimentalMetricApi::class)
     private fun frames(journey: () -> Unit) = rule.measureRepeated(
         packageName = APP,
-        metrics = listOf(FrameTimingMetric()),
+        metrics = listOf(FrameTimingMetric(), FrameWorkMetric()),
         compilationMode = compilation,
         iterations = OPENS,
         setupBlock = {

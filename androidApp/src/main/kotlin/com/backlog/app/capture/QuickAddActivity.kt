@@ -54,8 +54,7 @@ class QuickAddActivity : ComponentActivity() {
         listening = savedInstanceState?.getBoolean(LISTENING) ?: false
         enableEdgeToEdge()
         val container = appContainer
-        fullyDrawnReporter.addOnReportDrawnListener(container::screenDrawn)
-        container.open(forScreen = true)
+        container.open()
         canListen.value = packageManager.queryIntentActivities(speechIntent(), 0).isNotEmpty()
         val request = CaptureRequest.from(intent)
         // A recreated window keeps its model's text; only a new start brings what it was opened with.
