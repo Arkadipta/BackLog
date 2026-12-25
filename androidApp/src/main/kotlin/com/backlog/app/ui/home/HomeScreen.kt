@@ -1,5 +1,6 @@
 package com.backlog.app.ui.home
 
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -130,6 +131,8 @@ fun HomeScreen(open: (Route) -> Unit) {
     val listActions = graphViewModel { ListActionsViewModel(it) }
     val state by home.state.collectAsStateWithLifecycle()
     val sync = LocalGraph.current.sync?.status?.collectAsStateWithLifecycle()?.value
+    // The app has started once the lists and counts show, not the empty frame before them (8.5 measures it).
+    ReportDrawnWhen { state != null }
     var namingContext by rememberSaveable { mutableStateOf(false) }
     val actions = object : HomeActions {
         override fun open(route: Route) = open(route)

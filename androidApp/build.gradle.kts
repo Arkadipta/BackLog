@@ -5,6 +5,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     // Navigation's type-safe routes (ui/Routes.kt).
     alias(libs.plugins.kotlin.serialization)
+    // Takes the profiles that :baselineprofile makes (8.5).
+    alias(libs.plugins.androidx.baselineprofile)
 }
 
 // The one version of both apps (D55), shared with the Mac target.
@@ -80,7 +82,26 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }
+        // The baseline profile plugin's two copies of release (8.5): the app that
+        // profiles are recorded from, and the one that's benchmarked. The plugin
+        // sets the rest. Named here only for the debug key: it would sign them
+        // with the release key, and they run on an emulator, over debug builds.
+        for (name in listOf("nonMinifiedRelease", "benchmarkRelease")) {
+            create(name) {
+                initWith(getByName("release"))
+                signingConfig = signingConfigs.getByName("debug")
+            }
+        }
     }
+}
+
+// `./gradlew :androidApp:generateBaselineProfile` records the profiles into
+// src/main/generated/baselineProfiles, which is committed. In main, so release
+// and staging both carry them. 8.5's Notes explain.
+baselineProfile {
+    mergeIntoMain = true
+    // R8 puts the startup profile's classes first in the DEX files.
+    dexLayoutOptimization = true
 }
 
 // A release build stops here without the signing properties, rather than
@@ -102,6 +123,9 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkR
 
 dependencies {
     implementation(project(":shared"))
+    baselineProfile(project(":baselineprofile"))
+    // Installs the APK's baseline profile where the app store doesn't: BackLog is sideloaded.
+    implementation(libs.androidx.profileinstaller)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

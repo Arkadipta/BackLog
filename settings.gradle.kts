@@ -23,4 +23,5 @@ dependencyResolutionManagement {
 rootProject.name = "BackLog"
 include(":shared")
 include(":androidApp")
+include(":baselineprofile")
 include(":synctest")

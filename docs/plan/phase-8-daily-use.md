@@ -281,6 +281,55 @@ Tasks 8.1–8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29�
 - Checked by you on the phone with the release build (after 8.4's move): opening Today and Planned, and adding a task, feel snappy.
 
 **Notes:**
+- **To regenerate the profiles: `ANDROID_SERIAL=emulator-5554 ./gradlew :androidApp:generateBaselineProfile`** (`BackLog_API_36`, 15 min), then commit what changed in `androidApp/src/main/generated/baselineProfiles`. **Do it before each release.** Rules for code that has gone are dropped when the APK is built, so an old profile does no harm; it only misses new code.
+- **The `:baselineprofile` module:** `Journeys.kt` (what's done in the app, and the seeding), `ProfileGenerator.kt` (six journeys; `startup` also makes the startup profile), `Benchmarks.kt` and `FrameWorkMetric.kt`. Versions: Benchmark and its plugin 1.5.0, which takes AGP below 10; UiAutomator 2.4.1; ProfileInstaller 1.4.1.
+- **It can't reach the phone:** every `connected…` task in the module stops unless `ANDROID_SERIAL` starts with `emulator-`. It uninstalls BackLog when it's done, as `connectedDebugAndroidTest` does.
+- **The build:** the profiles are merged into `main`, so release and staging both carry them. `nonMinifiedRelease` and `benchmarkRelease` are declared by hand so that they're signed with the debug key; the plugin would have used the release key.
+- **In the APK** (release and staging): `baseline.prof` is 14,956 bytes, against 11,901 with only the libraries' profiles, and `baseline.profm` is there. After R8 the profile has about 1,800 rules for `com.backlog` code. R8 puts the startup classes in a `classes.dex` of their own (2.3 MB, with 3.7 MB in `classes2.dex`).
+- **`reportFullyDrawn`:** Home reports once its lists have loaded, and the quick-add window once its field is there.
+
+**Without the profile and with it** (25 Dec 2026, the API 36 emulator, the build that was merged, order mirrored: profile, none, none, profile). "Without" is `CompilationMode.None`, nothing compiled ahead. 40 starts each:
+
+| Start | Without, median | P90 | With, median | P90 |
+| --- | --- | --- | --- | --- |
+| Cold, first frame | 196 ms | 268 ms | 192 ms | 233 ms |
+| Cold, fully drawn | 369 ms | 418 ms | 288 ms | 336 ms |
+| Warm, first frame | 45 ms | 53 ms | 38 ms | 42 ms |
+| Warm, fully drawn | 84 ms | 115 ms | 67 ms | 74 ms |
+| Quick-add window, cold, first frame | 217 ms | 256 ms | 201 ms | 237 ms |
+| Quick-add window, cold, fully drawn | 253 ms | 294 ms | 239 ms | 266 ms |
+
+The first time a new process opens each (15 openings; 30 for the sheet; Today and Planned ran once each way, not mirrored). Work is the time the main and render threads run for the journey's frames. Missed frames were dropped, or finished late by the app:
+
+| Opening | Measure | Without, median | P90 | With, median | P90 |
+| --- | --- | --- | --- | --- | --- |
+| Today | Work in all | 155 ms | 163 ms | 89 ms | 95 ms |
+| | Heaviest frame | 45 ms | 50 ms | 18 ms | 20 ms |
+| | Missed frames | 3 | 3.6 | 1 | 1 |
+| | `frameDurationCpuMs` | 3.4 ms | 14.5 ms | 18.4 ms | 19.1 ms |
+| | Janky frames | 19% | | 93% | |
+| Planned | Work in all | 155 ms | 160 ms | 87 ms | 91 ms |
+| | Heaviest frame | 44 ms | 46 ms | 18 ms | 19 ms |
+| | Missed frames | 3 | 4 | 1 | 1 |
+| | `frameDurationCpuMs` | 6.0 ms | 19.1 ms | 18.3 ms | 19.2 ms |
+| | Janky frames | 41% | | 86% | |
+| The quick-add sheet | Work in all | 218 ms | 229 ms | 153 ms | 157 ms |
+| | Heaviest frame | 38 ms | 40 ms | 23 ms | 23 ms |
+| | Missed frames | 7 | 11 | 3 | 5 |
+| | `frameDurationCpuMs` | 7.5 ms | 19.0 ms | 3.9 ms | 17.6 ms |
+| | Janky frames | 41% | | 19% | |
+
+- **Don't read the last two measures for Today and Planned.** They're `FrameTimingMetric`'s, and they count waiting for a free buffer. On the emulator the queue can fill at a journey's first frames and stay full: every later frame then waits in `dequeueBuffer` (13 of 16 ms), and Android labels it "Buffer Stuffing", though as many frames are shown. The profile makes that likelier, and the level moves between runs of one APK (18, 22 and 27 ms). `FrameWorkMetric` leaves the waiting out. Whether a phone does the same wasn't checked.
+- **Against the app as it was,** with only the libraries' profiles: cold start to fully drawn is 22 ms faster (310 against 332 ms, 40 starts each, four builds interleaved). Most of the gain in the tables is what the libraries' profiles already gave. Opening Today and Planned was close: 84 to 89 ms of work against 90, and a heaviest frame of 18 to 20 ms against 21 to 22.
+- **The startup trace: nothing was moved.**
+  - Opening the database in `onCreate`, and holding the sweep, the reminders' plan and the widgets until the screen was drawn, was tried on 23 Dec 2026 (`d9bd759`) and looked worth 24 ms. Built on its own and interleaved, it made no difference: 335 against 332 ms with the libraries' profiles, and 308 against 310 with these. It was taken out again.
+  - The time from the first frame to fully drawn is either about 55 ms or 100 to 200. That depends on whether the database is ready for the first frame: if it is, that frame has Home's content and comes later; if not, an empty one comes first. Both are fully drawn at about the same time.
+  - Left alone: WorkManager's initializer (about 4 ms before the first frame), and `SyncController.start`, which must finish before anything can write. The benchmark isn't paired, so what pairing adds to a start isn't measured.
+- **To benchmark again:** install the `benchmarkRelease` APKs of `:androidApp` and `:baselineprofile`, and run `com.backlog.baselineprofile.Benchmarks` with `am instrument` and `-e androidx.benchmark.suppressErrors EMULATOR`. `-e class '…Benchmarks#coldStart[profile]'` runs one test (about 1.5 min). Use one emulator with the Mac otherwise idle, and interleave what's compared: the same APK's cold start moved by 80 ms between runs an hour apart. On this Mac the scripts and results are in `build/bench-8.5/` (gitignored).
+- **Tests:** the UI tests (187, API 36), `testDebugUnitTest` and `lintDebug` pass.
+- UiAutomator sees a Compose button's description on a child node that isn't clickable. A tap on "Create list" misses while the sheet is still rising, so seeding waits there.
+- `./gradlew :androidApp:tasks` fails on a Compose Preview task (`generateDebugComposePreviewRunfiles`). Whether it did before this task wasn't checked. Builds and tests aren't affected.
+- **Still open:** your check on the phone with the release build: opening Today and Planned, and adding a task, feel snappy. The status stays `doing` until then.
 
 ---
 
@@ -308,7 +357,7 @@ Tasks 8.1–8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29�
   - Say in the Notes that `wrangler.jsonc`'s D1 id is your account's. It isn't a secret, but whoever deploys their own replaces it.
 - **The release:**
   - Write `CHANGELOG.md` with 0.1.0's features.
-  - Run `scripts/release.sh`.
+  - Regenerate Android's profiles (8.5's Notes) and commit them, then run `scripts/release.sh`.
   - Draft the GitHub release `v0.1.0` (`gh release create --draft`) with the APK, the Mac zip and `SHA256SUMS`.
   - Publishing the draft and pushing the tag need your go-ahead.
 
