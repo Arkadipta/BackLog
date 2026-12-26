@@ -10,7 +10,7 @@ Tasks 8.1–8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29�
 3. 8.4, the release builds.
 4. 8.5, the profiles. It needs 8.2's sheet and 8.4's R8 build.
 5. 8.6, the README, licences and the first release.
-6. Last, the two low-priority reminder features: 8.7, then 8.8, which reuses 8.7's sub-task lines.
+6. Last, the low-priority reminder features. 8.7 is deferred (26 Dec 2026), so 8.8 goes first and makes the sub-task lines that 8.7 will reuse.
 
 ---
 
@@ -391,6 +391,8 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 ---
 
 ### 8.7 Android: sub-tasks in a reminder's notification
+**Deferred on 26 Dec 2026.** Don't pick it up until its status is back to `todo`.
+
 **Depends on:** 4.4 · **Source:** [dogfood.md](dogfood.md) item 33 · **Decisions:** D56
 
 **Build**
@@ -412,7 +414,7 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 ---
 
 ### 8.8 Android: full-screen reminders
-**Depends on:** 8.7 · **Source:** [dogfood.md](dogfood.md) item 35 · **Decisions:** D56
+**Depends on:** 4.4 · **Source:** [dogfood.md](dogfood.md) item 35 · **Decisions:** D56
 
 **Build**
 - **The setting:** "Full-screen reminders" in Settings › Reminders, off by default, kept in `AppSettings` (per device, not synced). The text under it says it shows only when the phone is locked or asleep.
@@ -421,7 +423,7 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
   - On Android 14 and later, turning the setting on checks `NotificationManager.canUseFullScreenIntent()`. If it's off, a row links to `Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT`, and the setting shows that it's waiting for the permission.
   - Check what One UI grants a sideloaded app by default, and record it.
 - **The screen:** a `ReminderActivity` with `showWhenLocked` and `turnScreenOn`, excluded from Recents, in its own task.
-  - It shows the title, the due text and the sub-tasks (8.7's lines), with Complete, Snooze 10 min, Snooze 1 h and Dismiss.
+  - It shows the title, the due text and the sub-tasks (D56's rules: open first, ☐/☑, at most 6, then "+N more"), with Complete, Snooze 10 min, Snooze 1 h and Dismiss.
   - The buttons use the same intents as the notification's actions, so the notification goes with them.
   - It follows the app's theme, light and dark, and Reduce Motion.
   - Two reminders at once show one after the other, or as a short list. Choose one and say which in the Notes.
@@ -429,8 +431,29 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 
 **Done when**
 - On the emulator, with the screen off and then locked, a reminder turns the screen on and shows full screen. Complete and both snoozes work from it, and each one clears the notification. With the phone in use, it's a heads-up as before. Screenshots of each.
-- With the setting off, or the permission off, nothing changes from 8.7.
+- With the setting off, or the permission off, reminders are as they were before this task.
 - A UI test covers the screen's buttons, started from its intent. Existing reminder tests pass.
 - Checked by you on the phone, locked, with the result in the Notes.
 
 **Notes:**
+- **Order changed (26 Dec 2026):** you deferred 8.7 and asked for 8.8 with the sub-tasks. `ReminderSubtasks` holds D56's rules (open first, at most 6, then "+N more"), so 8.7 can reuse it.
+- **Where things are:** `remind/`. `ReminderActivity` has the window and the queue (`ReminderQueue`), `ReminderScreen` draws it. `AndroidReminderSystem.show` adds the full-screen intent.
+- **The buttons** send the notification's own intents to `ReminderReceiver`. Dismiss is new (`ReminderEvent.Dismiss`): it only clears the notification.
+- **Two at once:** one after the other, the first to ring first. The screen follows `ReminderScheduler.rang` and `dismissed`, so a new one joins and one completed elsewhere leaves, even while the screen is off. A press within 400 ms of a reminder appearing is ignored, so a double tap can't complete the next one too.
+- **The full-screen intent is added only when it's wanted at that moment** (the phone is locked or asleep, and the screen isn't already up). With it always there, Android 16 kept the heads-up pinned while the phone was in use, and opened it full screen when the phone was locked later.
+- **The task shows without unlocking,** whatever the phone's own setting for sensitive notifications says. The setting's text says so.
+- **The permission:** a sideloaded install has it from the start on the API 36 emulator (app op `default`, and `canUseFullScreenIntent()` is true). **One UI's default isn't checked yet.**
+- **Screenshots** (API 36): locked, light and dark; in use; the setting, with and without the permission.
+
+  ![Full-screen reminders](images/8.8-full-screen.png)
+
+- **Real alarms, 26 Dec 2026,** with a PIN set, on API 36 and API 31:
+  - Screen off: the reminder turned the screen on and showed full screen; on API 36 the app's process had been killed first. Complete cleared the notification and went back to the lock screen.
+  - Lock screen on, two reminders 2 to 3 s apart: both came, one after the other. Snooze 10 min, Snooze 1 h and Dismiss each cleared their own, and the two snoozed alarms were set for the right times.
+  - In use: a heads-up, with no full-screen intent, and nothing opened when the phone was then locked.
+  - API 36 only: with the setting off, or the permission off, the screen stayed off and the notification had no full-screen intent. After the screen went off and on, the reminder was still there. Back kept the notifications. The R8 (staging) build rang and completed the same way.
+- **To repeat it:** set a PIN with `adb shell locksettings set-pin 1234` and clear it with `locksettings clear --old 1234`. Clearing leaves the swipe lock screen up, which counts as locked, so swipe it away before testing "in use".
+- **`PreviewsTest` fails on API 31,** at the `list-light` preview. It fails the same way on `main` without this task, so it's left alone here.
+- **Tests:** Android UI, 198 on API 36 and 196 on API 31 (all but `PreviewsTest`). The full runs had 1 and 2 failures, all in `AppTest`: the new setting pushes Contexts and Statuses down the Settings screen, and two tests tapped them without scrolling. They now scroll, and `AppTest` passes on both; the rest wasn't run again after that test-only fix. `FullScreenReminderTest` (5) starts the screen from its own intent, with the real receiver, notifications and database. Unit tests (103) pass, and lint has no issues.
+- **Before a UI test run, keep the emulator's screen on** (`adb shell svc power stayon true`). If it sleeps partway, tests fail with "No compose hierarchies found".
+- **Still open:** your check on the phone, locked: whether One UI allows it from the start (Settings › Reminders and background says if not), and that a reminder shows. The status stays `doing` until then.

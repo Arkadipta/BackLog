@@ -777,10 +777,15 @@ Items 27–28 in [dogfood.md](dogfood.md).
   - Ticking sub-tasks in the notification itself isn't built: it needs a custom layout, which has little room and loses the system's look.
 - **Full screen (8.8).**
   - Settings › Reminders gets "Full-screen reminders", off by default.
-  - When it's on and a reminder fires while the phone is locked or its screen is off, the reminder opens full screen over the lock screen and turns the screen on. It shows the title, the due text and the sub-tasks (as in 8.7), with Complete, Snooze 10 min, Snooze 1 h and Dismiss.
+  - When it's on and a reminder fires while the phone is locked or its screen is off, the reminder opens full screen over the lock screen and turns the screen on. It shows the title, the due text and the sub-tasks (by 8.7's rules), with Complete, Snooze 10 min, Snooze 1 h and Dismiss.
   - While the phone is in use, Android shows it as the usual heads-up notification. That's the system's rule, and it matches Samsung Reminder.
   - It's a notification, not an alarm: its sound is the channel's, played once, and Do Not Disturb applies.
   - On Android 14 and later, turning the setting on checks `canUseFullScreenIntent()`. If the permission is off, the setting links to its page in Settings, and reminders stay ordinary notifications.
+  - *Refined in 8.8 (26 Dec 2026):*
+    - Several reminders show one after the other, the first to ring first, with "1 more reminder after this".
+    - Dismiss clears the notification, as swiping it away does. Leaving by Back or Home keeps it.
+    - If the screen goes off again, the reminder is still there when the phone wakes, unless its task was dealt with meanwhile.
+    - The notification asks for full screen only if the phone is locked or asleep as it rings. Otherwise Android would keep the heads-up up, and open it full screen the next time the phone is locked.
 
 ## Later phases
 
