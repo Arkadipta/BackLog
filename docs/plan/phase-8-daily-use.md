@@ -230,7 +230,7 @@ Tasks 8.1–8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29�
   - The release APK on `BackLog_API_36`, built with debug's localhost-only network config copied into a temporary `src/release/` (deleted afterwards, never committed), because release builds refuse plain HTTP and `wrangler dev` serves it. Code and R8 are the same. It started, added a task with `^12:23am`, scanned the pairing QR through the virtual camera (ML Kit), paired with a local `wrangler dev` and synced both ways with `synctest device`. The reminder rang on time with its three actions. It drew all four widgets (quick add, quick-add bar, Today and Planned, and the list widget after its configure screen), ticking a task on the list widget completed it, and the quick-add window opened from its widget. Logcat's crash buffer stayed empty.
   - Logcat shows `no such table: local_meta` once on a fresh install. A fresh debug build logs the same, so it isn't R8's doing.
   - Tests: shared jvm (554), Android host (540) and macosArm64, the app's unit tests (100) and `lintDebug`, Worker (96) and its type check, Mac (288 in 38 suites).
-- **Moving your phone to the release build (D55).** The phone runs staging, signed with the debug key, which a release-signed APK can't update. Do it when you choose, after the key exists:
+- **Moving your phone to the release build (D55).** Done on 26 Dec 2026; later releases with the same key install over it. The phone ran staging, signed with the debug key, which a release-signed APK can't update. The steps:
   1. **Export JSON:** Settings › Data › Export all tasks. Save it somewhere off the phone, such as Drive or the Mac.
   2. **Sync:** Settings › Sync › Sync now, and wait for "Up to date". Check the Mac has your latest edits.
   3. **Note the pairing:** the Worker's address and whether you sync through the Worker or Syncthing. The secret is on the Mac (Settings › Sync › Show Code), so nothing needs copying from the phone.
@@ -329,7 +329,7 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 - **Tests:** the UI tests (187, API 36), `testDebugUnitTest` and `lintDebug` pass.
 - UiAutomator sees a Compose button's description on a child node that isn't clickable. A tap on "Create list" misses while the sheet is still rising, so seeding waits there.
 - `./gradlew :androidApp:tasks` fails on a Compose Preview task (`generateDebugComposePreviewRunfiles`). Whether it did before this task wasn't checked. Builds and tests aren't affected.
-- **Still open:** your check on the phone with the release build: opening Today and Planned, and adding a task, feel snappy. The status stays `doing` until then.
+- **Checked by you (26 Dec 2026)** on the phone, with the release build: it feels snappy.
 
 ---
 
@@ -386,7 +386,7 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 - **0.1.0's artifacts** were built by `scripts/release.sh` from `a7225dd` in 4 minutes, and are in `dist/` and on the draft release:
   - `BackLog-0.1.0.apk` (8.0 MB): signed by `CN=BackLog` with the certificate in 8.4's Notes, with `baseline.prof` and `baseline.profm`. On the API 36 emulator it installed, started and showed the licence screens, and logcat's crash buffer stayed empty.
   - `BackLog-0.1.0-mac.zip` (8.3 MB): `codesign --verify --deep --strict` passes, and it holds the licence list. It wasn't launched, because your own BackLog was running on the same database.
-- **Still open:** pushing `main`, then publishing the draft `v0.1.0`, both on your go-ahead. **Push first:** publishing makes the tag on GitHub's `main`, which must have this task's commits. 8.3's and 8.5's checks on your phone and Mac are also still open. The status stays `doing` until it's published, or you choose to wait.
+- **Still open:** pushing `main`, then publishing the draft `v0.1.0`, both on your go-ahead. **Push first:** publishing makes the tag on GitHub's `main`, which must have this task's commits. 8.3's checks on your phone and Mac are also still open. The status stays `doing` until it's published, or you choose to wait.
 
 ---
 
