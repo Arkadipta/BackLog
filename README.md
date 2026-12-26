@@ -9,7 +9,7 @@ A fast, private todo app for macOS and Android. Your tasks live on your own devi
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/android-dark.png">
-  <img src="docs/images/android-light.png" alt="The Android app: Home, Today with the day's events, and the calendar">
+  <img src="docs/images/android-light.png" alt="The Android app: Home, Today with the day's events, and a list">
 </picture>
 
 ## Features

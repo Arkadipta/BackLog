@@ -17,7 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLinkStyles
@@ -38,7 +38,7 @@ import kotlinx.coroutines.withContext
 /** Every library in the app, null until read. */
 @Composable
 private fun rememberLibraries(): List<Library>? {
-    val resources = LocalContext.current.applicationContext.resources
+    val resources = LocalResources.current
     val libraries by produceState<List<Library>?>(null) { value = withContext(Dispatchers.IO) { resources.libraries() } }
     return libraries
 }
@@ -124,14 +124,14 @@ private fun PaddingValues.plusBottom(): PaddingValues {
 
 @Preview(name = "Open-source licences, dark", widthDp = 390, heightDp = 880)
 @Composable
-internal fun LicencesDark() = PreviewSurface { Licences(LocalContext.current.resources.libraries(), {}, {}) }
+internal fun LicencesDark() = PreviewSurface { Licences(LocalResources.current.libraries(), {}, {}) }
 
 @Preview(name = "Open-source licences, light", widthDp = 390, heightDp = 880)
 @Composable
-internal fun LicencesLight() = PreviewSurface(Tone.LIGHT) { Licences(LocalContext.current.resources.libraries(), {}, {}) }
+internal fun LicencesLight() = PreviewSurface(Tone.LIGHT) { Licences(LocalResources.current.libraries(), {}, {}) }
 
 @Preview(name = "A library's licence, dark", widthDp = 390, heightDp = 880)
 @Composable
 internal fun LicenceDark() = PreviewSurface {
-    Licence(LocalContext.current.resources.libraries().find { it.id == "org.slf4j:slf4j-api" }, {})
+    Licence(LocalResources.current.libraries().find { it.id == "org.slf4j:slf4j-api" }, {})
 }

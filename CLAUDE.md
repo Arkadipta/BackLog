@@ -4,6 +4,7 @@ A personal todo app: a Kotlin Multiplatform core (`shared/`) with a SwiftUI Mac 
 
 - Spec: [Personal_Todo_App_Spec_v1.md](Personal_Todo_App_Spec_v1.md)
 - Build plan and task status: [docs/plan/README.md](docs/plan/README.md)
+- For people using the app: [README.md](README.md), [worker/README.md](worker/README.md) (deploying a Worker) and [CHANGELOG.md](CHANGELOG.md). Update them when what they describe changes.
 - Decisions and spec deltas: [docs/plan/decisions.md](docs/plan/decisions.md). Where it disagrees with the spec, decisions.md wins.
 
 ## Session protocol
@@ -48,6 +49,7 @@ The shared module uses AGP 9's Android-KMP library plugin (`com.android.kotlin.m
 | Android debug APK | `./gradlew :androidApp:assembleDebug` (APK in `androidApp/build/outputs/apk/debug/`) |
 | Android staging APK: R8 like release, debug key, installs over a debug build | `./gradlew :androidApp:assembleStaging` |
 | A release of both apps into `dist/` (APK, Mac zip, `SHA256SUMS`) | `scripts/release.sh`. Needs a clean tree, an untagged version and the release key (8.4's Notes) |
+| The licence lists, after changing any dependency (8.6) | `scripts/licences.py`, then commit what changed. `scripts/release.sh` refuses to run while they're out of date |
 | Android unit tests and lint | `./gradlew :androidApp:testDebugUnitTest :androidApp:lintDebug` |
 | Android UI tests, **emulator only** | `ANDROID_SERIAL=emulator-5554 ./gradlew :androidApp:connectedDebugAndroidTest`. Without the serial it runs on every attached device, and it uninstalls the app afterwards, with its data. Never let it reach the user's phone |
 | Android's baseline and startup profiles, **emulator only** (15 min, before each release) | `ANDROID_SERIAL=emulator-5554 ./gradlew :androidApp:generateBaselineProfile`, then commit `androidApp/src/main/generated/baselineProfiles` (8.5's Notes) |
@@ -82,6 +84,7 @@ During macOS linking, Kotlin/Native prints many `warning: could not open …/std
   - `synctest/build/install/synctest/bin/synctest device --db FILE (--url URL | --folder DIR) [--secret S] [--name N] [--clock-offset-days N] sync|add TITLE|delete ID|tasks|dump|calendar FROM TO|reschedule ID DATE [TIME]|purge|devices` acts as one device that keeps its database between runs (for 3.5). `calendar` prints the days as the calendars show them, so a client's calendar can be compared with it (5.2). A new database with `--clock-offset-days -91` stamps what it does before its first sync 91 days back, which makes a tombstone old enough to purge with no write to D1; pass the same N on every run with that database (6.1b). `--folder DIR` syncs through a shared folder instead, as a device on Syncthing (6.3). Build it with `./gradlew :synctest:installDist`.
 - `androidApp/`: Compose app, `applicationId` `com.backlog.app`, minSdk 31. 4.1's Notes explain its structure.
   - Release and staging builds run R8 (8.4). A class that a library creates by reflection needs its constructor kept in `proguard-rules.pro`, as ML Kit's registrars and Glance's `ActionCallback` do. Check a new one with `dexdump` on the staging APK. The release key comes from `backlog.release.*` Gradle properties, never from the repository; without them a release build stops.
+  - Open-source licences (8.6): AboutLibraries and `GoogleNotices` (`build.gradle.kts`) write `res/raw/aboutlibraries.json` and `google_notices.json` at build time, and `licences/` adds texts that POMs lack. `Licences.kt` reads them. The Mac's `Resources/Licences.json` and `THIRD_PARTY_NOTICES.md` come from `scripts/licences.py`; never edit them by hand.
   - `data/` has the hand-made dependency injection (`AppContainer`, `AppGraph`), settings and `Writes`; `ui/` has a package per area. Every write goes through `graph.writes.launch`, which also shows the Undo snackbar (with `undo = false`, the message alone).
   - Icons are Material Symbols drawables in `res/drawable`; 4.1's Notes say where they come from. A list icon needs an entry in both `ListIcon` (ListStyle.kt) and `ListIcons.all` (ListStyle.swift), under the SF Symbol name.
   - The app icon (8.3, D54) is `mipmap-anydpi/ic_launcher.xml` and its three `ic_launcher_*` layers, the same drawing as the Mac's `AppIcon.icon`: change both together. Notifications use `ic_backlog`, its 24 dp version. `ic_checklist` is for sub-tasks.
