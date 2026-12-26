@@ -7,14 +7,17 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.backlog.app.data.AppSettings
 import com.backlog.app.remind.ReminderSystem
 import com.backlog.app.ui.common.rememberCanNotify
 import com.backlog.app.ui.common.rememberReminderSetting
 
 /** The phone's own settings that can silence or delay BackLog (4.4). */
 @Composable
-internal fun RemindersSettings() {
+internal fun RemindersSettings(settings: AppSettings) {
     val context = LocalContext.current
     SettingsRow("Notifications", if (rememberCanNotify()) "On" else "Off, so reminders don’t show") {
         context.openFirst(notificationSettings(context), appDetails(context))
@@ -25,6 +28,7 @@ internal fun RemindersSettings() {
             context.openFirst(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, context.packageUri), appDetails(context))
         }
     }
+    FullScreenReminders(settings)
     val samsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
     SettingsRow(
         if (samsung) "Never sleeping apps" else "Battery",
@@ -32,6 +36,27 @@ internal fun RemindersSettings() {
         else "Let BackLog run without battery optimisation, so its work in the background isn’t delayed",
     ) {
         context.openFirst(neverSleepingApps, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), appDetails(context))
+    }
+}
+
+/** The switch (8.8, D56) and, where Android doesn't allow it, the way to the phone's own switch for it. */
+@Composable
+private fun FullScreenReminders(settings: AppSettings) {
+    val context = LocalContext.current
+    val on by settings.fullScreenReminders.collectAsStateWithLifecycle()
+    val waiting = on && !rememberReminderSetting(ReminderSystem::canShowFullScreen)
+    SwitchRow(
+        "Full-screen reminders",
+        if (waiting) "Waiting for the permission below. Until then, reminders are ordinary notifications"
+        else "Only while the phone is locked or asleep. The task shows without unlocking",
+        on,
+        settings::setFullScreenReminders,
+    )
+    // Only from Android 14 can it be off.
+    if (waiting && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        SettingsRow("Allow full-screen notifications", "Off in the phone’s settings") {
+            context.openFirst(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, context.packageUri), notificationSettings(context), appDetails(context))
+        }
     }
 }
 

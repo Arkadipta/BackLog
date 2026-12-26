@@ -109,6 +109,16 @@ class AppSettings(context: Context, name: String = "settings") {
         prefs.edit { putStringSet(HIDDEN_CALENDARS, hidden) }
     }
 
+    private val _fullScreenReminders = MutableStateFlow(prefs.getBoolean(FULL_SCREEN_REMINDERS, false))
+
+    /** A reminder opens over the lock screen while the phone is locked or asleep (8.8, D56). Off by default. */
+    val fullScreenReminders: StateFlow<Boolean> = _fullScreenReminders.asStateFlow()
+
+    fun setFullScreenReminders(on: Boolean) {
+        _fullScreenReminders.value = on
+        prefs.edit { putBoolean(FULL_SCREEN_REMINDERS, on) }
+    }
+
     private val _listFilters = MutableStateFlow(byList(LIST_FILTER))
 
     /** Each list's filter (5.8, D41), by list id, as `TaskFilter.encode` wrote it. A list without one isn't here. */
@@ -207,6 +217,7 @@ class AppSettings(context: Context, name: String = "settings") {
         private const val HIDES_DECLINED_EVENTS = "hidesDeclinedEvents"
         private const val HIDDEN_CALENDARS = "hiddenCalendarIds"
         private const val SCHEDULE_COLLAPSED = "scheduleCollapsed"
+        private const val FULL_SCREEN_REMINDERS = "fullScreenReminders"
         private const val LIST_FILTER = "listFilter."
         private const val LIST_SORT = "listSort."
         private const val ALL_CLEAR = "allClear"

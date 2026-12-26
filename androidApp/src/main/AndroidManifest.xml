@@ -14,6 +14,12 @@
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!--
+      Full-screen reminders (8.8), a setting that's off by default. From Android
+      14 the user can turn the permission off, and Google Play grants it only to
+      alarm and calling apps, but BackLog is sideloaded.
+    -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <!-- Sync (4.5). The second lets it wait until the phone is online. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -169,6 +175,21 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!--
+          A reminder over the lock screen (8.8). Only its notification opens it, so
+          it isn't exported. One instance, which gets every later reminder too; its
+          own task, out of Recents, so the app's screens never show without unlocking.
+        -->
+        <activity
+            android:name=".remind.ReminderActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/reminder"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:turnScreenOn="true" />
 
         <!-- Has Play services fetch the pairing code's scanner early, where it can (4.5). -->
         <meta-data

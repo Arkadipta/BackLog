@@ -15,15 +15,18 @@ import com.backlog.app.sync.SyncSystem
 import com.backlog.app.ui.Route
 import com.backlog.app.widget.ListWidgets
 import com.backlog.app.widget.WidgetSystem
+import com.backlog.remind.PlannedReminder
 import com.backlog.repo.UndoSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -70,6 +73,15 @@ class AppContainer(
     val state: StateFlow<DataState> = _state.asStateFlow()
 
     private val scheduler = reminderSystem?.let { ReminderScheduler(it, pendingReminders) }
+
+    /** Each reminder as its notification shows: for the full-screen reminder (8.8). */
+    val rangReminders: Flow<PlannedReminder> get() = scheduler?.rang ?: emptyFlow()
+
+    /** The id of each reminder taken off the screen: for the full-screen reminder (8.8). */
+    val dismissedReminders: Flow<String> get() = scheduler?.dismissed ?: emptyFlow()
+
+    /** The ids of the reminders on screen now. */
+    fun shownReminders(): Set<String> = reminderSystem?.shownIds().orEmpty()
 
     /** A reminder or a widget was tapped: the screen it opens, until the UI has shown it. */
     val toOpen = MutableStateFlow<Route?>(null)
@@ -131,6 +143,8 @@ class AppContainer(
     suspend fun handle(event: ReminderEvent) {
         val scheduler = scheduler ?: return
         if (event is ReminderEvent.Ring) scheduler.ring(event.reminder)
+        // Nothing about the task changes, so there's nothing to plan.
+        if (event is ReminderEvent.Dismiss) return scheduler.dismiss(event.taskId)
         val data = graph().data
         when (event) {
             // Once a day, though the process may not be running at midnight (5.22).
@@ -151,7 +165,7 @@ class AppContainer(
                 graph().events.timeChanged()
             }
             // Every one plans again below, which also brings in what has come within 14 days.
-            is ReminderEvent.Ring, ReminderEvent.AlarmsLost -> Unit
+            is ReminderEvent.Ring, is ReminderEvent.Dismiss, ReminderEvent.AlarmsLost -> Unit
         }
         scheduler.replan(data.reminders, afresh = event == ReminderEvent.AlarmsLost)
         // Complete and Snooze changed a task; a new day or zone moved Today; the daily sweep deleted some.

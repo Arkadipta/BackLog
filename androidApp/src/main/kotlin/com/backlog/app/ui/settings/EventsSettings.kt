@@ -112,7 +112,7 @@ private fun Calendars(graph: AppGraph) {
 }
 
 @Composable
-private fun SwitchRow(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
     ListItem(
         supportingContent = { Text(detail) },
         trailingContent = { Switch(on, onCheckedChange = null) },

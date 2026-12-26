@@ -29,6 +29,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.backlog.app.events.EventColorsPreview
+import com.backlog.app.remind.ReminderFullScreenBlack
+import com.backlog.app.remind.ReminderFullScreenDark
+import com.backlog.app.remind.ReminderFullScreenLandscape
+import com.backlog.app.remind.ReminderFullScreenLargeText
+import com.backlog.app.remind.ReminderFullScreenLight
 import com.backlog.app.ui.calendar.CalendarAgendaBlack
 import com.backlog.app.ui.calendar.CalendarAgendaDark
 import com.backlog.app.ui.calendar.CalendarAgendaLargeText
@@ -180,6 +185,11 @@ class PreviewsTest {
         Shown("calendar-agenda-light", 1000.dp) { CalendarAgendaLight() },
         Shown("calendar-agenda-black", 1000.dp) { CalendarAgendaBlack() },
         Shown("calendar-agenda-large-text", 1200.dp) { CalendarAgendaLargeText() },
+        Shown("reminder-dark", 844.dp) { ReminderFullScreenDark() },
+        Shown("reminder-light", 844.dp) { ReminderFullScreenLight() },
+        Shown("reminder-black", 844.dp) { ReminderFullScreenBlack() },
+        Shown("reminder-large-text", 844.dp) { ReminderFullScreenLargeText() },
+        Shown("reminder-landscape", 390.dp, 844.dp) { ReminderFullScreenLandscape() },
     )
 
     @Test fun theStatusCheckboxPreviewShowsAllFiveCategories() {
@@ -376,6 +386,15 @@ class PreviewsTest {
                     for (text in listOf("Tasks", "Do laundry", "Water the plants")) assertTrue(text, isShown(text))
                     assertTrue(top(eventMatcher("Lunch with Alex")) < top(hasText("Tasks")))
                     assertTrue(top(hasText("Tasks")) < top(hasText("Do laundry")))
+                }
+                "reminder-dark", "reminder-light", "reminder-black", "reminder-large-text", "reminder-landscape" -> {
+                    for (text in listOf("Pack for the Goa trip", "Due today 17:00", "Complete", "Snooze 10 min", "Snooze 1 h", "Dismiss")) {
+                        assertTrue(text, isShown(text))
+                    }
+                    val subtasks = preview.name != "reminder-black"
+                    for (text in listOf("3/8", "Chargers", "Passport", "+2 more")) assertEquals(text, subtasks, isShown(text))
+                    // Open ones come first, so a done one is what's left out.
+                    assertFalse(isShown("Water the plants"))
                 }
                 "task-details-subtask" -> {
                     assertTrue(isShown("Sub-task of"))

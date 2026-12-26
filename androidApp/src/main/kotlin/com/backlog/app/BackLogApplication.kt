@@ -3,6 +3,7 @@ package com.backlog.app
 import android.app.Application
 import android.content.Context
 import com.backlog.app.data.AppContainer
+import com.backlog.app.data.AppSettings
 import com.backlog.app.events.AndroidEventSource
 import com.backlog.app.remind.AndroidReminderSystem
 import com.backlog.app.remind.Channels
@@ -18,9 +19,11 @@ class BackLogApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         Channels.create(this)
+        val settings = AppSettings(this)
         container = AppContainer(
             this,
-            reminderSystem = AndroidReminderSystem(this),
+            settings,
+            reminderSystem = AndroidReminderSystem(this, fullScreen = { settings.fullScreenReminders.value }),
             syncSystem = AndroidSyncSystem(this),
             widgetSystem = AndroidWidgetSystem(this),
             eventSource = AndroidEventSource(this),

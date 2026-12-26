@@ -26,6 +26,7 @@ import com.backlog.repo.TaskDraft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -262,6 +263,9 @@ class RemindersTest : AppHarness() {
         assertEquals(ReminderEvent.Complete("018f-a"), ReminderIntents.parse(ReminderIntents.complete(context, id)))
         assertEquals(ReminderEvent.Snooze("018f-a", 10), ReminderIntents.parse(ReminderIntents.snooze10(context, id)))
         assertEquals(ReminderEvent.Snooze("018f-a", 60), ReminderIntents.parse(ReminderIntents.snooze60(context, id)))
+        assertEquals(ReminderEvent.Dismiss("018f-a"), ReminderIntents.parse(ReminderIntents.dismiss(context, id)))
+        for (reminder in listOf(full, bare)) assertEquals(reminder, ReminderIntents.reminderToShow(ReminderIntents.fullScreen(context, reminder)))
+        assertNull(ReminderIntents.reminderToShow(ReminderIntents.ring(context, full)))
         assertEquals("018f-a", ReminderIntents.taskToOpen(ReminderIntents.openTask(context, MainActivity::class.java, id)))
         assertEquals(ReminderEvent.AlarmsLost, ReminderIntents.parse(Intent(Intent.ACTION_BOOT_COMPLETED)))
         assertEquals(ReminderEvent.TimeChanged, ReminderIntents.parse(Intent(Intent.ACTION_TIMEZONE_CHANGED)))
@@ -289,6 +293,70 @@ class RemindersTest : AppHarness() {
             android.dismiss(reminder.notificationId)
         }
         eventually { reminder.notificationId !in android.shownIds() }
+    }
+
+    @Test fun dismissClearsTheNotificationAndLeavesTheTask() {
+        val id = add("Call bank", now() + HOUR)
+        val app = startProcess()
+        app.receive(ReminderEvent.Daily)
+        app.ring(id)
+        val before = task(id)
+        app.receive(ReminderEvent.Dismiss(id))
+        assertFalse(isOnScreen(id))
+        assertEquals(before, task(id))
+        // It has rung, so no later plan shows it again.
+        startProcess().receive(ReminderEvent.AlarmsLost)
+        assertFalse(isOnScreen(id))
+    }
+
+    /** While the full-screen reminder is up, it's told of each one that rings and each that goes. */
+    @Test fun ringingAndDismissingAreAnnounced() {
+        val app = startProcess()
+        val heard = java.util.concurrent.CopyOnWriteArrayList<String>()
+        app.scope.launch { app.rangReminders.collect { heard += "rang ${it.title}" } }
+        app.scope.launch { app.dismissedReminders.collect { heard += "gone $it" } }
+        val id = add("Call bank", now() + HOUR)
+        app.receive(ReminderEvent.Daily)
+        app.ring(id)
+        eventually { heard.toList() == listOf("rang Call bank") }
+        runBlocking { data.tasks.complete(id) }
+        eventually { heard.toList() == listOf("rang Call bank", "gone reminder:$id") }
+    }
+
+    /** Only with the setting on, and the phone locked or asleep. */
+    @Test fun onlyTheSettingMakesANotificationFullScreen() {
+        allowNotifications()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val reminder = PlannedReminder("ui-test-full", "Call bank", System.currentTimeMillis(), null, null)
+        for ((on, away) in listOf(false to true, true to false, true to true)) {
+            val android = AndroidReminderSystem(context, fullScreen = { on }, isAway = { away })
+            assertTrue("a sideloaded app has it from the start", android.canShowFullScreen())
+            try {
+                android.show(reminder)
+                eventually { reminder.notificationId in android.shownIds() }
+                val shown = manager.activeNotifications.single { it.tag == reminder.notificationId }.notification
+                assertEquals("on: $on, away: $away", on && away, shown.fullScreenIntent != null)
+                assertEquals(listOf("Complete", "Snooze 10 min", "Snooze 1 h"), shown.actions.map { it.title.toString() })
+            } finally {
+                android.dismiss(reminder.notificationId)
+            }
+            eventually { reminder.notificationId !in android.shownIds() }
+        }
+    }
+
+    @Test fun theSettingSaysWhenItWaitsForThePermission() {
+        system.fullScreenAllowed = false
+        settings.askedToNotify = true
+        launch(system).also { containers += it }
+        compose.onNodeWithContentDescription("Settings").performClick()
+        shown("Full-screen reminders").performScrollTo()
+        assertFalse("off by default", settings.fullScreenReminders.value)
+        assertFalse(isShown("Allow full-screen notifications"))
+        compose.onNodeWithText("Full-screen reminders").performClick()
+        assertTrue(settings.fullScreenReminders.value)
+        eventually { compose.onAllNodes(hasText("Waiting for the permission", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        // Before Android 14 the permission can't be off, so there's nowhere to go.
+        assertEquals(Build.VERSION.SDK_INT >= 34, isShown("Allow full-screen notifications"))
     }
 
     /** Android drops a group's children with its summary, and Android 16 makes its own group where there's none. */
