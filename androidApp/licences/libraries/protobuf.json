@@ -1,0 +1,9 @@
+{
+  "uniqueId": "androidx.glance:glance-appwidget-external-protobuf",
+  "name": "Glance AppWidget Protobuf",
+  "description": "Protocol Buffers, repackaged for Glance",
+  "website": "https://developer.android.com/jetpack/androidx/releases/glance",
+  "licenses": [
+    "protobuf-BSD-3-Clause"
+  ]
+}

@@ -60,6 +60,7 @@ private struct GeneralSettings: View {
     @Bindable var settings: AppSettings
     let lists: [TaskList]
     @State private var login = LaunchAtLogin()
+    @State private var showsLicences = false
     @Environment(\.controlActiveState) private var activeState
 
     var body: some View {
@@ -96,12 +97,18 @@ private struct GeneralSettings: View {
                 KeyboardShortcuts.Recorder("Quick add", name: .quickAdd)
                 KeyboardShortcuts.Recorder("Show main window", name: .showMainWindow)
             }
+            Section {
+                LabeledContent("Open-source licences") {
+                    Button("Show…") { showsLicences = true }
+                }
+            }
         }
         .formStyle(.grouped)
         .scrollDisabled(true)
         .fixedSize(horizontal: false, vertical: true)
         // The user may have changed it in System Settings meanwhile.
         .onChange(of: activeState, initial: true) { login.refresh() }
+        .sheet(isPresented: $showsLicences) { LicencesView() }
     }
 
     @ViewBuilder

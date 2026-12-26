@@ -28,3 +28,7 @@ sealed interface Route
 @Serializable data object ContextsSettingsRoute : Route
 
 @Serializable data object StatusesSettingsRoute : Route
+
+@Serializable data object LicencesRoute : Route
+
+@Serializable data class LicenceRoute(val libraryId: String) : Route

@@ -30,3 +30,8 @@ node_modules/
 
 # Release artifacts (scripts/release.sh, 8.4)
 dist/
+
+# Signing keys never go in the repository (D55)
+*.jks
+*.keystore
+*.p12

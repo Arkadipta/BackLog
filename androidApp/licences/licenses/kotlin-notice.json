@@ -1,0 +1,6 @@
+{
+  "hash": "kotlin-notice",
+  "name": "Kotlin NOTICE",
+  "url": "https://github.com/JetBrains/kotlin/blob/master/license/NOTICE.txt",
+  "content": "   =========================================================================\n   ==  NOTICE file corresponding to the section 4 d of                    ==\n   ==  the Apache License, Version 2.0,                                   ==\n   ==  in this case for the Kotlin Compiler distribution.                 ==\n   =========================================================================\n\n   Kotlin Compiler\n   Copyright 2010-2024 JetBrains s.r.o and respective authors and developers"
+}

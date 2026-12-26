@@ -45,6 +45,9 @@ androidxBenchmark = "1.5.0"
 androidxProfileInstaller = "1.4.1"
 androidxUiAutomator = "2.4.1"
 
+# Lists the libraries and licences that each app ships (8.6). Only its Gradle plugin is used.
+aboutLibraries = "15.3.0"
+
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
@@ -109,3 +112,4 @@ androidx-baselineprofile = { id = "androidx.baselineprofile", version.ref = "and
 android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 skie = { id = "co.touchlab.skie", version.ref = "skie" }
 sqldelight = { id = "app.cash.sqldelight", version.ref = "sqldelight" }
+aboutlibraries-android = { id = "com.mikepenz.aboutlibraries.plugin.android", version.ref = "aboutLibraries" }

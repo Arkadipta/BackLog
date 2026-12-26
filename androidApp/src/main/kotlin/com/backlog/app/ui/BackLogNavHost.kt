@@ -20,6 +20,8 @@ import com.backlog.app.ui.lists.DateScreen
 import com.backlog.app.ui.lists.ListScreen
 import com.backlog.app.ui.search.SearchScreen
 import com.backlog.app.ui.settings.ContextsSettingsScreen
+import com.backlog.app.ui.settings.LicenceScreen
+import com.backlog.app.ui.settings.LicencesScreen
 import com.backlog.app.ui.settings.SettingsScreen
 import com.backlog.app.ui.settings.StatusesSettingsScreen
 import com.backlog.app.ui.settings.SyncSettingsScreen
@@ -66,6 +68,8 @@ fun BackLogNavHost(toOpen: MutableStateFlow<Route?>) {
         composable<SyncSettingsRoute> { SyncSettingsScreen(back) }
         composable<ContextsSettingsRoute> { ContextsSettingsScreen(back) }
         composable<StatusesSettingsRoute> { StatusesSettingsScreen(back) }
+        composable<LicencesRoute> { LicencesScreen(open, back) }
+        composable<LicenceRoute> { LicenceScreen(it.toRoute<LicenceRoute>().libraryId, back) }
     }
     // After NavHost, which sets the graph this navigates in.
     LaunchedEffect(nav, toOpen) {

@@ -34,6 +34,9 @@ fi
 export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 
+# The licences that both apps show must be those of what they ship (8.6).
+scripts/licences.py --check || fail "the licence lists are out of date"
+
 dist="$root/dist"
 rm -rf "$dist"
 mkdir -p "$dist"

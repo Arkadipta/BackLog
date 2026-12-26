@@ -1,0 +1,9 @@
+{
+  "uniqueId": "org.publicsuffix:list",
+  "name": "Public Suffix List",
+  "description": "Included in OkHttp. Its source is at publicsuffix.org/list",
+  "website": "https://publicsuffix.org/list/",
+  "licenses": [
+    "MPL-2.0"
+  ]
+}

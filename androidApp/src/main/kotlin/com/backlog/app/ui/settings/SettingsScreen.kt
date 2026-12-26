@@ -42,6 +42,7 @@ import com.backlog.app.R
 import com.backlog.app.data.AppSettings
 import com.backlog.app.data.ThemeMode
 import com.backlog.app.ui.ContextsSettingsRoute
+import com.backlog.app.ui.LicencesRoute
 import com.backlog.app.ui.Route
 import com.backlog.app.ui.StatusesSettingsRoute
 import com.backlog.app.ui.SyncSettingsRoute
@@ -96,6 +97,9 @@ fun SettingsScreen(open: (Route) -> Unit, onBack: () -> Unit) {
 
             SettingsHeader("Data")
             Data(scroll)
+
+            SettingsHeader("About")
+            SettingsRow("Open-source licences", "The code BackLog is built with", chevron = true) { open(LicencesRoute) }
         }
     }
 
@@ -178,7 +182,7 @@ private fun Data(scroll: ScrollState) {
         import.launch(arrayOf("*/*"))
     }
     outcome?.let {
-        // It's the last thing on the screen, so it would appear below the fold.
+        // It's near the end of the screen, so it would appear below the fold.
         LaunchedEffect(it) {
             withFrameNanos { } // laid out, so maxValue counts it
             scroll.animateScrollTo(scroll.maxValue)

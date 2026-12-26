@@ -1,0 +1,9 @@
+{
+  "uniqueId": "com.google.fonts:material-symbols",
+  "name": "Material Symbols",
+  "description": "The icons, by Google",
+  "website": "https://github.com/google/material-design-icons",
+  "licenses": [
+    "Apache-2.0"
+  ]
+}

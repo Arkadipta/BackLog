@@ -1,0 +1,9 @@
+{
+  "uniqueId": "org.slf4j:slf4j-api",
+  "name": "SLF4J API Module",
+  "description": "The slf4j API",
+  "website": "https://www.slf4j.org",
+  "licenses": [
+    "slf4j-MIT"
+  ]
+}
