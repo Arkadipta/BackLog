@@ -1,4 +1,8 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
 import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
     alias(libs.plugins.android.application)
@@ -7,6 +11,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     // Takes the profiles that :baselineprofile makes (8.5).
     alias(libs.plugins.androidx.baselineprofile)
+    // Writes res/raw/aboutlibraries.json, which Settings' Open-source licences reads (8.6).
+    alias(libs.plugins.aboutlibraries.android)
 }
 
 // The one version of both apps (D55), shared with the Mac target.
@@ -102,6 +108,75 @@ baselineProfile {
     mergeIntoMain = true
     // R8 puts the startup profile's classes first in the DEX files.
     dexLayoutOptimization = true
+}
+
+// Settings' Open-source licences (8.6). The plugin reads every library's licence
+// from its POM into res/raw/aboutlibraries.json. licences/ adds what a POM
+// doesn't say: the icons, the list inside OkHttp, and texts that name their
+// copyright holders.
+aboutLibraries {
+    offlineMode = true
+    collect {
+        configPath = file("licences")
+    }
+}
+
+/**
+ * Google's own libraries carry the notices of the code inside them as
+ * third_party_licenses.json (names and byte ranges) and .txt. This gathers them
+ * into res/raw/google_notices.json, in the shape of aboutlibraries.json.
+ */
+abstract class GoogleNotices : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val aars: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun gather() {
+        val texts = sortedMapOf<String, String>()
+        val notices = sortedMapOf<String, MutableSet<String>>(String.CASE_INSENSITIVE_ORDER)
+        for (aar in aars.files.filter { it.extension == "aar" }) {
+            ZipFile(aar).use { zip ->
+                val index = zip.getEntry("third_party_licenses.json") ?: return@use
+                val all = zip.getInputStream(zip.getEntry("third_party_licenses.txt")).readBytes()
+                val ranges = JsonSlurper().parse(zip.getInputStream(index)) as Map<*, *>
+                for ((name, range) in ranges) {
+                    val start = ((range as Map<*, *>)["start"] as Number).toInt()
+                    val text = String(all, start, (range["length"] as Number).toInt(), Charsets.UTF_8).trim()
+                    val hash = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+                        .take(8).joinToString("") { "%02x".format(it) }
+                    texts[hash] = text
+                    notices.getOrPut(name as String) { sortedSetOf() } += hash
+                }
+            }
+        }
+        val json = mapOf(
+            "libraries" to notices.map { (name, hashes) ->
+                mapOf("uniqueId" to "google-notice:$name", "name" to name, "licenses" to hashes)
+            },
+            "licenses" to texts.mapValues { (hash, text) -> mapOf("hash" to hash, "name" to "Licence", "content" to text) },
+        )
+        output.file("raw/google_notices.json").get().asFile.apply { parentFile.mkdirs() }
+            .writeText(JsonOutput.toJson(json))
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val notices = tasks.register<GoogleNotices>("gather${variant.name.replaceFirstChar(Char::uppercase)}GoogleNotices") {
+            aars.from(
+                variant.runtimeConfiguration.incoming.artifactView {
+                    attributes { attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "aar") }
+                    componentFilter { it is ModuleComponentIdentifier && it.group.startsWith("com.google.") }
+                    lenient(true)
+                }.files,
+            )
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(notices, GoogleNotices::output)
+    }
 }
 
 // A release build stops here without the signing properties, rather than

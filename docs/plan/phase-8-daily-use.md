@@ -368,6 +368,25 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 - The draft release has the three files, and you published it, or chose to wait.
 
 **Notes:**
+- **Licence (26 Dec 2026):** MIT, your pick (D55). `LICENSE` has your name and 2026; source files have no headers.
+- **Where the licence lists come from:**
+  - **Android, at build time.** AboutLibraries 15.3.0 works with AGP 9.5. It reads each library's POM into `res/raw/aboutlibraries.json`, offline (`offlineMode`), so builds don't depend on the network. `androidApp/licences/` holds what a POM lacks: the texts of Apache 2.0, MPL 2.0, SLF4J's MIT and protobuf's BSD, Kotlin's NOTICE, Material Symbols, and the Public Suffix List inside OkHttp.
+  - **Google's own libraries** (Play services, ML Kit) carry the notices of the code inside them. `GoogleNotices` in `androidApp/build.gradle.kts` gathers them into `res/raw/google_notices.json`: 62 names, about 100 KB compressed. ML Kit's and the Android SDK's own terms are links, because Google publishes no text to include.
+  - **The Mac, by script.** AboutLibraries finds nothing for `macosArm64`, so `scripts/licences.py` lists the framework's libraries from Gradle and the Swift packages from `project.yml`, and writes `macApp/BackLog/Resources/Licences.json`. The Kotlin runtime in the Mac binary has no mimalloc or libbacktrace (checked with `nm`), so Kotlin's own licence and NOTICE cover it.
+  - The same script writes `THIRD_PARTY_NOTICES.md`: 43 libraries on the Mac and 171 on Android.
+- **To refresh them:** run `scripts/licences.py` after changing any dependency, and commit the result (about 5 s). It stops at a library whose licence has no text. `scripts/release.sh` runs it with `--check` and stops if the lists are out of date.
+- **In the apps:** Android's Settings › About › Open-source licences, and the Mac's Settings › General › Open-source licences › Show…. ![Both apps' licence screens](images/8.6-licences.png)
+- **Secrets scan (26 Dec 2026):** gitleaks 8.30.1 over every branch, 250 commits. It flagged 4 strings, all test values: the fixed test secret (bytes 0 to 31) in `synctest`, and values derived from it in `SyncSecretTest`. A separate search of the history found no keystore, `.dev.vars`, `local.properties` or database file, no signing password, no real Worker address and no personal email address. `.gitignore` now also covers `*.jks`, `*.keystore` and `*.p12`.
+- **`wrangler.jsonc`'s D1 id is your account's.** It isn't a secret: it's no use without your Cloudflare login. Whoever deploys their own Worker replaces it, as `worker/README.md` says.
+- **The README's images** are preview data, never real tasks. Android's are `PreviewsTest`'s PNGs. The Mac's are `InspectorPreviewKind.everything` in a hosted window, photographed with `screencapture -l<window id>`: the PNGs that the tests save don't draw translucent areas, so the sidebar comes out black.
+- **A lost device** needs an empty Worker database as well as a new secret, because the old values are sealed with the old one. `worker/README.md` says how. This follows from D18 and wasn't rehearsed.
+- **From a clean clone (26 Dec 2026),** following the README: the Android debug APK built, the Mac Release app built with an ad-hoc signature (no Apple account) and passed `codesign --verify --deep --strict`, and `npm ci`, the local migrations and `wrangler dev` answered `/v1/ping` with 200, or 401 without the token. Not tried: the remote deployment steps, which need a Cloudflare account other than yours.
+- **Tests:** shared (jvm 554, Android host 540, macosArm64 547), Android unit (101), lint with no issues, Android UI (189, API 36), Mac (290 in 39 suites), Worker (96) and its type check.
+- **The profiles** were regenerated on 26 Dec 2026 (15 min) and committed before the build.
+- **0.1.0's artifacts** were built by `scripts/release.sh` from `a7225dd` in 4 minutes, and are in `dist/` and on the draft release:
+  - `BackLog-0.1.0.apk` (8.0 MB): signed by `CN=BackLog` with the certificate in 8.4's Notes, with `baseline.prof` and `baseline.profm`. On the API 36 emulator it installed, started and showed the licence screens, and logcat's crash buffer stayed empty.
+  - `BackLog-0.1.0-mac.zip` (8.3 MB): `codesign --verify --deep --strict` passes, and it holds the licence list. It wasn't launched, because your own BackLog was running on the same database.
+- **Still open:** pushing `main`, then publishing the draft `v0.1.0`, both on your go-ahead. **Push first:** publishing makes the tag on GitHub's `main`, which must have this task's commits. 8.3's and 8.5's checks on your phone and Mac are also still open. The status stays `doing` until it's published, or you choose to wait.
 
 ---
 

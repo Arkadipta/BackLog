@@ -84,6 +84,9 @@ import com.backlog.app.ui.lists.ListExpandedLight
 import com.backlog.app.ui.lists.ListLight
 import com.backlog.app.ui.lists.ListThreeHundred
 import com.backlog.app.ui.lists.TitleBlocksPreview
+import com.backlog.app.ui.settings.LicenceDark
+import com.backlog.app.ui.settings.LicencesDark
+import com.backlog.app.ui.settings.LicencesLight
 import com.backlog.app.ui.tasks.MetaChipPreview
 import com.backlog.app.ui.tasks.StatusCheckboxPreview
 import com.backlog.app.ui.tasks.TaskRowsBlack
@@ -165,6 +168,9 @@ class PreviewsTest {
         Shown("today-six-events-light", 1500.dp) { TodaySixEventsLight() },
         Shown("today-six-events-large-text", 1800.dp) { TodaySixEventsLargeText() },
         Shown("today-schedule-hidden", 900.dp) { TodayScheduleHidden() },
+        Shown("licences-dark", 880.dp) { LicencesDark() },
+        Shown("licences-light", 880.dp) { LicencesLight() },
+        Shown("licence-dark", 880.dp) { LicenceDark() },
         Shown("event-colours", null) { EventColorsPreview() },
         Shown("calendar-events-dark", 1400.dp) { CalendarEventsDark() },
         Shown("calendar-events-light", 1400.dp) { CalendarEventsLight() },
@@ -297,6 +303,11 @@ class PreviewsTest {
                     assertTrue(isShown("calls"))
                     assertTrue("no hint with many", !isShown("Type @ in quick add to tag a task with a context."))
                 }
+                "licences-dark", "licences-light" -> {
+                    assertTrue(isShown("Libraries"))
+                    assertTrue(compose.onAllNodesWithText("Apache License 2.0", substring = true).fetchSemanticsNodes().isNotEmpty())
+                }
+                "licence-dark" -> for (text in listOf("SLF4J API Module", "MIT License")) assertTrue(text, isShown(text))
                 "home-search-nothing" -> assertTrue(isShown("No lists match “zzz”."))
                 "list-expanded", "list-expanded-light" -> {
                     // "Do laundry", then its sub-tasks, then the next task.

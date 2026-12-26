@@ -1,0 +1,10 @@
+{
+  "uniqueId": "org.jetbrains.kotlin:kotlin-stdlib",
+  "name": "Kotlin Standard Library",
+  "description": "Kotlin Standard Library",
+  "website": "https://kotlinlang.org/",
+  "licenses": [
+    "Apache-2.0",
+    "kotlin-notice"
+  ]
+}

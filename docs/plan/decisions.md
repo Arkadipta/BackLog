@@ -764,7 +764,7 @@ Items 27–28 in [dogfood.md](dogfood.md).
 - **One version** for both apps, kept in one place. It sets `versionName`/`versionCode` and `MARKETING_VERSION`/`CURRENT_PROJECT_VERSION`. The first release is 0.1.0.
 - **Sync for other people:** nobody uses the deployed Worker but you. The README explains how to deploy your own Worker (`worker/`) or use Syncthing.
 - **Licences:**
-  - The project's licence is your call, asked at the start of 8.6. MIT and Apache 2.0 let anyone reuse the code; GPL-3.0 requires changes to be shared alike.
+  - The project's licence is your call, asked at the start of 8.6. MIT and Apache 2.0 let anyone reuse the code; GPL-3.0 requires changes to be shared alike. **Picked 26 Dec 2026: MIT**, with no headers in source files.
   - Both apps list their third-party code and its licences in Settings ("Open-source licences"), and the repository has a `THIRD_PARTY_NOTICES.md`.
   - Apache 2.0 code keeps its notices.
 
