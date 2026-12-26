@@ -382,6 +382,11 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 - **A lost device** needs an empty Worker database as well as a new secret, because the old values are sealed with the old one. `worker/README.md` says how. This follows from D18 and wasn't rehearsed.
 - **From a clean clone (26 Dec 2026),** following the README: the Android debug APK built, the Mac Release app built with an ad-hoc signature (no Apple account) and passed `codesign --verify --deep --strict`, and `npm ci`, the local migrations and `wrangler dev` answered `/v1/ping` with 200, or 401 without the token. Not tried: the remote deployment steps, which need a Cloudflare account other than yours.
 - **Tests:** shared (jvm 554, Android host 540, macosArm64 547), Android unit (101), lint with no issues, Android UI (189, API 36), Mac (290 in 39 suites), Worker (96) and its type check.
+- **The profiles** were regenerated on 26 Dec 2026 (15 min) and committed before the build.
+- **0.1.0's artifacts** were built by `scripts/release.sh` from `a7225dd` in 4 minutes, and are in `dist/` and on the draft release:
+  - `BackLog-0.1.0.apk` (8.0 MB): signed by `CN=BackLog` with the certificate in 8.4's Notes, with `baseline.prof` and `baseline.profm`. On the API 36 emulator it installed, started and showed the licence screens, and logcat's crash buffer stayed empty.
+  - `BackLog-0.1.0-mac.zip` (8.3 MB): `codesign --verify --deep --strict` passes, and it holds the licence list. It wasn't launched, because your own BackLog was running on the same database.
+- **Still open:** pushing `main`, then publishing the draft `v0.1.0`, both on your go-ahead. **Push first:** publishing makes the tag on GitHub's `main`, which must have this task's commits. 8.3's and 8.5's checks on your phone and Mac are also still open. The status stays `doing` until it's published, or you choose to wait.
 
 ---
 
