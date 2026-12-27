@@ -792,6 +792,10 @@ Items 27–28 in [dogfood.md](dogfood.md).
     - The choices are kept on the phone: not synced, not exported, and not on the Mac.
     - Turning one on checks the permission at that moment, and offers the way to its page in Settings if it's off. The choice is saved either way, and until the permission is given the reminder is an ordinary notification.
     - When it opens and what it shows don't change.
+  - *Refined in 8.9:*
+    - A reminder that isn't chosen never joins the full-screen reminder that's up. It comes as an ordinary notification over it.
+    - The task's switch shows whether or not the task has a reminder yet. Under a list that's on, it's on and can't be changed; the task's own choice is kept underneath.
+    - Settings counts the lists that still exist and the tasks whose series still has an open one. A choice outlives its task, so an Undo or a sync brings both back.
 
 ## Later phases
 

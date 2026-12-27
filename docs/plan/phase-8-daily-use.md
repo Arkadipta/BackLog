@@ -487,3 +487,21 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 - Checked by you on the phone, including the permission dialog with the permission off.
 
 **Notes:**
+- **Where things are:** `FullScreenChoices` (`remind/`) is the rule, kept in `AppSettings.fullScreen` as two string sets. The list's item is in `ListMenu`, the task's switch is `FullScreenSwitch` (`DetailPrompts.kt`), under the choices through `ChoiceDialog`'s new `extra` slot. The dialog, `FullScreenPermissionDialog`, and the ways into the phone's settings are in `ui/common/PhoneSettings.kt`.
+- **The series key** is `TaskItem.seriesKey` (shared): `series_id`, or the task's own id. Making a task repeat writes its own id as `series_id`, so its key doesn't change.
+- **One small shared query beyond the plan:** `ReminderRepository.openSeries(keys)` says which keys still have an open task. Without it, Settings would go on counting tasks that are done.
+- **A move sets the alarm again,** because `PlannedReminder` now holds the list, so what rings always knows its current list. On the Mac, a move reschedules that notification too, with the same content.
+- **A fix to 8.8's screen:** while it was up, it queued every reminder that rang, so an unchosen task would have shown over the lock screen. `AppContainer.rangReminders` now leaves those out.
+- **8.8's global switch isn't carried over.** After this update nothing is on until you choose it.
+- **Screenshots** (API 36): the list's menu; the dialog with the permission off; a task's switch; the same under a list that's on; Settings with the permission off; a chosen reminder with an unchosen one arriving over it.
+
+  ![Full-screen choices](images/8.9-full-screen-choices.png)
+
+- **Real alarms, 27 Dec 2026,** on API 36 with a PIN set and the screen off:
+  - One from a list that's on and one from a list that's off, in the same minute: the first opened full screen, alone, and the second was an ordinary notification.
+  - One from a list that's off, by itself: an ordinary notification, and the screen stayed off.
+  - A task that's on in a list that's off: full screen.
+  - Permission off, with one from a list that's on and a task that's on: both ordinary notifications, and the screen stayed off.
+  - "Open settings" in the dialog opened Android's page for the permission.
+- **Tests:** shared (jvm 557, Android host 543, macosArm64 550), Android unit (106), lint with no issues, Mac (290 in 39 suites). Android UI: all 204 on API 36, and 203 of 204 on API 31, where `PreviewsTest` fails at `list-light` as it did before (8.8's Notes).
+- **Still open:** your check on the phone, with the permission off so the dialog shows. The status stays `doing` until then.
