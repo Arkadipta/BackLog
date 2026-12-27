@@ -1,5 +1,5 @@
 // The one version of both apps (D55). The Mac target reads this file as an
 // xcconfig, and androidApp/build.gradle.kts reads the same two lines as
 // properties (versionName and versionCode). 8.4's Notes say how to bump it.
-MARKETING_VERSION = 0.1.0
-CURRENT_PROJECT_VERSION = 1
+MARKETING_VERSION = 0.2.0
+CURRENT_PROJECT_VERSION = 2

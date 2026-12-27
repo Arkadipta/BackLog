@@ -2,7 +2,7 @@
 
 Both apps share one version number.
 
-## Unreleased
+## 0.2.0
 
 - **Android:** full-screen reminders, for the lists and tasks you choose (a list's More menu, or a task's reminder). While the phone is locked or asleep, their reminders open over the lock screen with its sub-tasks, Complete, Snooze and Dismiss.
 
