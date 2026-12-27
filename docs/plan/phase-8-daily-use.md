@@ -52,7 +52,8 @@ Tasks 8.1â€“8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29â
 - **The 16 Dec Auto Layout recursion** didn't show up.
 - **The full Mac suite passes:** 286 tests.
 - **Crash reports from this task:** the `BackLog-2026-12-20-21*.ips` and `-220020.ips` files are these reproductions, from Debug builds. For the week's check, count only later ones from `/Applications/BackLog.app`.
-- **`/Applications/BackLog.app`** was updated to this Release build on 20 Dec 2026. **Still open:** your week of use without a new crash report, to about 27 Dec 2026. The status stays `doing` until then.
+- **`/Applications/BackLog.app`** was updated to this Release build on 20 Dec 2026.
+- **The week of use (27 Dec 2026): passed.** You saw no crash since the fix, and the only BackLog reports in `~/Library/Logs/DiagnosticReports` are the 20 Dec reproductions.
 
 ---
 
@@ -158,7 +159,7 @@ Tasks 8.1â€“8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29â
   ![The Dock, Finder and Notifications](images/8.3-mac-installed.png)
 
 - **The Dock kept the blank icon** after the first reopen, though Finder had the new one. Quitting, `touch`ing the app, `lsregister -f /Applications/BackLog.app` and reopening fixed it.
-- **Still open:** the About window, which a script can't open without Accessibility; the Mac's surfaces in light mode; and your check on the phone (the launcher and a notification) and on the Mac. The status stays `doing` until then.
+- **Checked by you (27 Dec 2026):** the icons look fine. There are no screenshots of the About window, which a script can't open without Accessibility, or of the Mac's surfaces in light mode.
 
 ---
 
@@ -387,7 +388,7 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 - **0.1.0's artifacts** were built by `scripts/release.sh` from `a7225dd` in 4 minutes, and are in `dist/` and on the draft release:
   - `BackLog-0.1.0.apk` (8.0 MB): signed by `CN=BackLog` with the certificate in 8.4's Notes, with `baseline.prof` and `baseline.profm`. On the API 36 emulator it installed, started and showed the licence screens, and logcat's crash buffer stayed empty.
   - `BackLog-0.1.0-mac.zip` (8.3 MB): `codesign --verify --deep --strict` passes, and it holds the licence list. It wasn't launched, because your own BackLog was running on the same database.
-- **Still open:** pushing `main`, then publishing the draft `v0.1.0`, both on your go-ahead. **Push first:** publishing makes the tag on GitHub's `main`, which must have this task's commits. 8.3's checks on your phone and Mac are also still open. The status stays `doing` until it's published, or you choose to wait.
+- **Still open:** pushing `main`, then publishing the draft `v0.1.0`, both on your go-ahead. **Push first:** publishing makes the tag on GitHub's `main`, which must have this task's commits. The status stays `doing` until it's published, or you choose to wait.
 
 ---
 
