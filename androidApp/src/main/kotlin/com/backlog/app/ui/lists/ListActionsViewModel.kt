@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.backlog.app.data.AppGraph
 import com.backlog.app.data.Message
 import com.backlog.app.data.sweepCompleted
+import com.backlog.app.ui.common.lacksFullScreenPermission
 import com.backlog.model.ClearCompleted
 import com.backlog.model.ListColor
 import com.backlog.model.ListSummary
@@ -61,6 +62,20 @@ class ListActionsViewModel(private val graph: AppGraph) : ViewModel() {
     /** A "Delete completed tasks" choice waiting for its confirmation (D49). */
     var pendingClearing by mutableStateOf<ClearCompletedRequest?>(null)
         private set
+
+    /** A list was turned on for full-screen reminders, and the phone doesn't allow them (8.9). */
+    var needsFullScreenPermission by mutableStateOf(false)
+        private set
+
+    /** The More menu's "Full-screen reminders", kept on this phone (D56). The menu's checkmark shows the change. */
+    fun setFullScreen(listId: String, on: Boolean) {
+        graph.settings.setListFullScreen(listId, on)
+        needsFullScreenPermission = on && graph.lacksFullScreenPermission()
+    }
+
+    fun dismissFullScreenPermission() {
+        needsFullScreenPermission = false
+    }
 
     fun startCreating() {
         viewModelScope.launch {

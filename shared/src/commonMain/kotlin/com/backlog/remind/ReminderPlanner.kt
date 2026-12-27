@@ -22,6 +22,8 @@ internal class ReminderRow(
     val reminderAt: Long,
     val offsetMin: Long?,
     val snoozedUntil: Long? = null,
+    val listId: String? = null,
+    val seriesId: String? = null,
 )
 
 /** Works out which reminders fire when (spec, Features › Reminders). Pure. */
@@ -46,6 +48,8 @@ internal object ReminderPlanner {
                         fireAtMillis = at,
                         dueDate = row.dueDate?.let(::parseLocalDateOrNull),
                         dueTime = row.dueTime?.let(::minutesToLocalTimeOrNull),
+                        listId = row.listId,
+                        seriesKey = row.seriesId ?: row.taskId,
                     )
                 }
             }

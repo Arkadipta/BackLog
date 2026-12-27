@@ -86,7 +86,7 @@ fun SettingsScreen(open: (Route) -> Unit, onBack: () -> Unit) {
             }
 
             SettingsHeader("Reminders and background")
-            RemindersSettings(settings)
+            RemindersSettings(graph)
 
             SettingsHeader("Organise")
             SettingsRow("Contexts", "Rename, merge and delete", chevron = true) { open(ContextsSettingsRoute) }

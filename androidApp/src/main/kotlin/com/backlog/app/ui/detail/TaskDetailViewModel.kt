@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.backlog.app.data.AppGraph
 import com.backlog.app.ui.common.inOrder
+import com.backlog.app.ui.common.lacksFullScreenPermission
 import com.backlog.app.ui.tasks.RowContext
 import com.backlog.app.ui.tasks.quoted
 import com.backlog.app.ui.tasks.rowContext
@@ -187,6 +188,20 @@ class TaskDetailViewModel(private val graph: AppGraph, private val taskId: Strin
         dismiss()
         val at = LocalDateTime(date, time).toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
         write { tasks.setReminder(taskId, ReminderSpec.At(at)) }
+    }
+
+    /** A task was turned on for full-screen reminders, and the phone doesn't allow them (8.9). Shows over [prompt]. */
+    var needsFullScreenPermission by mutableStateOf(false)
+        private set
+
+    /** The reminder dialog's switch, for the whole series, kept on this phone (D56). The dialog stays open. */
+    fun setFullScreen(task: TaskItem, on: Boolean) {
+        graph.settings.setTaskFullScreen(task.seriesKey, on)
+        needsFullScreenPermission = on && graph.lacksFullScreenPermission()
+    }
+
+    fun dismissFullScreenPermission() {
+        needsFullScreenPermission = false
     }
 
     // Repeat ----------------------------------------------------------------------

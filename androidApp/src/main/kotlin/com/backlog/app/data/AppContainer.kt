@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -74,8 +75,12 @@ class AppContainer(
 
     private val scheduler = reminderSystem?.let { ReminderScheduler(it, pendingReminders) }
 
-    /** Each reminder as its notification shows: for the full-screen reminder (8.8). */
-    val rangReminders: Flow<PlannedReminder> get() = scheduler?.rang ?: emptyFlow()
+    /**
+     * Each reminder as its notification shows, if its list or its task is turned on: for the full-screen
+     * reminder (8.8), which mustn't show any other over the lock screen while it's up (8.9).
+     */
+    val rangReminders: Flow<PlannedReminder>
+        get() = scheduler?.rang?.filter { settings.fullScreen.value.include(it) } ?: emptyFlow()
 
     /** The id of each reminder taken off the screen: for the full-screen reminder (8.8). */
     val dismissedReminders: Flow<String> get() = scheduler?.dismissed ?: emptyFlow()

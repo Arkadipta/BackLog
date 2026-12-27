@@ -56,6 +56,9 @@ data class TaskItem(
     val isCompleted: Boolean get() = completedAt != null
     val isSubtask: Boolean get() = parentId != null
 
+    /** The same for every instance of a repeating task, and the task's own id if it has never repeated. */
+    val seriesKey: String get() = seriesId ?: id
+
     /** Whether a row shows the notes mark (D47): notes that are only white space don't count. */
     val hasNotes: Boolean get() = !notesMd.isNullOrBlank()
 

@@ -41,12 +41,13 @@ object Channels {
 /**
  * [ReminderSystem] on the real `AlarmManager` and `NotificationManager`.
  *
- * @param fullScreen the setting: whether a reminder opens full screen while the phone is locked or asleep (8.8).
+ * @param fullScreen whether this reminder's list or task is turned on (8.9): it opens full screen while the phone is
+ *   locked or asleep. Read as it rings.
  * @param isAway whether it's locked or asleep now.
  */
 class AndroidReminderSystem(
     context: Context,
-    private val fullScreen: () -> Boolean = { false },
+    private val fullScreen: (PlannedReminder) -> Boolean = { false },
     private val isAway: () -> Boolean = { isAway(context) },
 ) : ReminderSystem {
     private val context = context.applicationContext
@@ -108,7 +109,7 @@ class AndroidReminderSystem(
             .apply {
                 // Android would hold it back while the phone is in use, but the heads-up would then stay up,
                 // and open full screen when the phone is next locked. So it's asked for only when it's wanted now.
-                if (fullScreen() && isAway() && canShowFullScreen()) {
+                if (fullScreen(reminder) && isAway() && canShowFullScreen()) {
                     setFullScreenIntent(PendingIntent.getActivity(context, 0, ReminderIntents.fullScreen(context, reminder), FLAGS), true)
                 }
             }

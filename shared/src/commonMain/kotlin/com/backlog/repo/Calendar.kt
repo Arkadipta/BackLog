@@ -74,7 +74,7 @@ internal object CalendarLayout {
         tasks.asSequence()
             .map { it.task }
             .filter { !it.isCompleted && it.rrule != null && it.dueDate != null }
-            .groupBy { it.seriesId ?: it.id }
+            .groupBy { it.seriesKey }
             .values
             .map { series -> series.maxWith(compareBy({ it.dueDate }, { it.id })).id }
             .toSet()

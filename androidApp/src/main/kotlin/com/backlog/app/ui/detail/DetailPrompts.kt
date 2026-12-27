@@ -2,18 +2,22 @@ package com.backlog.app.ui.detail
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -33,6 +38,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.backlog.app.ui.common.ChoiceDialog
 import com.backlog.app.ui.common.DateDialog
 import com.backlog.app.ui.common.ExtraButton
+import com.backlog.app.ui.common.FullScreenPermissionDialog
+import com.backlog.app.ui.common.LocalGraph
 import com.backlog.app.ui.common.TimeDialog
 import com.backlog.app.ui.quickadd.title
 import com.backlog.app.ui.tasks.DateFormats
@@ -42,13 +49,14 @@ import com.backlog.model.Priority
 import com.backlog.model.TaskDetail
 import com.backlog.model.TaskField
 import com.backlog.model.TaskItem
+import com.backlog.model.TaskList
 import com.backlog.recur.RepeatPreset
 import com.backlog.recur.RepeatRule
 import kotlinx.datetime.LocalDate
 
 /** Whatever [TaskDetailViewModel] is asking. */
 @Composable
-internal fun DetailPrompts(detail: TaskDetail, today: LocalDate, formats: DateFormats, model: TaskDetailViewModel) {
+internal fun DetailPrompts(detail: TaskDetail, list: TaskList?, today: LocalDate, formats: DateFormats, model: TaskDetailViewModel) {
     val task = detail.task
     when (val prompt = model.prompt) {
         null -> Unit
@@ -75,6 +83,7 @@ internal fun DetailPrompts(detail: TaskDetail, today: LocalDate, formats: DateFo
             label = { it.label },
             onPick = model::pickReminder,
             onDismiss = model::dismiss,
+            extra = { FullScreenSwitch(task, list) { model.setFullScreen(task, it) } },
         )
         DetailPrompt.PickReminderDate -> {
             val start = remember { model.reminderStart(task) }
@@ -92,6 +101,39 @@ internal fun DetailPrompts(detail: TaskDetail, today: LocalDate, formats: DateFo
         )
         DetailPrompt.AddContext -> ContextDialog(detail.contexts, model)
         is DetailPrompt.EditField -> FieldDialog(prompt.field, detail.fields, model)
+    }
+    if (model.needsFullScreenPermission) FullScreenPermissionDialog(model::dismissFullScreenPermission)
+}
+
+/**
+ * Whether this task's reminders open over the lock screen (8.9, D56). A list
+ * that's on covers all its tasks, so then the switch is on and can't be
+ * turned off here.
+ */
+@Composable
+private fun FullScreenSwitch(task: TaskItem, list: TaskList?, onChange: (Boolean) -> Unit) {
+    val choices by LocalGraph.current.settings.fullScreen.collectAsStateWithLifecycle()
+    val byList = task.listId in choices.listIds
+    val on = byList || task.seriesKey in choices.seriesKeys
+    Column {
+        HorizontalDivider()
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(on, enabled = !byList, role = Role.Switch, onValueChange = onChange)
+                .padding(top = 12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Full screen", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    if (byList) "On for every task in “${list?.name.orEmpty()}”" else "While the phone is locked or asleep. Shows the task without unlocking",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            Switch(on, onCheckedChange = null, enabled = !byList)
+        }
     }
 }
 

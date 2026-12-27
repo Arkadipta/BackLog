@@ -52,6 +52,8 @@ internal object ReminderIntents {
     private const val FIRE_AT = "fireAt"
     private const val DUE_DATE = "dueDate"
     private const val DUE_TIME = "dueTime"
+    private const val LIST = "list"
+    private const val SERIES = "series"
 
     fun ring(context: Context, reminder: PlannedReminder): Intent = ring(context, reminder.notificationId).put(reminder)
 
@@ -116,6 +118,8 @@ internal object ReminderIntents {
         .putExtra(FIRE_AT, reminder.fireAtMillis)
         .putExtra(DUE_DATE, reminder.dueDate?.toString())
         .putExtra(DUE_TIME, reminder.dueTime?.toString())
+        .putExtra(LIST, reminder.listId)
+        .putExtra(SERIES, reminder.seriesKey)
 
     private fun planned(intent: Intent): PlannedReminder? {
         val id = taskId(intent) ?: return null
@@ -127,6 +131,8 @@ internal object ReminderIntents {
             fireAtMillis = intent.getLongExtra(FIRE_AT, 0),
             dueDate = intent.getStringExtra(DUE_DATE)?.let(LocalDate::parse),
             dueTime = intent.getStringExtra(DUE_TIME)?.let(LocalTime::parse),
+            listId = intent.getStringExtra(LIST),
+            seriesKey = intent.getStringExtra(SERIES),
         )
     }
 }

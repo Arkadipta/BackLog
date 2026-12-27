@@ -116,7 +116,7 @@ fun TaskDetailScreen(taskId: String, open: (Route) -> Unit, onBack: () -> Unit) 
         onBack = onBack,
     )
     TaskPrompts(actions, state?.context, formats)
-    if (detail != null) state?.let { DetailPrompts(detail, it.context.today, formats, model) }
+    if (detail != null) state?.let { DetailPrompts(detail, it.context.lists[detail.task.listId], it.context.today, formats, model) }
 }
 
 /**

@@ -44,6 +44,13 @@ class ReminderRepository internal constructor(private val store: Store) {
             .distinctUntilChanged()
 
     /**
+     * Which of [seriesKeys] ([com.backlog.model.TaskItem.seriesKey]) still have an open task. A choice kept on
+     * the device by series key (8.9) outlives its task, and this says which ones still matter.
+     */
+    fun openSeries(seriesKeys: Set<String>): Flow<Set<String>> =
+        store.observe(Tables.TASK) { store.db.queries.viewQueries.openSeriesKeys(seriesKeys).executeAsList().toSet() }
+
+    /**
      * The notification's Snooze: this task rings again [minutes] from now, on
      * every device after a sync. The reminder itself stays as it was set, so a
      * recurring task's next instance isn't affected (D24). The task may have

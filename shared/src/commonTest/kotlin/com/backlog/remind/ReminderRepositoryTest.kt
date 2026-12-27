@@ -8,6 +8,7 @@ import com.backlog.repo.SeriesIds
 import com.backlog.repo.TaskDraft
 import com.backlog.repo.record
 import com.backlog.sync.Relay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -76,6 +77,61 @@ class ReminderRepositoryTest {
         assertEquals(listOf(f.local(9), f.local(9, 30)), after.upcoming.map { it.fireAtMillis })
         assertEquals(listOf(a, b), after.diffFrom(before).schedule.map { it.taskId })
         assertTrue(after.diffFrom(before).cancel.isEmpty())
+    }
+
+    // What Android's full-screen choices go by (8.9) ---------------------------------------------
+
+    @Test
+    fun aReminderCarriesItsListAndItsSeries() = runTest {
+        val f = fixture()
+        val work = f.lists.create("Work").id
+        val once = f.remind("once", 9)
+        val daily = f.tasks.create(
+            work, TaskDraft("daily", dueDate = day, dueTime = LocalTime(10, 0), reminder = ReminderSpec.BeforeDue(0), rrule = "FREQ=DAILY"),
+        ).id
+        fun ReminderPlan.keys() = upcoming.map { Triple(it.title, it.listId, it.seriesKey) }
+        assertEquals(listOf(Triple("once", inbox, once), Triple("daily", work, daily)), f.plan().keys())
+
+        // Each next instance is a new task in the same series.
+        repeat(2) {
+            f.tasks.complete(f.plan().upcoming.first { it.title == "daily" }.taskId)
+            val next = f.plan().upcoming.single { it.title == "daily" }
+            assertTrue(next.taskId != daily)
+            assertEquals(daily, next.seriesKey)
+            assertEquals(daily, assertNotNull(f.tasks.detail(next.taskId).first()).task.seriesKey)
+        }
+    }
+
+    @Test
+    fun aMovedTaskIsScheduledAgainWithItsNewListAndOneThatStartsRepeatingIsNot() = runTest {
+        val f = fixture()
+        val work = f.lists.create("Work").id
+        val a = f.remind("a", 9)
+        val before = f.plan()
+        f.tasks.setRepeat(a, "FREQ=DAILY")
+        assertTrue(f.plan().diffFrom(before).isEmpty, "its series key was its own id already")
+        f.tasks.move(a, work)
+        val diff = f.plan().diffFrom(before)
+        assertEquals(listOf("a") to emptyList(), diff.summary())
+        assertEquals(work, diff.schedule.single().listId)
+    }
+
+    @Test
+    fun openSeriesLeavesOutTheOnesThatAreOver() = runTest {
+        val f = fixture()
+        val open = f.remind("open", 9)
+        val done = f.remind("done", 9)
+        val deleted = f.remind("deleted", 9)
+        val daily = f.tasks.create(inbox, TaskDraft("daily", dueDate = day, rrule = "FREQ=DAILY")).id
+        f.remind("not asked about", 9)
+        val completed = f.tasks.complete(done)
+        f.tasks.delete(deleted)
+        f.tasks.complete(daily)
+        val keys = setOf(open, done, deleted, daily, "never existed")
+        assertEquals(setOf(open, daily), f.reminders.openSeries(keys).first())
+        f.history.undo(completed.undo)
+        assertEquals(setOf(open, done, daily), f.reminders.openSeries(keys).first())
+        assertEquals(emptySet(), f.reminders.openSeries(emptySet()).first())
     }
 
     // Diffs ------------------------------------------------------------------------------------

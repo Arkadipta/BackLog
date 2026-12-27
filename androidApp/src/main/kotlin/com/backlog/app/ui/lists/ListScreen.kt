@@ -38,6 +38,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -310,6 +312,8 @@ private fun CompletedPill(count: Int, expanded: Boolean, modifier: Modifier, onT
 private fun ListMenu(list: TaskList, actions: ListActionsViewModel) {
     var open by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
+    val choices by LocalGraph.current.settings.fullScreen.collectAsStateWithLifecycle()
+    val fullScreen = list.id in choices.listIds
     IconButton(onClick = {
         choosing = false
         open = true
@@ -344,6 +348,19 @@ private fun ListMenu(list: TaskList, actions: ListActionsViewModel) {
             leadingIcon = { SymbolIcon(R.drawable.ic_auto_delete, label = null) },
             trailingIcon = { SymbolIcon(R.drawable.ic_chevron_right, label = null) },
             onClick = { choosing = true },
+        )
+        DropdownMenuItem(
+            text = { Text("Full-screen reminders") },
+            leadingIcon = { SymbolIcon(R.drawable.ic_notifications, label = null) },
+            trailingIcon = { if (fullScreen) SymbolIcon(R.drawable.ic_check, label = null) },
+            onClick = {
+                open = false
+                actions.setFullScreen(list.id, !fullScreen)
+            },
+            modifier = Modifier.semantics {
+                role = Role.Checkbox
+                toggleableState = ToggleableState(fullScreen)
+            },
         )
         if (!list.isInbox) {
             DropdownMenuItem(

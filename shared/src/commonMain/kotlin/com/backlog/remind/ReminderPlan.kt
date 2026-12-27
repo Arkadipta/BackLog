@@ -12,6 +12,12 @@ data class PlannedReminder(
     /** For the notification's body. */
     val dueDate: LocalDate?,
     val dueTime: LocalTime?,
+    /**
+     * The task's list and its series ([com.backlog.model.TaskItem.seriesKey]), which Android's full-screen
+     * choices go by (8.9). A plan always has both; they're null only in an alarm set without them.
+     */
+    val listId: String? = null,
+    val seriesKey: String? = null,
 ) {
     /**
      * Stable: a task has one reminder, so its id never changes, and scheduling

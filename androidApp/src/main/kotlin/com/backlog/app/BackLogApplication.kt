@@ -23,7 +23,7 @@ class BackLogApplication : Application() {
         container = AppContainer(
             this,
             settings,
-            reminderSystem = AndroidReminderSystem(this, fullScreen = { settings.fullScreenReminders.value }),
+            reminderSystem = AndroidReminderSystem(this, fullScreen = { settings.fullScreen.value.include(it) }),
             syncSystem = AndroidSyncSystem(this),
             widgetSystem = AndroidWidgetSystem(this),
             eventSource = AndroidEventSource(this),
