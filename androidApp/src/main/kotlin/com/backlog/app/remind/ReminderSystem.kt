@@ -31,4 +31,7 @@ interface ReminderSystem {
 
     /** Whether alarms go off on time. Only Android 12 lets the user turn that off. */
     fun canSetExactAlarms(): Boolean
+
+    /** Whether a reminder may open full screen (8.8). Android 14 and later let the user turn that off. */
+    fun canShowFullScreen(): Boolean
 }

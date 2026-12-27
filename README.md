@@ -17,7 +17,7 @@ A fast, private todo app for macOS and Android. Your tasks live on your own devi
 - **Quick add** understands one line of text: `Call bank tomorrow 5pm !high +finance`. On the Mac it's one hotkey from any app; on Android it's a widget, a tile or a share.
 - **Lists, sub-tasks and markdown notes**, with contexts (`@home`), your own fields (`ref:AC-12`) and your own statuses, such as Ongoing or Waiting.
 - **Today and Planned**, a calendar, and your device's calendar events beside your tasks (read only, never stored or synced).
-- **Reminders** with Complete and Snooze, and **repeating tasks**: every weekday, every last Friday, or 3 days after it was last done.
+- **Reminders** with Complete and Snooze (on Android, full screen over the lock screen for the lists and tasks you choose), and **repeating tasks**: every weekday, every last Friday, or 3 days after it was last done.
 - **Filters, sorting, search and undo.**
 - **On the Mac:** a menu bar window, and a key for everything (⌘K finds the rest).
 - **On Android:** home-screen widgets for a list, Today, the counts and quick add.

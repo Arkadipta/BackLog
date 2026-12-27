@@ -39,8 +39,9 @@ Findings from using the apps day to day: items 1–15 from the week-long Mac tri
 | 33 | 18 Dec 2026 | Android: a reminder's notification expands to show the task's sub-tasks | Feature (low) | 8.7 |
 | 34 | 18 Dec 2026 | Mac: crashed once while expanding and collapsing Completed again and again | Fix | 8.1 |
 | 35 | 18 Dec 2026 | Android: full-screen reminders, like Samsung Reminder's (not alarms) | Feature (low) | 8.8 |
+| 36 | 27 Dec 2026 | Android: full-screen reminders for chosen lists and tasks, not a global setting | Feature | 8.9 |
 
-None of these blocks daily use. Items 6–15 came in on 11 Dec 2026, 16–26 on 15 Dec 2026 (decisions D44–D49), 27–28 on 17 Dec 2026 (D52), and 29–35 on 18 Dec 2026 (D54–D56). Their source notes are in the wiki (`Projects/BackLog`), and decisions D30–D35 settle the design questions they raised.
+None of these blocks daily use. Items 6–15 came in on 11 Dec 2026, 16–26 on 15 Dec 2026 (decisions D44–D49), 27–28 on 17 Dec 2026 (D52), 29–35 on 18 Dec 2026 (D54–D56), and 36 on 27 Dec 2026 (D56). Their source notes are in the wiki (`Projects/BackLog`), and decisions D30–D35 settle the design questions they raised.
 
 ## 1. Creating a list from quick-add
 
@@ -317,3 +318,15 @@ That's the likely cause, but it isn't confirmed. Two older crash reports, from D
 - The reminders channel is already `IMPORTANCE_HIGH`, which a full-screen intent needs. The sound stays the notification's: no alarm loop.
 
 **Decision (18 Dec 2026).** Feature (low), task 8.8, as D56: a setting, off by default.
+
+## 36. Full-screen reminders for chosen lists and tasks
+
+**Report.** After 8.8: only certain lists or tasks should ring full screen, not every reminder. Android only, and only if it doesn't add much complexity. Also, the phone needed the full-screen permission granted by hand, so check it when the setting is turned on.
+
+**Finding.** It's a small change if the choice stays on the phone.
+- The setting is read in one place, the condition in `AndroidReminderSystem.show`. The screen, its queue and its buttons don't change.
+- `PlannedReminder` doesn't say which list or repeat series a task belongs to, and `show` needs both.
+- A repeating task's next instance is a new task with a new id, so a choice kept by task id would be lost. `series_id` is the first instance's id, so `series_id`, or the task's id without one, stays the same.
+- Syncing the choice would need a migration, new synced fields, copying to each next instance, and updates to both apps. That's too much for an Android-only feature.
+
+**Decision (27 Dec 2026).** Feature, task 8.9, as D56 (changed): per list and per task, kept on the phone, replacing the global setting.

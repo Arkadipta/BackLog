@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.backlog.app.ui.common.ConfirmDialog
+import com.backlog.app.ui.common.FullScreenPermissionDialog
 import com.backlog.app.ui.common.SymbolIcon
 import com.backlog.app.ui.theme.ListIcon
 import com.backlog.app.ui.theme.color
@@ -91,6 +92,7 @@ fun ListActionsHost(actions: ListActionsViewModel, onCreated: (String) -> Unit =
             onDismiss = actions::cancelClearing,
         )
     }
+    if (actions.needsFullScreenPermission) FullScreenPermissionDialog(actions::dismissFullScreenPermission)
 }
 
 /** Name, colour, icon and the statuses the list uses. */

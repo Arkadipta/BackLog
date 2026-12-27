@@ -12,6 +12,7 @@ class FakeReminderSystem : ReminderSystem {
     @Volatile var timesShown = 0
     @Volatile var dailyReplans = 0
     @Volatile var notificationsOn = true
+    @Volatile var fullScreenAllowed = true
 
     override fun setAlarm(reminder: PlannedReminder) {
         alarms[reminder.notificationId] = reminder
@@ -27,4 +28,5 @@ class FakeReminderSystem : ReminderSystem {
     override fun shownIds(): Set<String> = shown.keys.toSet()
     override fun canNotify() = notificationsOn
     override fun canSetExactAlarms() = true
+    override fun canShowFullScreen() = fullScreenAllowed
 }

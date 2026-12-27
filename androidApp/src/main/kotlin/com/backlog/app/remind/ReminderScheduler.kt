@@ -6,8 +6,11 @@ import com.backlog.remind.ReminderPlan
 import com.backlog.remind.ReminderRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,6 +34,16 @@ class ReminderScheduler(private val system: ReminderSystem, private val pending:
 
     /** Whether a reminder is waiting to ring, which is when to ask for permission to notify. */
     val hasUpcoming: StateFlow<Boolean> = _hasUpcoming.asStateFlow()
+
+    private val _rang = MutableSharedFlow<PlannedReminder>(extraBufferCapacity = 64)
+
+    /** Each reminder as it's shown, so [ReminderActivity] can add it while it's up. */
+    val rang: SharedFlow<PlannedReminder> = _rang.asSharedFlow()
+
+    private val _dismissed = MutableSharedFlow<String>(extraBufferCapacity = 64)
+
+    /** The id of each reminder taken off the screen, here or by a sync, so [ReminderActivity] lets go of it too. */
+    val dismissed: SharedFlow<String> = _dismissed.asSharedFlow()
 
     /** Plans after every change, sync, midnight and clock change, for as long as it's collected. */
     suspend fun follow(reminders: ReminderRepository) = try {
@@ -60,12 +73,22 @@ class ReminderScheduler(private val system: ReminderSystem, private val pending:
 
     /** An alarm went off. It doesn't need the database, so a cold start shows the notification at once. */
     suspend fun ring(reminder: PlannedReminder) = withContext(Dispatchers.Default) {
-        mutex.withLock { if (pending.take(reminder)) system.show(reminder) }
+        mutex.withLock { if (pending.take(reminder)) putUp(reminder) }
     }
 
     /** Takes a notification off the screen whatever the plan says: its task is gone. */
     suspend fun dismiss(taskId: String) = withContext(Dispatchers.Default) {
-        mutex.withLock { system.dismiss(notificationId(taskId)) }
+        mutex.withLock { takeOff(notificationId(taskId)) }
+    }
+
+    private fun putUp(reminder: PlannedReminder) {
+        system.show(reminder)
+        _rang.tryEmit(reminder)
+    }
+
+    private fun takeOff(id: String) {
+        system.dismiss(id)
+        _dismissed.tryEmit(id)
     }
 
     private fun apply(plan: ReminderPlan) {
@@ -84,11 +107,11 @@ class ReminderScheduler(private val system: ReminderSystem, private val pending:
             val planned = plan.upcoming.mapTo(HashSet()) { it.taskId }
             cancelled += waiting.keys.filter { it !in planned }.map(::notificationId)
             val known = (plan.upcoming + plan.elapsed).mapTo(HashSet()) { it.notificationId }
-            shown.filter { it !in known }.forEach(system::dismiss)
+            shown.filter { it !in known }.forEach(::takeOff)
             system.setDailyReplan()
         }
-        shown.filter { it in offScreen }.forEach(system::dismiss)
-        missed.forEach(system::show)
+        shown.filter { it in offScreen }.forEach(::takeOff)
+        missed.forEach(::putUp)
 
         // Before the alarms, so one that rings straight away is known.
         pending.replace(plan.upcoming)

@@ -107,7 +107,7 @@ fun NameDialog(
     )
 }
 
-/** Picks one of a few options. A tap picks and closes. */
+/** Picks one of a few options. A tap picks and closes. [extra] stays in view under the options, which scroll. */
 @Composable
 fun <T> ChoiceDialog(
     title: String,
@@ -116,26 +116,30 @@ fun <T> ChoiceDialog(
     label: (T) -> String,
     onPick: (T) -> Unit,
     onDismiss: () -> Unit,
+    extra: (@Composable () -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
-                for (option in options) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(option == selected, role = Role.RadioButton) { onPick(option) }
-                            .padding(vertical = 4.dp),
-                    ) {
-                        RadioButton(selected = option == selected, onClick = null)
-                        Text(label(option), style = MaterialTheme.typography.bodyLarge)
+            Column {
+                Column(Modifier.weight(1f, fill = false).selectableGroup().verticalScroll(rememberScrollState())) {
+                    for (option in options) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .selectable(option == selected, role = Role.RadioButton) { onPick(option) }
+                                .padding(vertical = 4.dp),
+                        ) {
+                            RadioButton(selected = option == selected, onClick = null)
+                            Text(label(option), style = MaterialTheme.typography.bodyLarge)
+                        }
                     }
                 }
+                extra?.invoke()
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

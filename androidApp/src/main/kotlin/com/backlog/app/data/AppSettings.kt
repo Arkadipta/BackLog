@@ -3,6 +3,7 @@ package com.backlog.app.data
 import android.app.UiModeManager
 import android.content.Context
 import androidx.core.content.edit
+import com.backlog.app.remind.FullScreenChoices
 import com.backlog.model.TaskList
 import com.backlog.parse.DateOrder
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,7 +99,7 @@ class AppSettings(context: Context, name: String = "settings") {
         prefs.edit { putBoolean(SCHEDULE_COLLAPSED, collapsed) }
     }
 
-    private val _hiddenCalendarIds = MutableStateFlow(prefs.getStringSet(HIDDEN_CALENDARS, null).orEmpty().toSet())
+    private val _hiddenCalendarIds = MutableStateFlow(strings(HIDDEN_CALENDARS))
 
     /** The calendars whose events don't show, by the provider's id, so a calendar added later shows until it's turned off (D51). */
     val hiddenCalendarIds: StateFlow<Set<String>> = _hiddenCalendarIds.asStateFlow()
@@ -107,6 +108,26 @@ class AppSettings(context: Context, name: String = "settings") {
         val hidden = if (shown) _hiddenCalendarIds.value - id else _hiddenCalendarIds.value + id
         _hiddenCalendarIds.value = hidden
         prefs.edit { putStringSet(HIDDEN_CALENDARS, hidden) }
+    }
+
+    private val _fullScreen = MutableStateFlow(FullScreenChoices(strings(FULL_SCREEN_LISTS), strings(FULL_SCREEN_TASKS)))
+
+    /**
+     * The lists and tasks whose reminders open over the lock screen while the
+     * phone is locked or asleep (8.9, D56). None by default. One that's been
+     * deleted stays here, in case an Undo or a sync brings it back.
+     */
+    val fullScreen: StateFlow<FullScreenChoices> = _fullScreen.asStateFlow()
+
+    fun setListFullScreen(listId: String, on: Boolean) {
+        _fullScreen.value = _fullScreen.value.withList(listId, on)
+        prefs.edit { putStringSet(FULL_SCREEN_LISTS, _fullScreen.value.listIds) }
+    }
+
+    /** [seriesKey] is the task's `TaskItem.seriesKey`, so the choice covers its whole repeat series. */
+    fun setTaskFullScreen(seriesKey: String, on: Boolean) {
+        _fullScreen.value = _fullScreen.value.withTask(seriesKey, on)
+        prefs.edit { putStringSet(FULL_SCREEN_TASKS, _fullScreen.value.seriesKeys) }
     }
 
     private val _listFilters = MutableStateFlow(byList(LIST_FILTER))
@@ -130,6 +151,9 @@ class AppSettings(context: Context, name: String = "settings") {
         _listSorts.value = if (encoded == null) _listSorts.value - listId else _listSorts.value + (listId to encoded)
         prefs.edit { if (encoded == null) remove(LIST_SORT + listId) else putString(LIST_SORT + listId, encoded) }
     }
+
+    /** A copy, because the set that preferences hand out mustn't be kept. */
+    private fun strings(key: String): Set<String> = prefs.getStringSet(key, null).orEmpty().toSet()
 
     /** The string preferences named [prefix] + a list id, by list id. */
     private fun byList(prefix: String): Map<String, String> =
@@ -207,6 +231,8 @@ class AppSettings(context: Context, name: String = "settings") {
         private const val HIDES_DECLINED_EVENTS = "hidesDeclinedEvents"
         private const val HIDDEN_CALENDARS = "hiddenCalendarIds"
         private const val SCHEDULE_COLLAPSED = "scheduleCollapsed"
+        private const val FULL_SCREEN_LISTS = "fullScreenListIds"
+        private const val FULL_SCREEN_TASKS = "fullScreenSeriesKeys"
         private const val LIST_FILTER = "listFilter."
         private const val LIST_SORT = "listSort."
         private const val ALL_CLEAR = "allClear"

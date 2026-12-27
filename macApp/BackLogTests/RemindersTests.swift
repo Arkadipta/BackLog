@@ -166,7 +166,8 @@ struct RemindersTests {
         // something that isn't a reminder.
         let open = try await task("Still open", remindIn: -5)
         fake.pending["reminder:gone"] = PlannedReminder(
-            taskId: "gone", title: "Gone", fireAtMillis: Self.millis(.now) + 60_000, dueDate: nil, dueTime: nil
+            taskId: "gone", title: "Gone", fireAtMillis: Self.millis(.now) + 60_000, dueDate: nil, dueTime: nil,
+            listId: nil, seriesKey: nil
         )
         fake.delivered = ["reminder:done", "reminder:\(open)", "other"]
         let upcoming = try await task("Upcoming", remindIn: 30)
@@ -280,7 +281,8 @@ struct RemindersTests {
         let fireAt = Date(timeIntervalSince1970: 1_800_000_000)
         let reminder = PlannedReminder(
             taskId: "t1", title: "Call bank", fireAtMillis: Self.millis(fireAt),
-            dueDate: PickerDates.localDate(.now), dueTime: Kotlinx_datetimeLocalTime(hour: 17, minute: 0, second: 0, nanosecond: 0)
+            dueDate: PickerDates.localDate(.now), dueTime: Kotlinx_datetimeLocalTime(hour: 17, minute: 0, second: 0, nanosecond: 0),
+            listId: nil, seriesKey: nil
         )
         let request = SystemNotifications.request(for: reminder)
         #expect(request.identifier == "reminder:t1")

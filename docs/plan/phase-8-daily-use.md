@@ -10,7 +10,8 @@ Tasks 8.1–8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29�
 3. 8.4, the release builds.
 4. 8.5, the profiles. It needs 8.2's sheet and 8.4's R8 build.
 5. 8.6, the README, licences and the first release.
-6. Last, the two low-priority reminder features: 8.7, then 8.8, which reuses 8.7's sub-task lines.
+6. Last, the low-priority reminder features. 8.7 is deferred (26 Dec 2026), so 8.8 goes first and makes the sub-task lines that 8.7 will reuse.
+7. 8.9 (added 27 Dec 2026, item 36), before 8.8 goes into a release: it replaces 8.8's global setting.
 
 ---
 
@@ -51,7 +52,8 @@ Tasks 8.1–8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29�
 - **The 16 Dec Auto Layout recursion** didn't show up.
 - **The full Mac suite passes:** 286 tests.
 - **Crash reports from this task:** the `BackLog-2026-12-20-21*.ips` and `-220020.ips` files are these reproductions, from Debug builds. For the week's check, count only later ones from `/Applications/BackLog.app`.
-- **`/Applications/BackLog.app`** was updated to this Release build on 20 Dec 2026. **Still open:** your week of use without a new crash report, to about 27 Dec 2026. The status stays `doing` until then.
+- **`/Applications/BackLog.app`** was updated to this Release build on 20 Dec 2026.
+- **The week of use (27 Dec 2026): passed.** You saw no crash since the fix, and the only BackLog reports in `~/Library/Logs/DiagnosticReports` are the 20 Dec reproductions.
 
 ---
 
@@ -157,7 +159,7 @@ Tasks 8.1–8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29�
   ![The Dock, Finder and Notifications](images/8.3-mac-installed.png)
 
 - **The Dock kept the blank icon** after the first reopen, though Finder had the new one. Quitting, `touch`ing the app, `lsregister -f /Applications/BackLog.app` and reopening fixed it.
-- **Still open:** the About window, which a script can't open without Accessibility; the Mac's surfaces in light mode; and your check on the phone (the launcher and a notification) and on the Mac. The status stays `doing` until then.
+- **Checked by you (27 Dec 2026):** the icons look fine. There are no screenshots of the About window, which a script can't open without Accessibility, or of the Mac's surfaces in light mode.
 
 ---
 
@@ -386,11 +388,14 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 - **0.1.0's artifacts** were built by `scripts/release.sh` from `a7225dd` in 4 minutes, and are in `dist/` and on the draft release:
   - `BackLog-0.1.0.apk` (8.0 MB): signed by `CN=BackLog` with the certificate in 8.4's Notes, with `baseline.prof` and `baseline.profm`. On the API 36 emulator it installed, started and showed the licence screens, and logcat's crash buffer stayed empty.
   - `BackLog-0.1.0-mac.zip` (8.3 MB): `codesign --verify --deep --strict` passes, and it holds the licence list. It wasn't launched, because your own BackLog was running on the same database.
-- **Still open:** pushing `main`, then publishing the draft `v0.1.0`, both on your go-ahead. **Push first:** publishing makes the tag on GitHub's `main`, which must have this task's commits. 8.3's checks on your phone and Mac are also still open. The status stays `doing` until it's published, or you choose to wait.
+- **Still open:** pushing `main`, then publishing the draft `v0.1.0`, both on your go-ahead. **Push first:** publishing makes the tag on GitHub's `main`, which must have this task's commits. The status stays `doing` until it's published, or you choose to wait.
+- **The draft targets `main`, which has moved on (27 Dec 2026).** It now has 8.8 and 8.9, which 0.1.0's artifacts don't. Before publishing, either set the draft's target to `52bd15c` (only plan docs differ from the build's `a7225dd`), or build a new release from `main`.
 
 ---
 
 ### 8.7 Android: sub-tasks in a reminder's notification
+**Deferred on 26 Dec 2026.** Don't pick it up until its status is back to `todo`.
+
 **Depends on:** 4.4 · **Source:** [dogfood.md](dogfood.md) item 33 · **Decisions:** D56
 
 **Build**
@@ -412,7 +417,7 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 ---
 
 ### 8.8 Android: full-screen reminders
-**Depends on:** 8.7 · **Source:** [dogfood.md](dogfood.md) item 35 · **Decisions:** D56
+**Depends on:** 4.4 · **Source:** [dogfood.md](dogfood.md) item 35 · **Decisions:** D56
 
 **Build**
 - **The setting:** "Full-screen reminders" in Settings › Reminders, off by default, kept in `AppSettings` (per device, not synced). The text under it says it shows only when the phone is locked or asleep.
@@ -421,7 +426,7 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
   - On Android 14 and later, turning the setting on checks `NotificationManager.canUseFullScreenIntent()`. If it's off, a row links to `Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT`, and the setting shows that it's waiting for the permission.
   - Check what One UI grants a sideloaded app by default, and record it.
 - **The screen:** a `ReminderActivity` with `showWhenLocked` and `turnScreenOn`, excluded from Recents, in its own task.
-  - It shows the title, the due text and the sub-tasks (8.7's lines), with Complete, Snooze 10 min, Snooze 1 h and Dismiss.
+  - It shows the title, the due text and the sub-tasks (D56's rules: open first, ☐/☑, at most 6, then "+N more"), with Complete, Snooze 10 min, Snooze 1 h and Dismiss.
   - The buttons use the same intents as the notification's actions, so the notification goes with them.
   - It follows the app's theme, light and dark, and Reduce Motion.
   - Two reminders at once show one after the other, or as a short list. Choose one and say which in the Notes.
@@ -429,8 +434,76 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 
 **Done when**
 - On the emulator, with the screen off and then locked, a reminder turns the screen on and shows full screen. Complete and both snoozes work from it, and each one clears the notification. With the phone in use, it's a heads-up as before. Screenshots of each.
-- With the setting off, or the permission off, nothing changes from 8.7.
+- With the setting off, or the permission off, reminders are as they were before this task.
 - A UI test covers the screen's buttons, started from its intent. Existing reminder tests pass.
 - Checked by you on the phone, locked, with the result in the Notes.
 
 **Notes:**
+- **Order changed (26 Dec 2026):** you deferred 8.7 and asked for 8.8 with the sub-tasks. `ReminderSubtasks` holds D56's rules (open first, at most 6, then "+N more"), so 8.7 can reuse it.
+- **Where things are:** `remind/`. `ReminderActivity` has the window and the queue (`ReminderQueue`), `ReminderScreen` draws it. `AndroidReminderSystem.show` adds the full-screen intent.
+- **The buttons** send the notification's own intents to `ReminderReceiver`. Dismiss is new (`ReminderEvent.Dismiss`): it only clears the notification.
+- **Two at once:** one after the other, the first to ring first. The screen follows `ReminderScheduler.rang` and `dismissed`, so a new one joins and one completed elsewhere leaves, even while the screen is off. A press within 400 ms of a reminder appearing is ignored, so a double tap can't complete the next one too.
+- **The full-screen intent is added only when it's wanted at that moment** (the phone is locked or asleep, and the screen isn't already up). With it always there, Android 16 kept the heads-up pinned while the phone was in use, and opened it full screen when the phone was locked later.
+- **The task shows without unlocking,** whatever the phone's own setting for sensitive notifications says. The setting's text says so.
+- **The permission:** a sideloaded install has it from the start on the API 36 emulator (app op `default`, and `canUseFullScreenIntent()` is true). On One UI it had to be granted by hand (below).
+- **Screenshots** (API 36): locked, light and dark; in use; the setting, with and without the permission.
+
+  ![Full-screen reminders](images/8.8-full-screen.png)
+
+- **Real alarms, 26 Dec 2026,** with a PIN set, on API 36 and API 31:
+  - Screen off: the reminder turned the screen on and showed full screen; on API 36 the app's process had been killed first. Complete cleared the notification and went back to the lock screen.
+  - Lock screen on, two reminders 2 to 3 s apart: both came, one after the other. Snooze 10 min, Snooze 1 h and Dismiss each cleared their own, and the two snoozed alarms were set for the right times.
+  - In use: a heads-up, with no full-screen intent, and nothing opened when the phone was then locked.
+  - API 36 only: with the setting off, or the permission off, the screen stayed off and the notification had no full-screen intent. After the screen went off and on, the reminder was still there. Back kept the notifications. The R8 (staging) build rang and completed the same way.
+- **To repeat it:** set a PIN with `adb shell locksettings set-pin 1234` and clear it with `locksettings clear --old 1234`. Clearing leaves the swipe lock screen up, which counts as locked, so swipe it away before testing "in use".
+- **`PreviewsTest` fails on API 31,** at the `list-light` preview. It fails the same way on `main` without this task, so it's left alone here.
+- **Tests:** Android UI, 198 on API 36 and 196 on API 31 (all but `PreviewsTest`). The full runs had 1 and 2 failures, all in `AppTest`: the new setting pushes Contexts and Statuses down the Settings screen, and two tests tapped them without scrolling. They now scroll, and `AppTest` passes on both; the rest wasn't run again after that test-only fix. `FullScreenReminderTest` (5) starts the screen from its own intent, with the real receiver, notifications and database. Unit tests (103) pass, and lint has no issues.
+- **Before a UI test run, keep the emulator's screen on** (`adb shell svc power stayon true`). If it sleeps partway, tests fail with "No compose hierarchies found".
+- **One UI, 27 Dec 2026:** on your phone the permission had to be granted by hand, unlike on the emulator. 8.9 checks it when full screen is turned on.
+- **Checked by you (27 Dec 2026)** on the phone, in a release-signed build of 8.9: it works as expected. That build has 8.9's choices in place of this task's global setting.
+
+---
+
+### 8.9 Android: full-screen reminders per list and per task
+**Depends on:** 8.8 · **Source:** [dogfood.md](dogfood.md) item 36 · **Decisions:** D56 (changed 27 Dec 2026)
+
+**Build**
+- **The rule:** a reminder may open full screen if its list or its task is turned on. Everything is off by default, and any other reminder is an ordinary notification. 8.8's other conditions stay: the phone is locked or asleep, and the permission is on.
+- **Shared:** `openReminders`, `ReminderRow` and `PlannedReminder` also carry the task's list id and its series key (`series_id`, or the task's id without one). No migration, no synced field, and no change to the Mac app beyond any test that builds a `PlannedReminder`.
+- **The alarm:** `ReminderIntents` puts both in its extras, so a ring still doesn't need the database. An intent without them is an ordinary notification.
+- **Storage:** `AppSettings` keeps the lists and the series keys that are on, on this phone only: not synced, not exported. `AndroidReminderSystem`'s `fullScreen` takes the reminder and looks there as it rings.
+- **Per list:** "Full-screen reminders" in the list's More menu, with a checkmark when it's on.
+- **Per task:** a switch in the task's reminder dialog. When the task's list is on, it says so, since the task can't be left out.
+- **The permission:** turning on either one checks `canShowFullScreen()` at that moment.
+  - If it's off, a dialog says that reminders stay ordinary notifications until it's allowed, with a button to `Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT` and "Not now". Reuse `RemindersSettings`' way there.
+  - The choice is saved either way.
+- **Settings › Reminders:** the global switch and its preference go. In their place, a row says how many lists and tasks are on and where to turn it on. The permission row shows while anything is on and the permission is off.
+- Update CHANGELOG.md (8.8's line, still unreleased), README.md and CLAUDE.md's full-screen entry.
+
+**Done when**
+- Tests cover the rule (list only, task only, both, neither), a repeating task's next instance keeping its choice, a task moved to another list following the new list, and an intent without the extras.
+- UI tests cover the list's menu item, the task's switch, and the permission dialog for each: shown when the permission is off, not shown when it's on.
+- On the emulator, locked: a reminder from a list that's on opens full screen, one from a list that's off is an ordinary notification, and a task that's on in a list that's off opens full screen. With the permission off, all are ordinary notifications.
+- Existing reminder tests pass, shared, Android and Mac.
+- Checked by you on the phone, including the permission dialog with the permission off.
+
+**Notes:**
+- **Where things are:** `FullScreenChoices` (`remind/`) is the rule, kept in `AppSettings.fullScreen` as two string sets. The list's item is in `ListMenu`, the task's switch is `FullScreenSwitch` (`DetailPrompts.kt`), under the choices through `ChoiceDialog`'s new `extra` slot. The dialog, `FullScreenPermissionDialog`, and the ways into the phone's settings are in `ui/common/PhoneSettings.kt`.
+- **The series key** is `TaskItem.seriesKey` (shared): `series_id`, or the task's own id. Making a task repeat writes its own id as `series_id`, so its key doesn't change.
+- **One small shared query beyond the plan:** `ReminderRepository.openSeries(keys)` says which keys still have an open task. Without it, Settings would go on counting tasks that are done.
+- **A move sets the alarm again,** because `PlannedReminder` now holds the list, so what rings always knows its current list. On the Mac, a move reschedules that notification too, with the same content.
+- **A fix to 8.8's screen:** while it was up, it queued every reminder that rang, so an unchosen task would have shown over the lock screen. `AppContainer.rangReminders` now leaves those out.
+- **8.8's global switch isn't carried over.** After this update nothing is on until you choose it.
+- **Screenshots** (API 36): the list's menu; the dialog with the permission off; a task's switch; the same under a list that's on; Settings with the permission off; a chosen reminder with an unchosen one arriving over it.
+
+  ![Full-screen choices](images/8.9-full-screen-choices.png)
+
+- **Real alarms, 27 Dec 2026,** on API 36 with a PIN set and the screen off:
+  - One from a list that's on and one from a list that's off, in the same minute: the first opened full screen, alone, and the second was an ordinary notification.
+  - One from a list that's off, by itself: an ordinary notification, and the screen stayed off.
+  - A task that's on in a list that's off: full screen.
+  - Permission off, with one from a list that's on and a task that's on: both ordinary notifications, and the screen stayed off.
+  - "Open settings" in the dialog opened Android's page for the permission.
+- **Tests:** shared (jvm 557, Android host 543, macosArm64 550), Android unit (106), lint with no issues, Mac (290 in 39 suites). Android UI: all 204 on API 36, and 203 of 204 on API 31, where `PreviewsTest` fails at `list-light` as it did before (8.8's Notes).
+- **Checked by you (27 Dec 2026)** on the phone, in a release-signed build of `bd0472b` installed over 0.1.0: it works as expected. The steps you were given: turn the permission off, turn a list on and follow the dialog, then lock the phone for a reminder from that list, one from a list that's off, and a task that's on in the list that's off.
+- **For a check on your phone, build a release APK** (`./gradlew :androidApp:assembleRelease`, with the key from 8.4). Since 8.4's move the phone has the release build, so Android refuses a staging APK there: "App not installed".

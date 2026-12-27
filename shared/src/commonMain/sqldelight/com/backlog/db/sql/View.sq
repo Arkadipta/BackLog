@@ -124,9 +124,16 @@ WHERE task_fts MATCH :query AND task.deleted_at IS NULL;
 -- When each one fires depends on the device's zone (D6), so the planner, not
 -- this query, picks the window.
 openReminders:
-SELECT id, title, due_date, due_time, time_zone, reminder_at, reminder_offset_min, snoozed_until
+SELECT id, title, due_date, due_time, time_zone, reminder_at, reminder_offset_min, snoozed_until, list_id, series_id
 FROM task
 WHERE reminder_at IS NOT NULL AND completed_at IS NULL AND deleted_at IS NULL;
+
+-- The series keys (series_id, or the id without one) that have an open task or
+-- sub-task, out of :keys (8.9).
+openSeriesKeys:
+SELECT DISTINCT coalesce(series_id, id) AS series_key
+FROM task
+WHERE completed_at IS NULL AND deleted_at IS NULL AND coalesce(series_id, id) IN :keys;
 
 -- Contexts and fields (1.10) ----------------------------------------------
 --

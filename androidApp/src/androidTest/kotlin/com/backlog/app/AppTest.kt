@@ -142,7 +142,7 @@ class AppTest : AppHarness() {
         }
         launch()
         compose.onNodeWithContentDescription("Settings").performClick()
-        shown("Contexts").performClick()
+        shown("Contexts").performScrollTo().performClick()
         shown("house").performClick()
         compose.onNode(hasSetTextAction()).performTextReplacement("Home")
         compose.onNodeWithText("Rename").performClick()
@@ -159,7 +159,7 @@ class AppTest : AppHarness() {
     @Test fun addsRenamesMovesAndDeletesStatuses() {
         launch()
         compose.onNodeWithContentDescription("Settings").performClick()
-        shown("Statuses").performClick()
+        shown("Statuses").performScrollTo().performClick()
         shown("TODO")
         compose.onNodeWithContentDescription("New status").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("REVIEW")

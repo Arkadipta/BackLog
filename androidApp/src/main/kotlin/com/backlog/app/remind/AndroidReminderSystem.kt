@@ -2,11 +2,14 @@ package com.backlog.app.remind
 
 import android.annotation.SuppressLint
 import android.app.AlarmManager
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
 import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -35,8 +38,18 @@ object Channels {
     }
 }
 
-/** [ReminderSystem] on the real `AlarmManager` and `NotificationManager`. */
-class AndroidReminderSystem(context: Context) : ReminderSystem {
+/**
+ * [ReminderSystem] on the real `AlarmManager` and `NotificationManager`.
+ *
+ * @param fullScreen whether this reminder's list or task is turned on (8.9): it opens full screen while the phone is
+ *   locked or asleep. Read as it rings.
+ * @param isAway whether it's locked or asleep now.
+ */
+class AndroidReminderSystem(
+    context: Context,
+    private val fullScreen: (PlannedReminder) -> Boolean = { false },
+    private val isAway: () -> Boolean = { isAway(context) },
+) : ReminderSystem {
     private val context = context.applicationContext
     private val alarms = context.getSystemService(AlarmManager::class.java)
     private val notifications = NotificationManagerCompat.from(context)
@@ -93,6 +106,13 @@ class AndroidReminderSystem(context: Context) : ReminderSystem {
             .addAction(0, "Complete", broadcast(ReminderIntents.complete(context, id)))
             .addAction(0, "Snooze 10 min", broadcast(ReminderIntents.snooze10(context, id)))
             .addAction(0, "Snooze 1 h", broadcast(ReminderIntents.snooze60(context, id)))
+            .apply {
+                // Android would hold it back while the phone is in use, but the heads-up would then stay up,
+                // and open full screen when the phone is next locked. So it's asked for only when it's wanted now.
+                if (fullScreen(reminder) && isAway() && canShowFullScreen()) {
+                    setFullScreenIntent(PendingIntent.getActivity(context, 0, ReminderIntents.fullScreen(context, reminder), FLAGS), true)
+                }
+            }
             .build()
         notifications.notify(id, NOTIFICATION, notification)
         summarise(shownIds() + id)
@@ -140,6 +160,9 @@ class AndroidReminderSystem(context: Context) : ReminderSystem {
 
     override fun canSetExactAlarms(): Boolean = alarms.canScheduleExactAlarms()
 
+    override fun canShowFullScreen(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || notifications.canUseFullScreenIntent()
+
     private fun broadcast(intent: Intent) = PendingIntent.getBroadcast(context, 0, intent, FLAGS)
 
     private companion object {
@@ -152,6 +175,11 @@ class AndroidReminderSystem(context: Context) : ReminderSystem {
         const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     }
 }
+
+/** Asleep, or at the lock screen. Not while [ReminderActivity] is in front there: it takes a new reminder itself. */
+private fun isAway(context: Context): Boolean =
+    !context.getSystemService(PowerManager::class.java).isInteractive ||
+        (context.getSystemService(KeyguardManager::class.java).isKeyguardLocked && !ReminderActivity.inFront)
 
 /** "Due today 17:00", as on the Mac; null with no due date. */
 internal fun dueText(reminder: PlannedReminder, today: LocalDate, formats: DateFormats): String? {

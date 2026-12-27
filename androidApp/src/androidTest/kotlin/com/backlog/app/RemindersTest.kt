@@ -15,6 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.backlog.app.data.AppContainer
 import com.backlog.app.remind.AndroidReminderSystem
+import com.backlog.app.remind.FullScreenChoices
 import com.backlog.app.remind.ReminderEvent
 import com.backlog.app.remind.ReminderIntents
 import com.backlog.app.remind.ReminderSystem
@@ -26,6 +27,7 @@ import com.backlog.repo.TaskDraft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -253,7 +255,7 @@ class RemindersTest : AppHarness() {
     }
 
     @Test fun reminderIntentsCarryTheWholeReminder() {
-        val full = PlannedReminder("018f-a", "Pay “rent” & más", 1_790_000_000_123, LocalDate(2026, 12, 14), LocalTime(17, 5))
+        val full = PlannedReminder("018f-a", "Pay “rent” & más", 1_790_000_000_123, LocalDate(2026, 12, 14), LocalTime(17, 5), "list-a", "series-a")
         val bare = PlannedReminder("018f-b", "Call", 5, null, null)
         for (reminder in listOf(full, bare)) {
             assertEquals(ReminderEvent.Ring(reminder), ReminderIntents.parse(ReminderIntents.ring(context, reminder)))
@@ -262,6 +264,17 @@ class RemindersTest : AppHarness() {
         assertEquals(ReminderEvent.Complete("018f-a"), ReminderIntents.parse(ReminderIntents.complete(context, id)))
         assertEquals(ReminderEvent.Snooze("018f-a", 10), ReminderIntents.parse(ReminderIntents.snooze10(context, id)))
         assertEquals(ReminderEvent.Snooze("018f-a", 60), ReminderIntents.parse(ReminderIntents.snooze60(context, id)))
+        assertEquals(ReminderEvent.Dismiss("018f-a"), ReminderIntents.parse(ReminderIntents.dismiss(context, id)))
+        for (reminder in listOf(full, bare)) assertEquals(reminder, ReminderIntents.reminderToShow(ReminderIntents.fullScreen(context, reminder)))
+        assertNull(ReminderIntents.reminderToShow(ReminderIntents.ring(context, full)))
+        // An alarm set without the ids still rings, as an ordinary notification whatever is turned on (8.9).
+        val old = ReminderIntents.ring(context, full).apply {
+            removeExtra("list")
+            removeExtra("series")
+        }
+        val rung = (ReminderIntents.parse(old) as ReminderEvent.Ring).reminder
+        assertEquals(full.copy(listId = null, seriesKey = null), rung)
+        assertFalse(FullScreenChoices(setOf("list-a"), setOf("series-a")).include(rung))
         assertEquals("018f-a", ReminderIntents.taskToOpen(ReminderIntents.openTask(context, MainActivity::class.java, id)))
         assertEquals(ReminderEvent.AlarmsLost, ReminderIntents.parse(Intent(Intent.ACTION_BOOT_COMPLETED)))
         assertEquals(ReminderEvent.TimeChanged, ReminderIntents.parse(Intent(Intent.ACTION_TIMEZONE_CHANGED)))
@@ -289,6 +302,87 @@ class RemindersTest : AppHarness() {
             android.dismiss(reminder.notificationId)
         }
         eventually { reminder.notificationId !in android.shownIds() }
+    }
+
+    @Test fun dismissClearsTheNotificationAndLeavesTheTask() {
+        val id = add("Call bank", now() + HOUR)
+        val app = startProcess()
+        app.receive(ReminderEvent.Daily)
+        app.ring(id)
+        val before = task(id)
+        app.receive(ReminderEvent.Dismiss(id))
+        assertFalse(isOnScreen(id))
+        assertEquals(before, task(id))
+        // It has rung, so no later plan shows it again.
+        startProcess().receive(ReminderEvent.AlarmsLost)
+        assertFalse(isOnScreen(id))
+    }
+
+    /** While the full-screen reminder is up, it's told of each chosen one that rings and each that goes. */
+    @Test fun ringingAndDismissingAreAnnounced() {
+        val app = startProcess()
+        val heard = java.util.concurrent.CopyOnWriteArrayList<String>()
+        app.scope.launch { app.rangReminders.collect { heard += "rang ${it.title}" } }
+        app.scope.launch { app.dismissedReminders.collect { heard += "gone $it" } }
+        val other = add("Not chosen", now() + HOUR - MINUTE)
+        val id = add("Call bank", now() + HOUR)
+        settings.setTaskFullScreen(id, true)
+        app.receive(ReminderEvent.Daily)
+        app.ring(other)
+        assertTrue(isOnScreen(other))
+        app.ring(id)
+        eventually { heard.toList() == listOf("rang Call bank") }
+        runBlocking { data.tasks.complete(id) }
+        eventually { heard.toList() == listOf("rang Call bank", "gone reminder:$id") }
+    }
+
+    /** Only with its list or its task turned on (8.9), and the phone locked or asleep. */
+    @Test fun onlyAChosenReminderIsFullScreenAndOnlyWhileThePhoneIsAway() {
+        allowNotifications()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val reminder = PlannedReminder("ui-test-full", "Call bank", System.currentTimeMillis(), null, null, "list-a", "series-a")
+        val list = FullScreenChoices(listIds = setOf("list-a"))
+        val task = FullScreenChoices(seriesKeys = setOf("series-a"))
+        val others = FullScreenChoices(setOf("list-b"), setOf("series-b"))
+        for ((choices, away, full) in listOf(
+            Triple(others, true, false), Triple(list, false, false), Triple(list, true, true), Triple(task, true, true),
+        )) {
+            val android = AndroidReminderSystem(context, fullScreen = choices::include, isAway = { away })
+            assertTrue("a sideloaded app has it from the start", android.canShowFullScreen())
+            try {
+                android.show(reminder)
+                eventually { reminder.notificationId in android.shownIds() }
+                val shown = manager.activeNotifications.single { it.tag == reminder.notificationId }.notification
+                assertEquals("$choices, away: $away", full, shown.fullScreenIntent != null)
+                assertEquals(listOf("Complete", "Snooze 10 min", "Snooze 1 h"), shown.actions.map { it.title.toString() })
+            } finally {
+                android.dismiss(reminder.notificationId)
+            }
+            eventually { reminder.notificationId !in android.shownIds() }
+        }
+    }
+
+    /** What rings is what the alarm carries, so these check the alarms (8.9). */
+    @Test fun aRepeatingTaskKeepsItsChoiceAndAMovedTaskFollowsItsList() {
+        fun isFull(id: String) = settings.fullScreen.value.include(alarm(id)!!)
+        val today = java.time.LocalDate.now().let { LocalDate(it.year, it.monthValue, it.dayOfMonth) }
+        val daily = add("Water plants", now() + HOUR, rrule = "FREQ=DAILY", due = today)
+        val moved = add("Call bank", now() + HOUR)
+        val work = runBlocking { data.lists.create("Work").id }
+        settings.setTaskFullScreen(task(daily)!!.seriesKey, true)
+        settings.setListFullScreen(work, true)
+        startProcess().receive(ReminderEvent.Daily)
+        assertTrue(isFull(daily))
+        assertFalse("in the Inbox, which is off", isFull(moved))
+
+        val next = runBlocking { data.tasks.complete(daily) }.nextInstanceId!!
+        eventually { alarm(next) != null }
+        assertTrue(next != daily && isFull(next))
+
+        runBlocking { data.tasks.move(moved, work) }
+        eventually { isFull(moved) }
+        runBlocking { data.tasks.move(moved, inbox) }
+        eventually { !isFull(moved) }
     }
 
     /** Android drops a group's children with its summary, and Android 16 makes its own group where there's none. */

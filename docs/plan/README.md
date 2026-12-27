@@ -20,7 +20,7 @@ Your Today handoff added tasks 5.29–5.31 on 17 Dec 2026 ([handoff](../design/a
 
 Phase 7 (CalDAV) was deferred on 18 Dec 2026: the Worker and Syncthing cover sync, so it's low priority. We'll come back to it. Until then, daily use of both apps comes first. Findings go into [dogfood.md](dogfood.md) from item 29 on, and the ones to work on become phase 8 tasks.
 
-Daily use added tasks 8.1–8.8 on 18 Dec 2026 ([dogfood.md](dogfood.md) items 29–35, D54–D56). Order: the fixes 8.1 and 8.2; the icon, 8.3; then the release work, 8.4, 8.5 and 8.6; last, the low-priority reminder features 8.7 and 8.8.
+Daily use added tasks 8.1–8.8 on 18 Dec 2026 ([dogfood.md](dogfood.md) items 29–35, D54–D56). Order: the fixes 8.1 and 8.2; the icon, 8.3; then the release work, 8.4, 8.5 and 8.6; last, the low-priority reminder features 8.7 and 8.8. 8.7 was deferred on 26 Dec 2026. 8.9 was added on 27 Dec 2026 (item 36): it replaces 8.8's global setting with one per list and per task, so do it before 8.8 goes into a release.
 
 ## Running a session
 
@@ -203,11 +203,12 @@ Fixes and small requests found by using both apps day to day, reported in [dogfo
 
 | ID | Task | Depends on | Status |
 | --- | --- | --- | --- |
-| 8.1 | Mac: the crash while toggling Completed | 5.3 | doing |
+| 8.1 | Mac: the crash while toggling Completed | 5.3 | done |
 | 8.2 | Android: the quick-add sheet rises with the keyboard | 4.3, 5.4 | done |
-| 8.3 | The app icon | none | doing |
+| 8.3 | The app icon | none | done |
 | 8.4 | Release builds | none | done |
 | 8.5 | Android: baseline and startup profiles | 8.2, 8.4 | done |
 | 8.6 | README, licences and the first release | 8.3, 8.4, 8.5 | doing |
-| 8.7 | Android: sub-tasks in a reminder's notification | 4.4 | todo |
-| 8.8 | Android: full-screen reminders | 8.7 | todo |
+| 8.7 | Android: sub-tasks in a reminder's notification | 4.4 | deferred |
+| 8.8 | Android: full-screen reminders | 4.4 | done |
+| 8.9 | Android: full-screen reminders per list and per task | 8.8 | done |
