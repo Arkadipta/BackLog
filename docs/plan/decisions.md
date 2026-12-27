@@ -786,6 +786,12 @@ Items 27–28 in [dogfood.md](dogfood.md).
     - Dismiss clears the notification, as swiping it away does. Leaving by Back or Home keeps it.
     - If the screen goes off again, the reminder is still there when the phone wakes, unless its task was dealt with meanwhile.
     - The notification asks for full screen only if the phone is locked or asleep as it rings. Otherwise Android would keep the heads-up up, and open it full screen the next time the phone is locked.
+  - *Changed 27 Dec 2026 (your call, task 8.9):* full screen is chosen per list and per task, and the global setting goes.
+    - A reminder may open full screen if its list **or** its task is turned on. Both are off by default, and every other reminder is an ordinary notification. A task can't be left out of a list that's on.
+    - A task's choice covers its whole repeat series.
+    - The choices are kept on the phone: not synced, not exported, and not on the Mac.
+    - Turning one on checks the permission at that moment, and offers the way to its page in Settings if it's off. The choice is saved either way, and until the permission is given the reminder is an ordinary notification.
+    - When it opens and what it shows don't change.
 
 ## Later phases
 

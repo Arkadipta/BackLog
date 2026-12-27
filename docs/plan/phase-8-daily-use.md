@@ -11,6 +11,7 @@ Tasks 8.1–8.8 (added 18 Dec 2026) come from [dogfood.md](dogfood.md) items 29�
 4. 8.5, the profiles. It needs 8.2's sheet and 8.4's R8 build.
 5. 8.6, the README, licences and the first release.
 6. Last, the low-priority reminder features. 8.7 is deferred (26 Dec 2026), so 8.8 goes first and makes the sub-task lines that 8.7 will reuse.
+7. 8.9 (added 27 Dec 2026, item 36), before 8.8 goes into a release: it replaces 8.8's global setting.
 
 ---
 
@@ -456,4 +457,32 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 - **`PreviewsTest` fails on API 31,** at the `list-light` preview. It fails the same way on `main` without this task, so it's left alone here.
 - **Tests:** Android UI, 198 on API 36 and 196 on API 31 (all but `PreviewsTest`). The full runs had 1 and 2 failures, all in `AppTest`: the new setting pushes Contexts and Statuses down the Settings screen, and two tests tapped them without scrolling. They now scroll, and `AppTest` passes on both; the rest wasn't run again after that test-only fix. `FullScreenReminderTest` (5) starts the screen from its own intent, with the real receiver, notifications and database. Unit tests (103) pass, and lint has no issues.
 - **Before a UI test run, keep the emulator's screen on** (`adb shell svc power stayon true`). If it sleeps partway, tests fail with "No compose hierarchies found".
-- **Still open:** your check on the phone, locked: whether One UI allows it from the start (Settings › Reminders and background says if not), and that a reminder shows. The status stays `doing` until then.
+- **One UI, 27 Dec 2026:** on your phone the permission had to be granted by hand, unlike on the emulator. 8.9 checks it when full screen is turned on.
+- **Still open:** your check on the phone, locked, that a reminder shows full screen. The status stays `doing` until then.
+
+---
+
+### 8.9 Android: full-screen reminders per list and per task
+**Depends on:** 8.8 · **Source:** [dogfood.md](dogfood.md) item 36 · **Decisions:** D56 (changed 27 Dec 2026)
+
+**Build**
+- **The rule:** a reminder may open full screen if its list or its task is turned on. Everything is off by default, and any other reminder is an ordinary notification. 8.8's other conditions stay: the phone is locked or asleep, and the permission is on.
+- **Shared:** `openReminders`, `ReminderRow` and `PlannedReminder` also carry the task's list id and its series key (`series_id`, or the task's id without one). No migration, no synced field, and no change to the Mac app beyond any test that builds a `PlannedReminder`.
+- **The alarm:** `ReminderIntents` puts both in its extras, so a ring still doesn't need the database. An intent without them is an ordinary notification.
+- **Storage:** `AppSettings` keeps the lists and the series keys that are on, on this phone only: not synced, not exported. `AndroidReminderSystem`'s `fullScreen` takes the reminder and looks there as it rings.
+- **Per list:** "Full-screen reminders" in the list's More menu, with a checkmark when it's on.
+- **Per task:** a switch in the task's reminder dialog. When the task's list is on, it says so, since the task can't be left out.
+- **The permission:** turning on either one checks `canShowFullScreen()` at that moment.
+  - If it's off, a dialog says that reminders stay ordinary notifications until it's allowed, with a button to `Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT` and "Not now". Reuse `RemindersSettings`' way there.
+  - The choice is saved either way.
+- **Settings › Reminders:** the global switch and its preference go. In their place, a row says how many lists and tasks are on and where to turn it on. The permission row shows while anything is on and the permission is off.
+- Update CHANGELOG.md (8.8's line, still unreleased), README.md and CLAUDE.md's full-screen entry.
+
+**Done when**
+- Tests cover the rule (list only, task only, both, neither), a repeating task's next instance keeping its choice, a task moved to another list following the new list, and an intent without the extras.
+- UI tests cover the list's menu item, the task's switch, and the permission dialog for each: shown when the permission is off, not shown when it's on.
+- On the emulator, locked: a reminder from a list that's on opens full screen, one from a list that's off is an ordinary notification, and a task that's on in a list that's off opens full screen. With the permission off, all are ordinary notifications.
+- Existing reminder tests pass, shared, Android and Mac.
+- Checked by you on the phone, including the permission dialog with the permission off.
+
+**Notes:**
