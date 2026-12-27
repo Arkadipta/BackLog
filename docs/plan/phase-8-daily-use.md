@@ -385,15 +385,15 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 - **From a clean clone (26 Dec 2026),** following the README: the Android debug APK built, the Mac Release app built with an ad-hoc signature (no Apple account) and passed `codesign --verify --deep --strict`, and `npm ci`, the local migrations and `wrangler dev` answered `/v1/ping` with 200, or 401 without the token. Not tried: the remote deployment steps, which need a Cloudflare account other than yours.
 - **Tests:** shared (jvm 554, Android host 540, macosArm64 547), Android unit (101), lint with no issues, Android UI (189, API 36), Mac (290 in 39 suites), Worker (96) and its type check.
 - **The profiles** were regenerated on 26 Dec 2026 (15 min) and committed before the build.
-- **0.1.0's artifacts** were built by `scripts/release.sh` from `a7225dd` in 4 minutes, and are on its draft release (`dist/` now has 0.2.0's):
+- **0.1.0's artifacts** were built by `scripts/release.sh` from `a7225dd` in 4 minutes, for a draft release that was never published, and was deleted when 0.2.0 came out:
   - `BackLog-0.1.0.apk` (8.0 MB): signed by `CN=BackLog` with the certificate in 8.4's Notes, with `baseline.prof` and `baseline.profm`. On the API 36 emulator it installed, started and showed the licence screens, and logcat's crash buffer stayed empty.
   - `BackLog-0.1.0-mac.zip` (8.3 MB): `codesign --verify --deep --strict` passes, and it holds the licence list. It wasn't launched, because your own BackLog was running on the same database.
 - **0.2.0 (27 Dec 2026):** you asked for a new release from `main`, because it had moved on to 8.8 and 8.9. `main` is pushed. The version went up as 8.4's Notes say (0.2.0, build 2), and the profiles were regenerated (15 min).
-- **0.2.0's artifacts** were built by `scripts/release.sh` from `8ea2fac` in 4 minutes, and are in `dist/` and on the draft release `v0.2.0`, whose target is that commit:
+- **0.2.0's artifacts** were built by `scripts/release.sh` from `8ea2fac` in 4 minutes, and are in `dist/` and on the release `v0.2.0`, which tags that commit:
   - `BackLog-0.2.0.apk` (8.0 MB): the same certificate as 0.1.0, with `baseline.prof` and `baseline.profm`. On the API 36 emulator it installed over 0.1.0 and kept a task added there, and the crash buffer stayed empty.
   - `BackLog-0.2.0-mac.zip` (8.3 MB): `codesign --verify --deep --strict` passes, and it says 0.2.0 (2). It wasn't launched, because it would open your own database.
   - No test suite was rerun: apart from the version and the profiles, the code is what 8.9's runs covered.
-- **Still open:** publishing `v0.2.0`, on your go-ahead, and what to do with the draft `v0.1.0`, which was never published. Its target is still `main`, so if you publish it, first set the target to `52bd15c` (only plan docs differ from its build's `a7225dd`). The status stays `doing` until a release is published, or you choose to wait.
+- **Published (27 Dec 2026), on your go-ahead:** [v0.2.0](https://github.com/Arkadipta/BackLog/releases/tag/v0.2.0), the first public release. Both files, downloaded without signing in, match `SHA256SUMS`. For the next release, give the draft the build's commit as its target (`gh release create --draft --target <sha>`), so later pushes to `main` don't change what it tags.
 
 ---
 
