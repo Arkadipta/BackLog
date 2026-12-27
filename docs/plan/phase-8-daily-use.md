@@ -388,8 +388,12 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 - **0.1.0's artifacts** were built by `scripts/release.sh` from `a7225dd` in 4 minutes, and are in `dist/` and on the draft release:
   - `BackLog-0.1.0.apk` (8.0 MB): signed by `CN=BackLog` with the certificate in 8.4's Notes, with `baseline.prof` and `baseline.profm`. On the API 36 emulator it installed, started and showed the licence screens, and logcat's crash buffer stayed empty.
   - `BackLog-0.1.0-mac.zip` (8.3 MB): `codesign --verify --deep --strict` passes, and it holds the licence list. It wasn't launched, because your own BackLog was running on the same database.
-- **Still open:** pushing `main`, then publishing the draft `v0.1.0`, both on your go-ahead. **Push first:** publishing makes the tag on GitHub's `main`, which must have this task's commits. The status stays `doing` until it's published, or you choose to wait.
-- **The draft targets `main`, which has moved on (27 Dec 2026).** It now has 8.8 and 8.9, which 0.1.0's artifacts don't. Before publishing, either set the draft's target to `52bd15c` (only plan docs differ from the build's `a7225dd`), or build a new release from `main`.
+- **0.2.0 (27 Dec 2026):** you asked for a new release from `main`, because it had moved on to 8.8 and 8.9. `main` is pushed. The version went up as 8.4's Notes say (0.2.0, build 2), and the profiles were regenerated (15 min).
+- **0.2.0's artifacts** were built by `scripts/release.sh` from `8ea2fac` in 4 minutes, and are in `dist/` and on the draft release `v0.2.0`, whose target is that commit:
+  - `BackLog-0.2.0.apk` (8.0 MB): the same certificate as 0.1.0, with `baseline.prof` and `baseline.profm`. On the API 36 emulator it installed over 0.1.0 and kept a task added there, and the crash buffer stayed empty.
+  - `BackLog-0.2.0-mac.zip` (8.3 MB): `codesign --verify --deep --strict` passes, and it says 0.2.0 (2). It wasn't launched, because it would open your own database.
+  - No test suite was rerun: apart from the version and the profiles, the code is what 8.9's runs covered.
+- **Still open:** publishing `v0.2.0`, on your go-ahead, and what to do with the draft `v0.1.0`, which was never published. Its target is still `main`, so if you publish it, first set the target to `52bd15c` (only plan docs differ from its build's `a7225dd`). The status stays `doing` until a release is published, or you choose to wait.
 
 ---
 
