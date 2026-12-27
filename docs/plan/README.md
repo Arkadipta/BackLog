@@ -210,5 +210,5 @@ Fixes and small requests found by using both apps day to day, reported in [dogfo
 | 8.5 | Android: baseline and startup profiles | 8.2, 8.4 | done |
 | 8.6 | README, licences and the first release | 8.3, 8.4, 8.5 | doing |
 | 8.7 | Android: sub-tasks in a reminder's notification | 4.4 | deferred |
-| 8.8 | Android: full-screen reminders | 4.4 | doing |
-| 8.9 | Android: full-screen reminders per list and per task | 8.8 | doing |
+| 8.8 | Android: full-screen reminders | 4.4 | done |
+| 8.9 | Android: full-screen reminders per list and per task | 8.8 | done |

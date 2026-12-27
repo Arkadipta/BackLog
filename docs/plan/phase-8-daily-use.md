@@ -389,6 +389,7 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
   - `BackLog-0.1.0.apk` (8.0 MB): signed by `CN=BackLog` with the certificate in 8.4's Notes, with `baseline.prof` and `baseline.profm`. On the API 36 emulator it installed, started and showed the licence screens, and logcat's crash buffer stayed empty.
   - `BackLog-0.1.0-mac.zip` (8.3 MB): `codesign --verify --deep --strict` passes, and it holds the licence list. It wasn't launched, because your own BackLog was running on the same database.
 - **Still open:** pushing `main`, then publishing the draft `v0.1.0`, both on your go-ahead. **Push first:** publishing makes the tag on GitHub's `main`, which must have this task's commits. The status stays `doing` until it's published, or you choose to wait.
+- **The draft targets `main`, which has moved on (27 Dec 2026).** It now has 8.8 and 8.9, which 0.1.0's artifacts don't. Before publishing, either set the draft's target to `52bd15c` (only plan docs differ from the build's `a7225dd`), or build a new release from `main`.
 
 ---
 
@@ -444,7 +445,7 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 - **Two at once:** one after the other, the first to ring first. The screen follows `ReminderScheduler.rang` and `dismissed`, so a new one joins and one completed elsewhere leaves, even while the screen is off. A press within 400 ms of a reminder appearing is ignored, so a double tap can't complete the next one too.
 - **The full-screen intent is added only when it's wanted at that moment** (the phone is locked or asleep, and the screen isn't already up). With it always there, Android 16 kept the heads-up pinned while the phone was in use, and opened it full screen when the phone was locked later.
 - **The task shows without unlocking,** whatever the phone's own setting for sensitive notifications says. The setting's text says so.
-- **The permission:** a sideloaded install has it from the start on the API 36 emulator (app op `default`, and `canUseFullScreenIntent()` is true). **One UI's default isn't checked yet.**
+- **The permission:** a sideloaded install has it from the start on the API 36 emulator (app op `default`, and `canUseFullScreenIntent()` is true). On One UI it had to be granted by hand (below).
 - **Screenshots** (API 36): locked, light and dark; in use; the setting, with and without the permission.
 
   ![Full-screen reminders](images/8.8-full-screen.png)
@@ -459,7 +460,7 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
 - **Tests:** Android UI, 198 on API 36 and 196 on API 31 (all but `PreviewsTest`). The full runs had 1 and 2 failures, all in `AppTest`: the new setting pushes Contexts and Statuses down the Settings screen, and two tests tapped them without scrolling. They now scroll, and `AppTest` passes on both; the rest wasn't run again after that test-only fix. `FullScreenReminderTest` (5) starts the screen from its own intent, with the real receiver, notifications and database. Unit tests (103) pass, and lint has no issues.
 - **Before a UI test run, keep the emulator's screen on** (`adb shell svc power stayon true`). If it sleeps partway, tests fail with "No compose hierarchies found".
 - **One UI, 27 Dec 2026:** on your phone the permission had to be granted by hand, unlike on the emulator. 8.9 checks it when full screen is turned on.
-- **Still open:** your check on the phone, locked, that a reminder shows full screen. The status stays `doing` until then.
+- **Checked by you (27 Dec 2026)** on the phone, in a release-signed build of 8.9: it works as expected. That build has 8.9's choices in place of this task's global setting.
 
 ---
 
@@ -504,4 +505,5 @@ The first time a new process opens each (15 openings; 30 for the sheet; Today an
   - Permission off, with one from a list that's on and a task that's on: both ordinary notifications, and the screen stayed off.
   - "Open settings" in the dialog opened Android's page for the permission.
 - **Tests:** shared (jvm 557, Android host 543, macosArm64 550), Android unit (106), lint with no issues, Mac (290 in 39 suites). Android UI: all 204 on API 36, and 203 of 204 on API 31, where `PreviewsTest` fails at `list-light` as it did before (8.8's Notes).
-- **Still open:** your check on the phone, with the permission off so the dialog shows. The status stays `doing` until then.
+- **Checked by you (27 Dec 2026)** on the phone, in a release-signed build of `bd0472b` installed over 0.1.0: it works as expected. The steps you were given: turn the permission off, turn a list on and follow the dialog, then lock the phone for a reminder from that list, one from a list that's off, and a task that's on in the list that's off.
+- **For a check on your phone, build a release APK** (`./gradlew :androidApp:assembleRelease`, with the key from 8.4). Since 8.4's move the phone has the release build, so Android refuses a staging APK there: "App not installed".
